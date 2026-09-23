@@ -500,14 +500,18 @@ function BalanceTab({ bs }: { bs: ReturnType<typeof balanceSheet> }) {
         <Row name="إجمالي الالتزامات" amount={bs.totalLiabilities} strong />
       </Card>
       <Card title="حقوق الملكية" badge="شاملة صافي الدخل">
-        {bs.equity.map((l) => (
-          <Row
-            key={l.id}
-            name={l.name || "—"}
-            amount={l.amount}
-            tone={l.id === "net-income" ? (l.amount >= 0 ? "good" : "bad") : undefined}
-          />
-        ))}
+        {bs.equity.map((l) =>
+          l.id === "net-income" ? (
+            <Row
+              key={l.id}
+              name={l.name || "—"}
+              amount={l.amount}
+              tone={l.amount >= 0 ? "good" : "bad"}
+            />
+          ) : (
+            <Row key={l.id} name={l.name || "—"} amount={l.amount} />
+          ),
+        )}
         <Row name="إجمالي حقوق الملكية" amount={bs.totalEquity} strong />
       </Card>
       <div className="lg:col-span-3">
