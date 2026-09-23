@@ -1,24 +1,33 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { LedgerDashboard } from "@/components/ledger-dashboard";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      {
+        title: "LedgerForge — Balance Sheet & Liquidation Audit",
+      },
+      {
+        name: "description",
+        content:
+          "Audit-grade balance sheet workspace for senior accountants: structured Assets, Liabilities and Equity grid, real-time A = L + E reconciliation, liquidation mode with zero-balance validation, and CSV export.",
+      },
+      {
+        property: "og:title",
+        content: "LedgerForge — Balance Sheet & Liquidation Audit",
+      },
+      {
+        property: "og:description",
+        content:
+          "Real-time balance sheet reconciliation, liquidation zero-balance validation and red/green audit alerts.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
 function Index() {
-  return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
-  );
+  return <LedgerDashboard />;
 }
