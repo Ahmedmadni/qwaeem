@@ -6,11 +6,11 @@ import {
   incomeStatement,
   parseAmount,
   trialBalanceTotals,
-  zakatDeclaration,
   type Account,
   type CompanyProfile,
   type FinancialNote,
 } from "@/lib/accounting";
+import { ZAKAT_RULES, type ZakatWorkpaperRow } from "@/lib/zakat-workpaper";
 
 const th: React.CSSProperties = {
   border: "1px solid #cbd5e1",
@@ -56,12 +56,16 @@ function Line({ name, amount, strong }: { name: string; amount: number; strong?:
 
 export const StatementsPrint = forwardRef<
   HTMLDivElement,
-  { accounts: Account[]; company: CompanyProfile; notes: FinancialNote[] }
->(function StatementsPrint({ accounts, company, notes }, ref) {
+  {
+    accounts: Account[];
+    company: CompanyProfile;
+    notes: FinancialNote[];
+    zakatRows: ZakatWorkpaperRow[];
+  }
+>(function StatementsPrint({ accounts, company, notes, zakatRows }, ref) {
   const tb = trialBalanceTotals(accounts);
   const is = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
-  const zk = zakatDeclaration(accounts);
 
   return (
     <div
@@ -207,20 +211,27 @@ export const StatementsPrint = forwardRef<
         </tbody>
       </table>
 
-      <h2 style={h2}>ورقة زكاة أولية — غير صالحة للإقرار</h2>
+      <h2 style={h2}>ورقة عمل زكوية — غير صالحة للإقرار</h2>
       <table style={table}>
         <thead>
           <tr>
-            <th style={th}>البيان</th>
-            <th style={th}>المبلغ (ر.س)</th>
+            <th style={th}>التصنيف والمادة</th>
+            <th style={th}>الحساب والمبلغ والمستند</th>
           </tr>
         </thead>
         <tbody>
-          <Line name="حقوق الملكية (شاملة صافي الدخل)" amount={zk.equityWithIncome} />
-          <Line name="يُضاف: الالتزامات طويلة الأجل" amount={zk.longTermLiabilities} />
-          <Line name="إجمالي الإضافات" amount={zk.additions} />
-          <Line name="يُخصم: صافي الأصول الثابتة" amount={-zk.fixedAssets} />
-          <Line name="نتيجة المعادلة الأولية (ليست الوعاء النظامي)" amount={zk.zakatBase} strong />
+          {zakatRows.map((row) => (
+            <tr key={row.id}>
+              <td style={td}>
+                {ZAKAT_RULES[row.rule].label} — مادة {ZAKAT_RULES[row.rule].article}
+              </td>
+              <td style={td}>
+                {accounts.find((a) => a.id === row.accountId)?.name || "حساب غير معروف"} ·{" "}
+                {row.amount} ر.س · {row.evidence || "لا يوجد مستند"} ·{" "}
+                {row.reviewed ? "مراجع" : "غير مراجع"}
+              </td>
+            </tr>
+          ))}
           <tr>
             <td style={td}>الزكاة المستحقة</td>
             <td style={td}>غير محتسبة؛ يتطلب الأمر استكمال المعالجات النظامية</td>

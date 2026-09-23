@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import type { ZakatWorkpaperRow } from "./zakat-workpaper";
 
 export type AccountType =
   | "currentAsset"
@@ -355,39 +356,6 @@ export function balanceSheet(accounts: Account[]): BalanceSheet {
   };
 }
 
-export interface ZakatResult {
-  equityWithIncome: number;
-  longTermLiabilities: number;
-  fixedAssets: number;
-  additions: number;
-  deductions: number;
-  zakatBase: number;
-  zakatDue: null; // لا ينتج التطبيق مبلغاً مستحقاً قبل اكتمال المحرك النظامي
-  netIncome: number;
-}
-
-export function zakatDeclaration(accounts: Account[]): ZakatResult {
-  const bs = balanceSheet(accounts);
-  const longTermLiabilities = accounts
-    .filter((a) => a.type === "nonCurrentLiability" && a.zakatFlag)
-    .reduce((s, a) => s + creditBalance(a), 0);
-  const fixedAssets = accounts
-    .filter((a) => isAssetType(a.type) && a.zakatFlag)
-    .reduce((s, a) => s + debitBalance(a), 0);
-  const additions = bs.totalEquity + longTermLiabilities;
-  const zakatBase = Math.max(additions - fixedAssets, 0);
-  return {
-    equityWithIncome: bs.totalEquity,
-    longTermLiabilities,
-    fixedAssets,
-    additions,
-    deductions: fixedAssets,
-    zakatBase,
-    zakatDue: null,
-    netIncome: bs.netIncome,
-  };
-}
-
 /* ---------------- استيراد ميزان المراجعة ---------------- */
 
 const TYPE_ALIASES: { re: RegExp; type: AccountType }[] = [
@@ -445,7 +413,6 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
     if (!name && !debit && !credit) continue;
     if (/^(الإجمالي|الاجمالي|المجموع|total|الفرق)/i.test(name)) continue;
     const type = normalizeType(pick(row, /(نوع الحساب|النوع|type|التصنيف|category)/i) ?? name);
-    const zakatRaw = String(pick(row, /(زكوي|zakat|ثابت|طويل)/i) ?? "").trim();
     const account: Account = {
       id: uid(),
       name,
@@ -453,7 +420,6 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
       debit: fmt(debit),
       credit: fmt(credit),
     };
-    if (/^(نعم|1|true|yes|y)$/i.test(zakatRaw)) account.zakatFlag = true;
     accounts.push(account);
   }
   if (!accounts.length)
@@ -466,19 +432,19 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
 /** قالب استيراد فارغ */
 export function downloadImportTemplate() {
   const rows: Row[] = [
-    ["اسم الحساب", "نوع الحساب", "مدين", "دائن", "زكوي"],
-    ["النقدية وما في حكمها", "أصول متداولة", 100000, 0, ""],
-    ["الممتلكات والآلات والمعدات (صافي)", "أصول غير متداولة", 250000, 0, "نعم"],
-    ["الذمم الدائنة", "التزامات متداولة", 0, 80000, ""],
-    ["رأس المال المدفوع", "حقوق ملكية", 0, 270000, ""],
-    ["إيرادات المبيعات", "إيرادات", 0, 500000, ""],
-    ["تكلفة المبيعات", "تكلفة الإيرادات", 300000, 0, ""],
-    ["مصروفات بيع وتسويق", "مصاريف بيع وتسويق", 60000, 0, ""],
-    ["مصروفات عمومية وإدارية", "مصاريف إدارية وعمومية", 140000, 0, ""],
+    ["اسم الحساب", "نوع الحساب", "مدين", "دائن"],
+    ["النقدية وما في حكمها", "أصول متداولة", 100000, 0],
+    ["الممتلكات والآلات والمعدات (صافي)", "أصول غير متداولة", 250000, 0],
+    ["الذمم الدائنة", "التزامات متداولة", 0, 80000],
+    ["رأس المال المدفوع", "حقوق ملكية", 0, 270000],
+    ["إيرادات المبيعات", "إيرادات", 0, 500000],
+    ["تكلفة المبيعات", "تكلفة الإيرادات", 300000, 0],
+    ["مصروفات بيع وتسويق", "مصاريف بيع وتسويق", 60000, 0],
+    ["مصروفات عمومية وإدارية", "مصاريف إدارية وعمومية", 140000, 0],
   ];
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
-  XLSX.utils.book_append_sheet(wb, sheetFrom(rows, [40, 24, 16, 16, 10]), "ميزان المراجعة");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(rows, [40, 24, 16, 16]), "ميزان المراجعة");
   XLSX.writeFile(wb, "قالب-ميزان-المراجعة.xlsx");
 }
 
@@ -507,11 +473,11 @@ export function exportWorkbook(
   accounts: Account[],
   company: CompanyProfile,
   notes: FinancialNote[] = [],
+  zakatRows: ZakatWorkpaperRow[] = [],
 ) {
   const tb = trialBalanceTotals(accounts);
   const is = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
-  const zk = zakatDeclaration(accounts);
 
   const tbRows: Row[] = [
     ...companyRows(company, "ميزان المراجعة"),
@@ -523,7 +489,7 @@ export function exportWorkbook(
       r2(parseAmount(a.credit)),
     ]),
     ["الإجمالي", "", r2(tb.totalDebit), r2(tb.totalCredit)],
-    ["الفرق", "", r2(tb.variance), ""],
+    ["الفرق", "", r2(tb.variance)],
   ];
 
   const isRows: Row[] = [
@@ -564,15 +530,16 @@ export function exportWorkbook(
   ];
 
   const zkRows: Row[] = [
-    ...companyRows(company, "ورقة زكاة أولية — غير صالحة للإقرار"),
-    ["البند", "المبلغ (ر.س)"],
-    ["حقوق الملكية (شاملة صافي الدخل)", r2(zk.equityWithIncome)],
-    ["الالتزامات طويلة الأجل", r2(zk.longTermLiabilities)],
-    ["إجمالي الإضافات", r2(zk.additions)],
-    ["يُخصم: صافي الأصول الثابتة", r2(zk.fixedAssets)],
-    ["نتيجة المعادلة الأولية (ليست الوعاء النظامي)", r2(zk.zakatBase)],
-    ["الزكاة المستحقة", "غير محتسبة: يلزم استكمال المعالجة الزكوية النظامية"],
-    ["صافي الربح (الخسارة) للفترة", r2(zk.netIncome)],
+    ...companyRows(company, "ورقة عمل زكوية — غير صالحة للإقرار"),
+    ["الزكاة المستحقة", "غير محتسبة؛ البنود تحتاج تطبيق الشروط النظامية"],
+    ["رمز القاعدة", "الحساب", "المبلغ", "مرجع المستند", "راجعه المختص"],
+    ...zakatRows.map((row) => [
+      row.rule,
+      accounts.find((a) => a.id === row.accountId)?.name ?? "حساب غير معروف",
+      r2(parseAmount(row.amount)),
+      row.evidence,
+      row.reviewed ? "نعم" : "لا",
+    ]),
   ];
 
   const wb = XLSX.utils.book_new();
@@ -580,7 +547,7 @@ export function exportWorkbook(
   XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 16, 16]), "ميزان المراجعة");
   XLSX.utils.book_append_sheet(wb, sheetFrom(isRows, [42, 18]), "قائمة الدخل");
   XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 18]), "المركز المالي");
-  XLSX.utils.book_append_sheet(wb, sheetFrom(zkRows, [50, 55]), "ورقة زكاة أولية");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(zkRows, [28, 38, 18, 48, 16]), "ورقة زكاة أولية");
   if (notes.length) {
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),
