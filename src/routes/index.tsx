@@ -1,25 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LedgerDashboard } from "@/components/ledger-dashboard";
+import { QawaemDashboard } from "@/components/qawaem-dashboard";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       {
-        title: "قوائم — مراجعة الميزانية العمومية وقوائم التصفية",
+        title: "قوائم — مولّد القوائم المالية والإقرار الزكوي",
       },
       {
         name: "description",
         content:
-          "مساحة عمل مراجعة بمعايير مهنية لكبار المحاسبين: شبكة منظمة للأصول والالتزامات وحقوق الملكية، تحقق لحظي من توازن الميزانية، وضع تصفية بقواعد الأرصدة الصفرية، وتصدير CSV.",
+          "منصة محاسبية عربية: ميزان مراجعة تفاعلي، قائمة دخل وقائمة مركز مالي تُولَّدان تلقائياً، واحتساب الوعاء الزكوي بنسبة 2.5% مع تصدير كامل إلى Excel.",
       },
       {
         property: "og:title",
-        content: "قوائم — مراجعة الميزانية العمومية وقوائم التصفية",
+        content: "قوائم — مولّد القوائم المالية والإقرار الزكوي",
       },
       {
         property: "og:description",
         content:
-          "تحقق لحظي من توازن الميزانية، وتدقيق التصفية بقواعد الأرصدة الصفرية، وتنبيهات مراجعة بالأحمر والأخضر.",
+          "ميزان المراجعة، قائمة الدخل، المركز المالي، والإقرار الزكوي وفق الممارسات المحاسبية السعودية مع تصدير Excel.",
       },
       { property: "og:type", content: "website" },
       { property: "og:locale", content: "ar_SA" },
@@ -30,5 +30,5 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  return <LedgerDashboard />;
+  return <QawaemDashboard />;
 }
