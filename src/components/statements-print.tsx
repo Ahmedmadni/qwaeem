@@ -221,8 +221,8 @@ export const StatementsPrint = forwardRef<
       <p style={{ fontSize: 11, color: "#475569" }}>
         {ZAKAT_PROFILE_LABELS[zakatProfile.method]} · {ZAKAT_PROFILE_LABELS[zakatProfile.activity]}{" "}
         · {ZAKAT_PROFILE_LABELS[zakatProfile.ownership]} ·{" "}
-        {ZAKAT_PROFILE_LABELS[zakatProfile.filing]} ·{" "}
-        {ZAKAT_PROFILE_LABELS[zakatProfile.periodKind]}
+        {ZAKAT_PROFILE_LABELS[zakatProfile.filing]} · {ZAKAT_PROFILE_LABELS[zakatProfile.yearBasis]}{" "}
+        · {ZAKAT_PROFILE_LABELS[zakatProfile.periodKind]}
       </p>
       <table style={table}>
         <thead>

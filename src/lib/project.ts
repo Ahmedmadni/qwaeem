@@ -8,7 +8,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 3;
+  schemaVersion: 4;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -55,7 +55,7 @@ export function createProjectSnapshot(
   validateProject(company, accounts);
   zakatWorkpaper(company, accounts, zakatRows, zakatProfile);
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: zakatRows.map((row) => ({ ...row })),
@@ -67,7 +67,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -113,15 +113,19 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     )
   )
     throw new Error("بيانات ورقة الزكاة في ملف المشروع غير صالحة");
-  const profile: unknown =
-    value["schemaVersion"] === 3 ? value["zakatProfile"] : DEFAULT_ZAKAT_PROFILE;
+  const sourceProfile: unknown =
+    Number(value["schemaVersion"]) >= 3 ? value["zakatProfile"] : DEFAULT_ZAKAT_PROFILE;
+  const profile: unknown = record(sourceProfile)
+    ? { ...DEFAULT_ZAKAT_PROFILE, ...sourceProfile }
+    : sourceProfile;
   if (
     !record(profile) ||
     !["accounts", "estimated"].includes(String(profile["method"])) ||
     !["standard", "finance"].includes(String(profile["activity"])) ||
     !["fullZakat", "mixed"].includes(String(profile["ownership"])) ||
     !["standalone", "consolidated"].includes(String(profile["filing"])) ||
-    !["normal", "first", "final", "merger"].includes(String(profile["periodKind"]))
+    !["normal", "first", "final", "merger"].includes(String(profile["periodKind"])) ||
+    !["gregorian", "hijri"].includes(String(profile["yearBasis"]))
   )
     throw new Error("بيانات نطاق المكلف الزكوي غير صالحة");
   const snapshot = value as unknown as ProjectSnapshot;
