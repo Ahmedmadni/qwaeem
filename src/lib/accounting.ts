@@ -173,14 +173,20 @@ export function parseAmount(raw: string): number {
   const trimmed = (raw ?? "").trim();
   if (!trimmed) return 0;
   if (/^[-−.]$/.test(trimmed)) return 0;
-  const neg = /^\(.*\)$/.test(trimmed) || /^[-−]/.test(trimmed);
-  const cleaned = trimmed
+  const normalized = trimmed
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-    .replace(/[()$,−\-٬\s]/g, "");
-  const n = Number(cleaned);
-  if (!Number.isFinite(n) || !/^\d+(?:\.\d{0,2})?$/.test(cleaned))
+    .replace(/٬/g, ",")
+    .replace(/٫/g, ".")
+    .replace(/−/g, "-");
+  const neg = /^\(.*\)$/.test(normalized) || /^-/.test(normalized);
+  const body = (
+    normalized.startsWith("(") ? normalized.slice(1, -1) : normalized.replace(/^-/, "")
+  ).replace(/^\$/, "");
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?$/.test(body))
     throw new Error(`مبلغ غير صالح: ${raw}`);
-  return neg ? -Math.abs(n) : n;
+  const n = Number(body.replace(/,/g, ""));
+  if (!Number.isFinite(n)) throw new Error(`مبلغ غير صالح: ${raw}`);
+  return neg ? -n : n;
 }
 
 export function fmt(n: number): string {
