@@ -4,7 +4,6 @@ import {
   DEFAULT_ACCOUNTS,
   DEFAULT_COMPANY,
   TYPE_BADGE,
-  ZAKAT_RATE,
   balanceSheet,
   downloadImportTemplate,
   exportWorkbook,
@@ -24,6 +23,7 @@ import {
 } from "@/lib/accounting";
 import { StatementsPrint } from "@/components/statements-print";
 import { exportPdf, exportWord } from "@/lib/export-doc";
+import { createProjectSnapshot, parseProjectSnapshot, validateProject } from "@/lib/project";
 
 type TabKey = "trial" | "income" | "balance" | "zakat" | "notes";
 
@@ -31,8 +31,8 @@ const TABS: { key: TabKey; label: string; sub: string }[] = [
   { key: "trial", label: "ميزان المراجعة", sub: "إدخال الحسابات" },
   { key: "income", label: "قائمة الدخل", sub: "مجمل وتشغيلي" },
   { key: "balance", label: "قائمة المركز المالي", sub: "تُحتسب تلقائيًا" },
-  { key: "zakat", label: "الإقرار الزكوي", sub: "هيئة الزكاة والضريبة" },
-  { key: "notes", label: "الإيضاحات المتممة", sub: "توليد ذكي" },
+  { key: "zakat", label: "ورقة الزكاة", sub: "تحت التطوير" },
+  { key: "notes", label: "الإيضاحات المتممة", sub: "مسودة آلية" },
 ];
 
 export function QawaemDashboard() {
@@ -45,25 +45,35 @@ export function QawaemDashboard() {
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const projectRef = useRef<HTMLInputElement>(null);
 
   const tb = useMemo(() => trialBalanceTotals(accounts), [accounts]);
   const is = useMemo(() => incomeStatement(accounts), [accounts]);
   const bs = useMemo(() => balanceSheet(accounts), [accounts]);
   const zk = useMemo(() => zakatDeclaration(accounts), [accounts]);
 
-  const update = (id: string, patch: Partial<Account>) =>
+  const update = (id: string, patch: Partial<Account>) => {
+    setNotes([]);
     setAccounts((s) => s.map((a) => (a.id === id ? { ...a, ...patch } : a)));
-  const add = () =>
+  };
+  const add = () => {
+    setNotes([]);
     setAccounts((s) => [
       ...s,
-      { id: uid(), name: "", type: "asset", debit: "0.00", credit: "0.00" },
+      { id: uid(), name: "", type: "currentAsset", debit: "0.00", credit: "0.00" },
     ]);
-  const remove = (id: string) => setAccounts((s) => s.filter((a) => a.id !== id));
+  };
+  const remove = (id: string) => {
+    setNotes([]);
+    setAccounts((s) => s.filter((a) => a.id !== id));
+  };
 
   const onImport = async (file: File) => {
     try {
       const imported = await parseTrialBalanceFile(file);
+      validateProject(company, imported);
       setAccounts(imported);
+      setNotes([]);
       setTab("trial");
       setMsg({ kind: "ok", text: `تم استيراد ${imported.length} حسابًا بنجاح` });
     } catch (e) {
@@ -71,7 +81,53 @@ export function QawaemDashboard() {
     }
   };
 
+  const saveProject = () => {
+    try {
+      const snapshot = createProjectSnapshot(company, accounts);
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `قوائم-مشروع-${company.periodEnd}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMsg({ kind: "ok", text: "تم تنزيل نسخة المشروع؛ احتفظ بها في مكان آمن" });
+    } catch (error) {
+      setMsg({ kind: "err", text: (error as Error).message });
+    }
+  };
+
+  const openProject = async (file: File) => {
+    try {
+      if (file.size > 5_000_000) throw new Error("ملف المشروع يتجاوز 5 ميجابايت");
+      const snapshot = parseProjectSnapshot(await file.text());
+      setCompany(snapshot.company);
+      setAccounts(snapshot.accounts);
+      setNotes([]);
+      setTab("trial");
+      setMsg({ kind: "ok", text: "فُتح ملف المشروع؛ راجع الأرصدة قبل التصدير" });
+    } catch (error) {
+      setMsg({ kind: "err", text: `تعذّر فتح المشروع: ${(error as Error).message}` });
+    }
+  };
+
+  const canExport = () => {
+    try {
+      validateProject(company, accounts);
+    } catch (error) {
+      setMsg({ kind: "err", text: (error as Error).message });
+      return false;
+    }
+    if (!tb.balanced || !bs.balanced) {
+      setMsg({ kind: "err", text: "أصلح فرق ميزان المراجعة والمركز المالي قبل التصدير" });
+      return false;
+    }
+    return true;
+  };
+
   const doPdf = async () => {
+    if (!canExport()) return;
     if (!printRef.current) return;
     setBusy("pdf");
     try {
@@ -88,12 +144,14 @@ export function QawaemDashboard() {
   };
 
   const doWord = () => {
+    if (!canExport()) return;
     if (!printRef.current) return;
     exportWord(printRef.current.innerHTML, company);
     setMsg({ kind: "ok", text: "تم تصدير ملف Word" });
   };
 
   const doExcel = () => {
+    if (!canExport()) return;
     exportWorkbook(accounts, company, notes);
     setMsg({ kind: "ok", text: "تم تصدير ملف Excel" });
   };
@@ -143,8 +201,8 @@ export function QawaemDashboard() {
                 {company.name || "قوائم"} — القوائم المالية والإقرار الزكوي
               </h1>
               <p className="truncate text-xs font-medium text-slate-500">
-                س.ت {company.crNumber || "—"} · الرقم الضريبي {company.vatNumber || "—"} ·
-                السنة المالية {company.fiscalYear || "—"}
+                س.ت {company.crNumber || "—"} · الرقم الضريبي {company.vatNumber || "—"} · السنة
+                المالية {company.fiscalYear || "—"}
               </p>
             </div>
           </div>
@@ -161,9 +219,20 @@ export function QawaemDashboard() {
                 e.target.value = "";
               }}
             />
-            <ToolBtn onClick={() => setSettingsOpen((v) => !v)}>
-              بيانات المنشأة
-            </ToolBtn>
+            <input
+              ref={projectRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void openProject(file);
+                e.target.value = "";
+              }}
+            />
+            <ToolBtn onClick={() => setSettingsOpen((v) => !v)}>بيانات المنشأة</ToolBtn>
+            <ToolBtn onClick={saveProject}>حفظ مشروع</ToolBtn>
+            <ToolBtn onClick={() => projectRef.current?.click()}>فتح مشروع</ToolBtn>
             <ToolBtn onClick={() => fileRef.current?.click()}>استيراد</ToolBtn>
             <ToolBtn onClick={downloadImportTemplate}>قالب الاستيراد</ToolBtn>
             <ToolBtn onClick={doExcel} primary>
@@ -200,16 +269,30 @@ export function QawaemDashboard() {
 
         {settingsOpen && (
           <div className="mb-4">
-            <CompanySettings company={company} onChange={setCompany} />
+            <CompanySettings
+              company={company}
+              onChange={(updated) => {
+                setNotes([]);
+                setCompany(updated);
+              }}
+            />
           </div>
         )}
 
         <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Kpi label="إجمالي المدين" value={fmt(tb.totalDebit)} />
           <Kpi label="إجمالي الدائن" value={fmt(tb.totalCredit)} />
-          <Kpi label="مجمل الربح" value={fmt(is.grossProfit)} tone={is.grossProfit >= 0 ? "good" : "bad"} />
-          <Kpi label="الربح التشغيلي" value={fmt(is.operatingProfit)} tone={is.operatingProfit >= 0 ? "good" : "bad"} />
-          <Kpi label="الزكاة المستحقة (2.5%)" value={fmt(zk.zakatDue)} tone="brand" />
+          <Kpi
+            label="مجمل الربح"
+            value={fmt(is.grossProfit)}
+            tone={is.grossProfit >= 0 ? "good" : "bad"}
+          />
+          <Kpi
+            label="الربح التشغيلي"
+            value={fmt(is.operatingProfit)}
+            tone={is.operatingProfit >= 0 ? "good" : "bad"}
+          />
+          <Kpi label="الزكاة المستحقة" value="غير محتسبة" tone="brand" />
         </div>
 
         <StatusBanner
@@ -254,13 +337,10 @@ export function QawaemDashboard() {
         {tab === "income" && <IncomeTab is={is} />}
         {tab === "balance" && <BalanceTab bs={bs} />}
         {tab === "zakat" && <ZakatTab zk={zk} />}
-        {tab === "notes" && (
-          <NotesTab notes={notes} busy={busy === "notes"} onGenerate={doNotes} />
-        )}
+        {tab === "notes" && <NotesTab notes={notes} busy={busy === "notes"} onGenerate={doNotes} />}
 
         <p className="mt-6 text-center text-[11px] font-medium text-slate-400">
-          قوائم · الأرقام لأغراض العرض · الوعاء الزكوي تقديري ولا يغني عن الإقرار
-          المعتمد من هيئة الزكاة والضريبة والجمارك
+          قوائم · ورقة الزكاة غير مكتملة ولا تصلح لإعداد الإقرار أو تحديد المستحق
         </p>
       </div>
     </div>
@@ -313,9 +393,43 @@ function CompanySettings({
     <Card title="بيانات المنشأة والعلامة التجارية" badge="تظهر في كل القوائم المصدَّرة">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="اسم المنشأة" value={company.name} onChange={(v) => set({ name: v })} />
-        <Field label="رقم السجل التجاري" value={company.crNumber} onChange={(v) => set({ crNumber: v })} />
-        <Field label="الرقم الضريبي" value={company.vatNumber} onChange={(v) => set({ vatNumber: v })} />
-        <Field label="السنة المالية" value={company.fiscalYear} onChange={(v) => set({ fiscalYear: v })} />
+        <Field
+          label="رقم السجل التجاري"
+          value={company.crNumber}
+          onChange={(v) => set({ crNumber: v })}
+        />
+        <Field
+          label="الرقم الضريبي"
+          value={company.vatNumber}
+          onChange={(v) => set({ vatNumber: v })}
+        />
+        <div className="text-xs font-semibold text-slate-600">
+          السنة المالية
+          <br />
+          <span className="mt-1 block rounded-lg border border-slate-200 bg-slate-100 p-2">
+            {company.fiscalYear}
+          </span>
+        </div>
+        <label className="text-xs font-semibold text-slate-600">
+          بداية الفترة
+          <input
+            type="date"
+            value={company.periodStart}
+            onChange={(e) => set({ periodStart: e.target.value })}
+            className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2"
+          />
+        </label>
+        <label className="text-xs font-semibold text-slate-600">
+          نهاية الفترة
+          <input
+            type="date"
+            value={company.periodEnd}
+            onChange={(e) =>
+              set({ periodEnd: e.target.value, fiscalYear: e.target.value.slice(0, 4) })
+            }
+            className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2"
+          />
+        </label>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <div className="grid size-16 place-items-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-white/60">
@@ -517,9 +631,7 @@ function Row({
 }
 
 const rows = (lines: StatementLine[], negate = false) =>
-  lines.map((l) => (
-    <Row key={l.id} name={l.name || "—"} amount={negate ? -l.amount : l.amount} />
-  ));
+  lines.map((l) => <Row key={l.id} name={l.name || "—"} amount={negate ? -l.amount : l.amount} />);
 
 /* ---------- ميزان المراجعة ---------- */
 
@@ -550,9 +662,9 @@ function TrialBalanceTab({
 
           {accounts.map((a) => {
             const flagLabel =
-              a.type === "asset"
+              a.type === "nonCurrentAsset"
                 ? "أصل ثابت"
-                : a.type === "liability"
+                : a.type === "nonCurrentLiability"
                   ? "طويل الأجل"
                   : null;
             return (
@@ -582,9 +694,7 @@ function TrialBalanceTab({
 
                 <select
                   value={a.type}
-                  onChange={(e) =>
-                    onUpdate(a.id, { type: e.target.value as AccountType })
-                  }
+                  onChange={(e) => onUpdate(a.id, { type: e.target.value as AccountType })}
                   className={`rounded-md px-2 py-1 text-xs font-bold outline-none ${TYPE_BADGE[a.type]}`}
                 >
                   {ACCOUNT_TYPES.map((t) => (
@@ -629,9 +739,7 @@ function TrialBalanceTab({
         }`}
       >
         <span>
-          {totals.balanced
-            ? "الميزان متوازن: مجموع المدين = مجموع الدائن"
-            : "الميزان غير متوازن"}
+          {totals.balanced ? "الميزان متوازن: مجموع المدين = مجموع الدائن" : "الميزان غير متوازن"}
         </span>
         <span dir="ltr" className="font-mono tabular-nums">
           الفرق {fmt(totals.variance)}
@@ -649,19 +757,20 @@ function TrialBalanceTab({
   );
 }
 
-function AmountInput({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-}) {
+function AmountInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <input
       value={value}
       inputMode="decimal"
       dir="ltr"
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => {
+        try {
+          parseAmount(e.target.value);
+          onChange(e.target.value);
+        } catch {
+          // لا يُقبل إدخال غير رقمي أو ذو كسور تتجاوز هللتين.
+        }
+      }}
       onBlur={(e) => onChange(fmt(parseAmount(e.target.value)))}
       className="w-full rounded-md bg-white/60 px-2 py-1 text-left font-mono text-sm font-semibold tabular-nums text-slate-900 outline-none focus:ring-2 focus:ring-brand/30"
     />
@@ -695,10 +804,7 @@ function IncomeTab({ is }: { is: ReturnType<typeof incomeStatement> }) {
           {is.selling.length ? rows(is.selling, true) : null}
           {is.admin.length ? rows(is.admin, true) : null}
           {!is.selling.length && !is.admin.length && <Empty />}
-          <Row
-            name="إجمالي المصاريف التشغيلية"
-            amount={-is.totalOperatingExpenses}
-          />
+          <Row name="إجمالي المصاريف التشغيلية" amount={-is.totalOperatingExpenses} />
           <Row
             name="الربح التشغيلي"
             amount={is.operatingProfit}
@@ -709,6 +815,8 @@ function IncomeTab({ is }: { is: ReturnType<typeof incomeStatement> }) {
 
           <SectionLabel text="مصروفات أخرى وتمويلية" />
           {is.other.length ? rows(is.other, true) : <Empty />}
+          <SectionLabel text="مصروف الزكاة المسجل" />
+          {is.zakat.length ? rows(is.zakat, true) : <Empty />}
           <Row
             name={is.netIncome >= 0 ? "صافي الربح" : "صافي الخسارة"}
             amount={is.netIncome}
@@ -724,6 +832,7 @@ function IncomeTab({ is }: { is: ReturnType<typeof incomeStatement> }) {
         <Row name="مصاريف بيع وتسويق" amount={-is.totalSelling} />
         <Row name="مصاريف إدارية وعمومية" amount={-is.totalAdmin} />
         <Row name="مصروفات أخرى وتمويلية" amount={-is.totalOther} />
+        <Row name="مصروف الزكاة المسجل" amount={-is.totalZakat} />
         <div className="mt-4 space-y-2">
           <Margin label="هامش مجمل الربح" v={is.grossMargin} />
           <Margin label="الهامش التشغيلي" v={is.operatingMargin} />
@@ -802,11 +911,7 @@ function BalanceTab({ bs }: { bs: ReturnType<typeof balanceSheet> }) {
             amount={bs.variance}
             strong
             tone={bs.balanced ? "good" : "bad"}
-            hint={
-              bs.balanced
-                ? "القائمة متوازنة"
-                : "راجع ميزان المراجعة: يوجد فرق في الأرصدة"
-            }
+            hint={bs.balanced ? "القائمة متوازنة" : "راجع ميزان المراجعة: يوجد فرق في الأرصدة"}
           />
         </Card>
       </div>
@@ -820,7 +925,7 @@ function ZakatTab({ zk }: { zk: ReturnType<typeof zakatDeclaration> }) {
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
       <div className="lg:col-span-2">
-        <Card title="احتساب الوعاء الزكوي" badge="هيئة الزكاة والضريبة والجمارك">
+        <Card title="مؤشر أولي غير معتمد لعناصر الوعاء" badge="غير صالح للإقرار">
           <Row name="حقوق الملكية (شاملة صافي دخل الفترة)" amount={zk.equityWithIncome} />
           <Row
             name="يُضاف: الالتزامات طويلة الأجل"
@@ -833,27 +938,31 @@ function ZakatTab({ zk }: { zk: ReturnType<typeof zakatDeclaration> }) {
             amount={-zk.fixedAssets}
             hint="الحسابات المُعلّمة كـ«أصل ثابت» في ميزان المراجعة"
           />
-          <Row name="الوعاء الزكوي" amount={zk.zakatBase} strong tone="brand" />
+          <Row
+            name="نتيجة المعادلة الأولية (ليست الوعاء النظامي)"
+            amount={zk.zakatBase}
+            strong
+            tone="brand"
+          />
         </Card>
       </div>
-      <Card title="الزكاة المستحقة">
+      <Card title="حالة احتساب الزكاة">
         <div className="rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 p-5 text-center text-white shadow-md shadow-blue-500/25">
-          <p className="text-xs font-semibold text-white/80">
-            الوعاء الزكوي × {(ZAKAT_RATE * 100).toFixed(1)}%
-          </p>
+          <p className="text-xs font-semibold text-white/80">المبلغ المستحق</p>
           <p dir="ltr" className="mt-2 font-mono text-3xl font-bold tabular-nums">
-            {fmt(zk.zakatDue)}
+            غير محتسب
           </p>
-          <p className="mt-1 text-xs font-semibold text-white/80">ريال سعودي</p>
+          <p className="mt-1 text-xs font-semibold text-white/80">
+            يلزم استكمال المعالجات النظامية
+          </p>
         </div>
         <div className="mt-4">
-          <Row name="الوعاء الزكوي" amount={zk.zakatBase} />
+          <Row name="نتيجة المعادلة الأولية" amount={zk.zakatBase} />
           <Row name="صافي ربح (خسارة) الفترة" amount={zk.netIncome} />
         </div>
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-700">
-          الاحتساب تقديري وفق القاعدة العامة: حقوق الملكية + الالتزامات طويلة
-          الأجل − صافي الأصول الثابتة. قد تنطبق إضافات وحسميات أخرى حسب لائحة
-          جباية الزكاة.
+          هذه المعادلة لا تشمل جميع الإضافات والحسميات والحدود ونسبة الأيام الفعلية، ولا تستخدم
+          لتحديد الزكاة أو تقديم الإقرار.
         </p>
       </Card>
     </div>
@@ -872,14 +981,11 @@ function NotesTab({
   onGenerate: () => void;
 }) {
   return (
-    <Card
-      title="الإيضاحات المتممة للقوائم المالية"
-      badge="وفق IFRS المعتمدة في السعودية و SOCPA"
-    >
+    <Card title="الإيضاحات المتممة للقوائم المالية" badge="مسودة للمراجعة، دون تأكيد امتثال معياري">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-900/[0.03] px-4 py-3">
         <p className="min-w-0 text-xs font-medium text-slate-500">
-          يحلّل المولّد أرصدة ميزان المراجعة والملاحظات الشاذة ويُنشئ إيضاحات
-          معيارية مملوءة بأرقام منشأتك الفعلية.
+          يُنشئ ملخصاً رقمياً وفحوصاً أولية من ميزان المراجعة، وتُستكمل السياسات والإفصاحات بعد
+          مراجعة المستندات.
         </p>
         <button
           type="button"
@@ -887,7 +993,7 @@ function NotesTab({
           disabled={busy}
           className="shrink-0 rounded-xl bg-gradient-to-r from-blue-500 to-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/25 transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
         >
-          {busy ? "جارٍ التوليد…" : "توليد الإيضاحات بالذكاء الاصطناعي"}
+          {busy ? "جارٍ التوليد…" : "توليد مسودة الملخص"}
         </button>
       </div>
 
@@ -898,10 +1004,7 @@ function NotesTab({
       ) : (
         <div className="space-y-3">
           {notes.map((n) => (
-            <article
-              key={n.id}
-              className="rounded-xl border border-slate-200 bg-white/70 p-4"
-            >
+            <article key={n.id} className="rounded-xl border border-slate-200 bg-white/70 p-4">
               <h3 className="mb-1.5 text-sm font-bold text-slate-800">{n.title}</h3>
               <p className="text-[13px] leading-7 text-slate-600">{n.body}</p>
             </article>

@@ -91,12 +91,11 @@ export const StatementsPrint = forwardRef<
         <div>
           <div style={{ fontSize: 18, fontWeight: 700 }}>{company.name || "—"}</div>
           <div style={{ fontSize: 11, color: "#475569" }}>
-            السجل التجاري: {company.crNumber || "—"} · الرقم الضريبي:{" "}
-            {company.vatNumber || "—"}
+            السجل التجاري: {company.crNumber || "—"} · الرقم الضريبي: {company.vatNumber || "—"}
           </div>
           <div style={{ fontSize: 11, color: "#475569" }}>
-            القوائم المالية للسنة المنتهية في 31 ديسمبر {company.fiscalYear || "—"} ·
-            جميع المبالغ بالريال السعودي
+            القوائم المالية للفترة من {company.periodStart} إلى {company.periodEnd} · جميع المبالغ
+            بالريال السعودي
           </div>
         </div>
       </div>
@@ -152,13 +151,12 @@ export const StatementsPrint = forwardRef<
           {is.admin.map((l) => (
             <Line key={l.id} name={l.name} amount={-l.amount} />
           ))}
-          <Line
-            name="إجمالي المصاريف التشغيلية"
-            amount={-is.totalOperatingExpenses}
-            strong
-          />
+          <Line name="إجمالي المصاريف التشغيلية" amount={-is.totalOperatingExpenses} strong />
           <Line name="الربح التشغيلي" amount={is.operatingProfit} strong />
           {is.other.map((l) => (
+            <Line key={l.id} name={l.name} amount={-l.amount} />
+          ))}
+          {is.zakat.map((l) => (
             <Line key={l.id} name={l.name} amount={-l.amount} />
           ))}
           <Line name="صافي الربح (الخسارة)" amount={is.netIncome} strong />
@@ -209,7 +207,7 @@ export const StatementsPrint = forwardRef<
         </tbody>
       </table>
 
-      <h2 style={h2}>الإقرار الزكوي — الوعاء الزكوي التقديري</h2>
+      <h2 style={h2}>ورقة زكاة أولية — غير صالحة للإقرار</h2>
       <table style={table}>
         <thead>
           <tr>
@@ -222,12 +220,11 @@ export const StatementsPrint = forwardRef<
           <Line name="يُضاف: الالتزامات طويلة الأجل" amount={zk.longTermLiabilities} />
           <Line name="إجمالي الإضافات" amount={zk.additions} />
           <Line name="يُخصم: صافي الأصول الثابتة" amount={-zk.fixedAssets} />
-          <Line name="الوعاء الزكوي" amount={zk.zakatBase} strong />
+          <Line name="نتيجة المعادلة الأولية (ليست الوعاء النظامي)" amount={zk.zakatBase} strong />
           <tr>
-            <td style={td}>نسبة الزكاة</td>
-            <td style={num}>2.5%</td>
+            <td style={td}>الزكاة المستحقة</td>
+            <td style={td}>غير محتسبة؛ يتطلب الأمر استكمال المعالجات النظامية</td>
           </tr>
-          <Line name="الزكاة المستحقة" amount={zk.zakatDue} strong />
         </tbody>
       </table>
 

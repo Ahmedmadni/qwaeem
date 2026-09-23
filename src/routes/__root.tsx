@@ -89,8 +89,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: "قوائم — منصة المراجعة المالية" },
       {
         property: "og:description",
-        content:
-          "تسوية لحظية للميزانية العمومية ومساحة عمل لتدقيق قوائم التصفية.",
+        content: "تسوية لحظية للميزانية العمومية ومساحة عمل لتدقيق قوائم التصفية.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
