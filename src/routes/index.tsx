@@ -5,23 +5,24 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       {
-        title: "LedgerForge — Balance Sheet & Liquidation Audit",
+        title: "قوائم — مراجعة الميزانية العمومية وقوائم التصفية",
       },
       {
         name: "description",
         content:
-          "Audit-grade balance sheet workspace for senior accountants: structured Assets, Liabilities and Equity grid, real-time A = L + E reconciliation, liquidation mode with zero-balance validation, and CSV export.",
+          "مساحة عمل مراجعة بمعايير مهنية لكبار المحاسبين: شبكة منظمة للأصول والالتزامات وحقوق الملكية، تحقق لحظي من توازن الميزانية، وضع تصفية بقواعد الأرصدة الصفرية، وتصدير CSV.",
       },
       {
         property: "og:title",
-        content: "LedgerForge — Balance Sheet & Liquidation Audit",
+        content: "قوائم — مراجعة الميزانية العمومية وقوائم التصفية",
       },
       {
         property: "og:description",
         content:
-          "Real-time balance sheet reconciliation, liquidation zero-balance validation and red/green audit alerts.",
+          "تحقق لحظي من توازن الميزانية، وتدقيق التصفية بقواعد الأرصدة الصفرية، وتنبيهات مراجعة بالأحمر والأخضر.",
       },
       { property: "og:type", content: "website" },
+      { property: "og:locale", content: "ar_SA" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
