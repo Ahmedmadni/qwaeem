@@ -10,7 +10,9 @@ import {
 } from "../src/lib/accounting.ts";
 import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.ts";
 import {
+  DEFAULT_ZAKAT_PROFILE,
   financialPeriodDays,
+  zakatScope,
   zakatWorkpaper,
   type ZakatWorkpaperRow,
 } from "../src/lib/zakat-workpaper.ts";
@@ -189,4 +191,36 @@ test("version one backups migrate to empty workpaper", () => {
   old["schemaVersion"] = 1;
   delete old["zakatRows"];
   assert.deepEqual(parseProjectSnapshot(JSON.stringify(old)).zakatRows, []);
+  assert.deepEqual(parseProjectSnapshot(JSON.stringify(old)).zakatProfile, DEFAULT_ZAKAT_PROFILE);
+});
+
+test("taxpayer scope blocks special regimes until their rule paths exist", () => {
+  assert.equal(zakatScope(DEFAULT_ZAKAT_PROFILE, 365).supported, true);
+  const finance = zakatScope({ ...DEFAULT_ZAKAT_PROFILE, activity: "finance" }, 365);
+  assert.equal(finance.supported, false);
+  assert.ok(finance.blockers.some((issue) => issue.includes("66–72")));
+  const finalShort = zakatScope({ ...DEFAULT_ZAKAT_PROFILE, periodKind: "final" }, 100);
+  assert.equal(finalShort.finalShortPeriodNotSubject, true);
+  const firstShort = zakatWorkpaper(
+    { ...DEFAULT_COMPANY, fiscalYear: "2025", periodStart: "2025-01-01", periodEnd: "2025-03-01" },
+    DEFAULT_ACCOUNTS,
+    [],
+    { ...DEFAULT_ZAKAT_PROFILE, periodKind: "first" },
+  );
+  assert.ok(firstShort.issues.some((issue) => issue.includes("تخضع")));
+  assert.equal(firstShort.zakatDue, null);
+});
+
+test("project backups preserve and validate taxpayer scope", () => {
+  const profile = { ...DEFAULT_ZAKAT_PROFILE, ownership: "mixed" as const };
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile)),
+  );
+  assert.deepEqual(restored.zakatProfile, profile);
+  const invalid = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  (invalid as unknown as Record<string, unknown>)["zakatProfile"] = {
+    ...DEFAULT_ZAKAT_PROFILE,
+    method: "unknown",
+  };
+  assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /نطاق المكلف/);
 });

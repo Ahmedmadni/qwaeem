@@ -23,7 +23,13 @@ import {
 import { StatementsPrint } from "@/components/statements-print";
 import { exportPdf, exportWord } from "@/lib/export-doc";
 import { createProjectSnapshot, parseProjectSnapshot, validateProject } from "@/lib/project";
-import { ZAKAT_RULES, zakatWorkpaper, type ZakatWorkpaperRow } from "@/lib/zakat-workpaper";
+import {
+  DEFAULT_ZAKAT_PROFILE,
+  ZAKAT_RULES,
+  zakatWorkpaper,
+  type ZakatProfile,
+  type ZakatWorkpaperRow,
+} from "@/lib/zakat-workpaper";
 
 type TabKey = "trial" | "income" | "balance" | "zakat" | "notes";
 
@@ -40,6 +46,7 @@ export function QawaemDashboard() {
   const [company, setCompany] = useState<CompanyProfile>(DEFAULT_COMPANY);
   const [notes, setNotes] = useState<FinancialNote[]>([]);
   const [zakatRows, setZakatRows] = useState<ZakatWorkpaperRow[]>([]);
+  const [zakatProfile, setZakatProfile] = useState<ZakatProfile>(DEFAULT_ZAKAT_PROFILE);
   const [tab, setTab] = useState<TabKey>("trial");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -84,7 +91,7 @@ export function QawaemDashboard() {
 
   const saveProject = () => {
     try {
-      const snapshot = createProjectSnapshot(company, accounts, zakatRows);
+      const snapshot = createProjectSnapshot(company, accounts, zakatRows, zakatProfile);
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }),
       );
@@ -106,6 +113,7 @@ export function QawaemDashboard() {
       setCompany(snapshot.company);
       setAccounts(snapshot.accounts);
       setZakatRows(snapshot.zakatRows);
+      setZakatProfile(snapshot.zakatProfile);
       setNotes([]);
       setTab("trial");
       setMsg({ kind: "ok", text: "فُتح ملف المشروع؛ راجع الأرصدة قبل التصدير" });
@@ -117,7 +125,7 @@ export function QawaemDashboard() {
   const canExport = () => {
     try {
       validateProject(company, accounts);
-      zakatWorkpaper(company, accounts, zakatRows);
+      zakatWorkpaper(company, accounts, zakatRows, zakatProfile);
     } catch (error) {
       setMsg({ kind: "err", text: (error as Error).message });
       return false;
@@ -155,7 +163,7 @@ export function QawaemDashboard() {
 
   const doExcel = () => {
     if (!canExport()) return;
-    exportWorkbook(accounts, company, notes, zakatRows);
+    exportWorkbook(accounts, company, notes, zakatRows, zakatProfile);
     setMsg({ kind: "ok", text: "تم تصدير ملف Excel" });
   };
 
@@ -188,6 +196,7 @@ export function QawaemDashboard() {
           company={company}
           notes={notes}
           zakatRows={zakatRows}
+          zakatProfile={zakatProfile}
         />
       </div>
 
@@ -351,6 +360,11 @@ export function QawaemDashboard() {
             accounts={accounts}
             rows={zakatRows}
             onChange={setZakatRows}
+            profile={zakatProfile}
+            onProfileChange={(nextProfile) => {
+              setZakatProfile(nextProfile);
+              setZakatRows((current) => current.map((row) => ({ ...row, reviewed: false })));
+            }}
           />
         )}
         {tab === "notes" && <NotesTab notes={notes} busy={busy === "notes"} onGenerate={doNotes} />}
@@ -920,21 +934,54 @@ function BalanceTab({ bs }: { bs: ReturnType<typeof balanceSheet> }) {
 
 /* ---------- الإقرار الزكوي ---------- */
 
+function ProfileSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: [string, string][];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="text-xs font-semibold text-slate-600">
+      {label}
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2"
+      >
+        {options.map(([key, text]) => (
+          <option key={key} value={key}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function ZakatTab({
   company,
   accounts,
   rows,
   onChange,
+  profile,
+  onProfileChange,
 }: {
   company: CompanyProfile;
   accounts: Account[];
   rows: ZakatWorkpaperRow[];
   onChange: (rows: ZakatWorkpaperRow[]) => void;
+  profile: ZakatProfile;
+  onProfileChange: (profile: ZakatProfile) => void;
 }) {
   let paper: ReturnType<typeof zakatWorkpaper> | null = null;
   let error = "";
   try {
-    paper = zakatWorkpaper(company, accounts, rows);
+    paper = zakatWorkpaper(company, accounts, rows, profile);
   } catch (cause) {
     error = (cause as Error).message;
   }
@@ -942,6 +989,75 @@ function ZakatTab({
     onChange(rows.map((row) => (row.id === id ? { ...row, ...changes } : row)));
   return (
     <div className="space-y-4">
+      <Card title="نطاق المكلف والفترة" badge="يحدد مسار القواعد">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <ProfileSelect
+            label="طريقة المحاسبة"
+            value={profile.method}
+            onChange={(value) =>
+              onProfileChange({ ...profile, method: value as ZakatProfile["method"] })
+            }
+            options={[
+              ["accounts", "مكلف حسابات"],
+              ["estimated", "مكلف تقديري"],
+            ]}
+          />
+          <ProfileSelect
+            label="نوع النشاط"
+            value={profile.activity}
+            onChange={(value) =>
+              onProfileChange({ ...profile, activity: value as ZakatProfile["activity"] })
+            }
+            options={[
+              ["standard", "نشاط عام"],
+              ["finance", "نشاط تمويل"],
+            ]}
+          />
+          <ProfileSelect
+            label="الملكية"
+            value={profile.ownership}
+            onChange={(value) =>
+              onProfileChange({ ...profile, ownership: value as ZakatProfile["ownership"] })
+            }
+            options={[
+              ["fullZakat", "زكوية بالكامل"],
+              ["mixed", "مختلطة"],
+            ]}
+          />
+          <ProfileSelect
+            label="نوع الإقرار"
+            value={profile.filing}
+            onChange={(value) =>
+              onProfileChange({ ...profile, filing: value as ZakatProfile["filing"] })
+            }
+            options={[
+              ["standalone", "مستقل"],
+              ["consolidated", "موحد"],
+            ]}
+          />
+          <ProfileSelect
+            label="حالة الفترة"
+            value={profile.periodKind}
+            onChange={(value) =>
+              onProfileChange({ ...profile, periodKind: value as ZakatProfile["periodKind"] })
+            }
+            options={[
+              ["normal", "عادية"],
+              ["first", "أول نشاط"],
+              ["final", "نهاية النشاط"],
+              ["merger", "اندماج"],
+            ]}
+          />
+        </div>
+        {paper && !paper.scope.supported && (
+          <div className="mt-3 rounded-lg bg-red-50 p-3 text-xs font-semibold text-red-800">
+            هذا المسار غير مدعوم للاحتساب حالياً. {paper.scope.blockers.join(" · ")}
+            {paper.scope.finalShortPeriodNotSubject
+              ? " · الفترة النهائية القصيرة لا تخضع وفق المادة 15/4."
+              : ""}
+          </div>
+        )}
+      </Card>
       <Card title="ورقة عمل الزكاة" badge="مراجعة أولية — غير صالحة للإقرار">
         <p className="mb-3 text-sm text-slate-600">
           تسجل البنود مع الحساب ومرجع المستند والمادة. الأرقام أدناه جمع حسابي قبل شروط الحسم وتنسيب

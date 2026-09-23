@@ -1,5 +1,10 @@
 import * as XLSX from "xlsx";
-import type { ZakatWorkpaperRow } from "./zakat-workpaper";
+import {
+  DEFAULT_ZAKAT_PROFILE,
+  ZAKAT_PROFILE_LABELS,
+  type ZakatProfile,
+  type ZakatWorkpaperRow,
+} from "./zakat-workpaper.ts";
 
 export type AccountType =
   | "currentAsset"
@@ -480,6 +485,7 @@ export function exportWorkbook(
   company: CompanyProfile,
   notes: FinancialNote[] = [],
   zakatRows: ZakatWorkpaperRow[] = [],
+  zakatProfile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
 ) {
   const tb = trialBalanceTotals(accounts);
   const is = incomeStatement(accounts);
@@ -537,6 +543,16 @@ export function exportWorkbook(
 
   const zkRows: Row[] = [
     ...companyRows(company, "ورقة عمل زكوية — غير صالحة للإقرار"),
+    [
+      "نطاق المكلف",
+      [
+        ZAKAT_PROFILE_LABELS[zakatProfile.method],
+        ZAKAT_PROFILE_LABELS[zakatProfile.activity],
+        ZAKAT_PROFILE_LABELS[zakatProfile.ownership],
+        ZAKAT_PROFILE_LABELS[zakatProfile.filing],
+        ZAKAT_PROFILE_LABELS[zakatProfile.periodKind],
+      ].join(" · "),
+    ],
     ["الزكاة المستحقة", "غير محتسبة؛ البنود تحتاج تطبيق الشروط النظامية"],
     ["رمز القاعدة", "الحساب", "المبلغ", "مرجع المستند", "راجعه المختص"],
     ...zakatRows.map((row) => [
