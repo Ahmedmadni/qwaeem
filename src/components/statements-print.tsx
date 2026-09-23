@@ -1,0 +1,253 @@
+import { forwardRef } from "react";
+import {
+  TYPE_LABEL,
+  balanceSheet,
+  fmt,
+  incomeStatement,
+  parseAmount,
+  trialBalanceTotals,
+  zakatDeclaration,
+  type Account,
+  type CompanyProfile,
+  type FinancialNote,
+} from "@/lib/accounting";
+
+const th: React.CSSProperties = {
+  border: "1px solid #cbd5e1",
+  padding: "6px 8px",
+  fontSize: 12,
+  background: "#f1f5f9",
+  fontWeight: 700,
+};
+const td: React.CSSProperties = {
+  border: "1px solid #cbd5e1",
+  padding: "6px 8px",
+  fontSize: 12,
+};
+const num: React.CSSProperties = {
+  ...td,
+  direction: "ltr",
+  textAlign: "left",
+  fontVariantNumeric: "tabular-nums",
+};
+const strongTd: React.CSSProperties = { ...td, fontWeight: 700, background: "#f8fafc" };
+const strongNum: React.CSSProperties = { ...num, fontWeight: 700, background: "#f8fafc" };
+const table: React.CSSProperties = {
+  width: "100%",
+  borderCollapse: "collapse",
+  marginBottom: 18,
+};
+const h2: React.CSSProperties = {
+  fontSize: 15,
+  margin: "18px 0 8px",
+  borderRight: "4px solid #2563eb",
+  paddingRight: 8,
+  color: "#0f172a",
+};
+
+function Line({ name, amount, strong }: { name: string; amount: number; strong?: boolean }) {
+  return (
+    <tr>
+      <td style={strong ? strongTd : td}>{name || "—"}</td>
+      <td style={strong ? strongNum : num}>{fmt(amount)}</td>
+    </tr>
+  );
+}
+
+export const StatementsPrint = forwardRef<
+  HTMLDivElement,
+  { accounts: Account[]; company: CompanyProfile; notes: FinancialNote[] }
+>(function StatementsPrint({ accounts, company, notes }, ref) {
+  const tb = trialBalanceTotals(accounts);
+  const is = incomeStatement(accounts);
+  const bs = balanceSheet(accounts);
+  const zk = zakatDeclaration(accounts);
+
+  return (
+    <div
+      ref={ref}
+      dir="rtl"
+      style={{
+        width: 780,
+        padding: 28,
+        background: "#ffffff",
+        color: "#0f172a",
+        fontFamily: '"IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif',
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          borderBottom: "2px solid #2563eb",
+          paddingBottom: 12,
+          marginBottom: 10,
+        }}
+      >
+        {company.logo ? (
+          <img src={company.logo} alt="" style={{ height: 56, width: "auto" }} />
+        ) : null}
+        <div>
+          <div style={{ fontSize: 18, fontWeight: 700 }}>{company.name || "—"}</div>
+          <div style={{ fontSize: 11, color: "#475569" }}>
+            السجل التجاري: {company.crNumber || "—"} · الرقم الضريبي:{" "}
+            {company.vatNumber || "—"}
+          </div>
+          <div style={{ fontSize: 11, color: "#475569" }}>
+            القوائم المالية للسنة المنتهية في 31 ديسمبر {company.fiscalYear || "—"} ·
+            جميع المبالغ بالريال السعودي
+          </div>
+        </div>
+      </div>
+
+      <h2 style={h2}>ميزان المراجعة</h2>
+      <table style={table}>
+        <thead>
+          <tr>
+            <th style={th}>اسم الحساب</th>
+            <th style={th}>نوع الحساب</th>
+            <th style={th}>مدين</th>
+            <th style={th}>دائن</th>
+          </tr>
+        </thead>
+        <tbody>
+          {accounts.map((a) => (
+            <tr key={a.id}>
+              <td style={td}>{a.name || "—"}</td>
+              <td style={td}>{TYPE_LABEL[a.type]}</td>
+              <td style={num}>{fmt(parseAmount(a.debit))}</td>
+              <td style={num}>{fmt(parseAmount(a.credit))}</td>
+            </tr>
+          ))}
+          <tr>
+            <td style={strongTd}>الإجمالي</td>
+            <td style={strongTd} />
+            <td style={strongNum}>{fmt(tb.totalDebit)}</td>
+            <td style={strongNum}>{fmt(tb.totalCredit)}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2 style={h2}>قائمة الدخل</h2>
+      <table style={table}>
+        <thead>
+          <tr>
+            <th style={th}>البيان</th>
+            <th style={th}>المبلغ (ر.س)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {is.revenues.map((l) => (
+            <Line key={l.id} name={l.name} amount={l.amount} />
+          ))}
+          <Line name="إجمالي الإيرادات" amount={is.totalRevenue} strong />
+          {is.cogs.map((l) => (
+            <Line key={l.id} name={l.name} amount={-l.amount} />
+          ))}
+          <Line name="مجمل الربح" amount={is.grossProfit} strong />
+          {is.selling.map((l) => (
+            <Line key={l.id} name={l.name} amount={-l.amount} />
+          ))}
+          {is.admin.map((l) => (
+            <Line key={l.id} name={l.name} amount={-l.amount} />
+          ))}
+          <Line
+            name="إجمالي المصاريف التشغيلية"
+            amount={-is.totalOperatingExpenses}
+            strong
+          />
+          <Line name="الربح التشغيلي" amount={is.operatingProfit} strong />
+          {is.other.map((l) => (
+            <Line key={l.id} name={l.name} amount={-l.amount} />
+          ))}
+          <Line name="صافي الربح (الخسارة)" amount={is.netIncome} strong />
+        </tbody>
+      </table>
+
+      <h2 style={h2}>قائمة المركز المالي</h2>
+      <table style={table}>
+        <thead>
+          <tr>
+            <th style={th}>البيان</th>
+            <th style={th}>المبلغ (ر.س)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style={strongTd} colSpan={2}>
+              الأصول
+            </td>
+          </tr>
+          {bs.assets.map((l) => (
+            <Line key={l.id} name={l.name} amount={l.amount} />
+          ))}
+          <Line name="إجمالي الأصول" amount={bs.totalAssets} strong />
+          <tr>
+            <td style={strongTd} colSpan={2}>
+              الالتزامات
+            </td>
+          </tr>
+          {bs.liabilities.map((l) => (
+            <Line key={l.id} name={l.name} amount={l.amount} />
+          ))}
+          <Line name="إجمالي الالتزامات" amount={bs.totalLiabilities} strong />
+          <tr>
+            <td style={strongTd} colSpan={2}>
+              حقوق الملكية
+            </td>
+          </tr>
+          {bs.equity.map((l) => (
+            <Line key={l.id} name={l.name} amount={l.amount} />
+          ))}
+          <Line name="إجمالي حقوق الملكية" amount={bs.totalEquity} strong />
+          <Line
+            name="إجمالي الالتزامات وحقوق الملكية"
+            amount={bs.totalLiabilities + bs.totalEquity}
+            strong
+          />
+        </tbody>
+      </table>
+
+      <h2 style={h2}>الإقرار الزكوي — الوعاء الزكوي التقديري</h2>
+      <table style={table}>
+        <thead>
+          <tr>
+            <th style={th}>البيان</th>
+            <th style={th}>المبلغ (ر.س)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <Line name="حقوق الملكية (شاملة صافي الدخل)" amount={zk.equityWithIncome} />
+          <Line name="يُضاف: الالتزامات طويلة الأجل" amount={zk.longTermLiabilities} />
+          <Line name="إجمالي الإضافات" amount={zk.additions} />
+          <Line name="يُخصم: صافي الأصول الثابتة" amount={-zk.fixedAssets} />
+          <Line name="الوعاء الزكوي" amount={zk.zakatBase} strong />
+          <tr>
+            <td style={td}>نسبة الزكاة</td>
+            <td style={num}>2.5%</td>
+          </tr>
+          <Line name="الزكاة المستحقة" amount={zk.zakatDue} strong />
+        </tbody>
+      </table>
+
+      {notes.length > 0 && (
+        <>
+          <h2 style={h2}>الإيضاحات المتممة للقوائم المالية</h2>
+          <table style={table}>
+            <tbody>
+              {notes.map((n) => (
+                <tr key={n.id}>
+                  <td style={td}>
+                    <div style={{ fontWeight: 700, marginBottom: 4 }}>{n.title}</div>
+                    <div style={{ lineHeight: 1.8 }}>{n.body}</div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>
+  );
+});
