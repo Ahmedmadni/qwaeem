@@ -1234,6 +1234,30 @@ function ZakatTab({
                 amount={paper.rawSubtotal}
                 strong
               />
+              <div className="mt-4 rounded-lg border border-slate-200 p-3 text-xs">
+                <p className="mb-2 font-bold">اختبار تنسيب الالتزامات غير المتداولة — المادة 25</p>
+                <Row
+                  name="إجمالي الأصول غير المتداولة"
+                  amount={paper.liabilityAllocation.nonCurrentAssets}
+                />
+                <Row
+                  name="الحسميات غير المتداولة المؤهلة أولياً"
+                  amount={paper.liabilityAllocation.eligibleNonCurrentDeductions}
+                />
+                <Row
+                  name="التزامات مستبعدة بالتنسيب"
+                  amount={-paper.liabilityAllocation.excludedLiabilities}
+                />
+                <Row
+                  name="الحد الأقصى الأولي لإضافة الالتزامات"
+                  amount={paper.liabilityAllocation.maximumLiabilityAddition}
+                  strong
+                />
+                <Row
+                  name="إضافات الالتزامات المدخلة"
+                  amount={paper.liabilityAllocation.enteredLiabilityAddition}
+                />
+              </div>
               {paper.reconciliations.length > 0 && (
                 <div className="mt-4 overflow-x-auto text-xs">
                   <p className="mb-2 font-bold">ربط البنود بأرصدة الحسابات الظاهرة</p>

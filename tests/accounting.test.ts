@@ -94,6 +94,34 @@ test("profit adjustments stay separate from balance-sheet additions", () => {
   assert.equal(result.rawSubtotal, 411_500.35);
 });
 
+test("article 25 liability allocation caps additions against deductions", () => {
+  const rows: ZakatWorkpaperRow[] = [
+    {
+      id: "asset-deduction",
+      rule: "fixedAsset",
+      amount: "300,000.00",
+      accountId: DEFAULT_ACCOUNTS[3]!.id,
+      evidence: "سجل الأصول",
+      reviewed: true,
+    },
+    {
+      id: "long-debt",
+      rule: "liability",
+      amount: "180,000.00",
+      accountId: DEFAULT_ACCOUNTS[8]!.id,
+      evidence: "كشف القرض",
+      reviewed: true,
+    },
+  ];
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows);
+  assert.equal(result.liabilityAllocation.nonCurrentAssets, 370_000);
+  assert.equal(result.liabilityAllocation.eligibleNonCurrentDeductions, 300_000);
+  assert.equal(result.liabilityAllocation.undeductedNonCurrentAssets, 70_000);
+  assert.equal(result.liabilityAllocation.excludedLiabilities, 41_621.62);
+  assert.equal(result.liabilityAllocation.maximumLiabilityAddition, 178_378.38);
+  assert.ok(result.issues.some((issue) => issue.includes("المادة 25")));
+});
+
 test("reconciliation warns on excessive or wrongly classified balance-sheet items", () => {
   const id = DEFAULT_ACCOUNTS[3]!.id;
   const rows: ZakatWorkpaperRow[] = [

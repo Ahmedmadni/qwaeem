@@ -560,6 +560,11 @@ export function exportWorkbook(
     ["صافي الربح/الخسارة الدفتري بعد الزكاة والضريبة", r2(zakatPaper.bookResult)],
     ["صافي تسويات نتيجة النشاط", r2(zakatPaper.profitAdjustment)],
     ["صافي الربح/الخسارة المعدل الأولي", r2(zakatPaper.adjustedResult)],
+    [
+      "الحد الأقصى الأولي لإضافة الالتزامات - المادة 25",
+      r2(zakatPaper.liabilityAllocation.maximumLiabilityAddition),
+    ],
+    ["إضافات الالتزامات المدخلة", r2(zakatPaper.liabilityAllocation.enteredLiabilityAddition)],
     ["رمز القاعدة", "الحساب", "المبلغ", "مرجع المستند", "راجعه المختص"],
     ...zakatRows.map((row) => [
       row.rule,
