@@ -990,7 +990,7 @@ function ZakatTab({
   return (
     <div className="space-y-4">
       <Card title="نطاق المكلف والفترة" badge="يحدد مسار القواعد">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
           <ProfileSelect
             label="طريقة المحاسبة"
             value={profile.method}
@@ -1036,6 +1036,17 @@ function ZakatTab({
             ]}
           />
           <ProfileSelect
+            label="أساس السنة"
+            value={profile.yearBasis}
+            onChange={(value) =>
+              onProfileChange({ ...profile, yearBasis: value as ZakatProfile["yearBasis"] })
+            }
+            options={[
+              ["gregorian", "ميلادية/مختلفة عن الهجرية"],
+              ["hijri", "هجرية"],
+            ]}
+          />
+          <ProfileSelect
             label="حالة الفترة"
             value={profile.periodKind}
             onChange={(value) =>
@@ -1074,7 +1085,13 @@ function ZakatTab({
             اللائحة التنفيذية لجباية الزكاة 1445هـ
           </a>
           . فترة القوائم: {company.periodStart} إلى {company.periodEnd}
-          {paper ? ` (${paper.days} يوماً)` : ""}.
+          {paper
+            ? ` (${paper.days} يوماً، نسبة الفترة ${(paper.rate * 100).toLocaleString("ar-SA", {
+                minimumFractionDigits: 4,
+                maximumFractionDigits: 6,
+              })}%)`
+            : ""}
+          .
         </p>
         <div className="space-y-3">
           {rows.map((row, index) => (
@@ -1195,6 +1212,17 @@ function ZakatTab({
               <Row name="حقوق الملكية وفق القائمة" amount={paper.equity} />
               <Row name="مجموع بنود الإضافة المدخلة" amount={paper.additions} />
               <Row name="مجموع بنود الحسم المدخلة" amount={-paper.deductions} />
+              <p className="py-2 text-xs text-slate-600">
+                نسبة الزكاة للفترة:{" "}
+                {(paper.rate * 100).toLocaleString("ar-SA", {
+                  minimumFractionDigits: 4,
+                  maximumFractionDigits: 6,
+                })}
+                %
+                {paper.rateBasisDays
+                  ? ` = 2.5% ÷ ${paper.rateBasisDays} × ${paper.days} يوم`
+                  : " (سنة هجرية كاملة)"}
+              </p>
               <Row
                 name="نتيجة الجمع الأولي — ليست الوعاء النظامي"
                 amount={paper.rawSubtotal}

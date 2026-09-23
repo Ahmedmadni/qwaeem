@@ -550,6 +550,7 @@ export function exportWorkbook(
         ZAKAT_PROFILE_LABELS[zakatProfile.activity],
         ZAKAT_PROFILE_LABELS[zakatProfile.ownership],
         ZAKAT_PROFILE_LABELS[zakatProfile.filing],
+        ZAKAT_PROFILE_LABELS[zakatProfile.yearBasis],
         ZAKAT_PROFILE_LABELS[zakatProfile.periodKind],
       ].join(" · "),
     ],

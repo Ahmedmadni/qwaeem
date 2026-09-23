@@ -32,6 +32,7 @@ export interface ZakatProfile {
   ownership: "fullZakat" | "mixed";
   filing: "standalone" | "consolidated";
   periodKind: "normal" | "first" | "final" | "merger";
+  yearBasis: "gregorian" | "hijri";
 }
 
 export const DEFAULT_ZAKAT_PROFILE: ZakatProfile = {
@@ -40,6 +41,7 @@ export const DEFAULT_ZAKAT_PROFILE: ZakatProfile = {
   ownership: "fullZakat",
   filing: "standalone",
   periodKind: "normal",
+  yearBasis: "gregorian",
 };
 
 export const ZAKAT_PROFILE_LABELS = {
@@ -55,6 +57,8 @@ export const ZAKAT_PROFILE_LABELS = {
   first: "أول نشاط",
   final: "نهاية النشاط",
   merger: "اندماج",
+  gregorian: "سنة مالية ميلادية/مختلفة عن الهجرية",
+  hijri: "سنة مالية هجرية",
 } as const;
 
 export function zakatScope(profile: ZakatProfile, days: number) {
@@ -93,6 +97,13 @@ export function financialPeriodDays(company: CompanyProfile): number {
   return (end - start) / 86_400_000 + 1;
 }
 
+export function zakatRate(profile: ZakatProfile, days: number): number {
+  if (!Number.isSafeInteger(days) || days < 1) throw new Error("عدد أيام الفترة الزكوية غير صالح");
+  // المادة 15: 2.5% للسنة الهجرية، وبالأيام الفعلية على أساس 354 يوماً عند اختلافها.
+  if (profile.yearBasis === "hijri" && profile.periodKind === "normal") return 0.025;
+  return (0.025 / 354) * days;
+}
+
 function cents(raw: string, allowNegative = false): number {
   const value = parseAmount(raw);
   const amount = Math.round(value * 100);
@@ -117,6 +128,7 @@ export function zakatWorkpaper(
   const issues: string[] = [];
   const days = financialPeriodDays(company);
   const scope = zakatScope(profile, days);
+  const effectiveRate = scope.finalShortPeriodNotSubject ? 0 : zakatRate(profile, days);
   issues.push(...scope.blockers);
   if (scope.finalShortPeriodNotSubject)
     issues.push(
@@ -184,6 +196,8 @@ export function zakatWorkpaper(
   // إجمالي قبل الحدين الأدنى والأعلى، وتنسيب الالتزامات، وتعديل الربح، وشروط الحسم.
   return {
     days,
+    rate: effectiveRate,
+    rateBasisDays: profile.yearBasis === "hijri" && profile.periodKind === "normal" ? null : 354,
     scope,
     profile,
     equity: equityCents / 100,

@@ -12,6 +12,7 @@ import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.
 import {
   DEFAULT_ZAKAT_PROFILE,
   financialPeriodDays,
+  zakatRate,
   zakatScope,
   zakatWorkpaper,
   type ZakatWorkpaperRow,
@@ -211,6 +212,17 @@ test("taxpayer scope blocks special regimes until their rule paths exist", () =>
   assert.equal(firstShort.zakatDue, null);
 });
 
+test("zakat rate follows article 15 for Hijri and day-count financial years", () => {
+  assert.equal(zakatRate({ ...DEFAULT_ZAKAT_PROFILE, yearBasis: "hijri" }, 355), 0.025);
+  assert.equal(zakatRate(DEFAULT_ZAKAT_PROFILE, 354), 0.025);
+  assert.equal(zakatRate(DEFAULT_ZAKAT_PROFILE, 365), (0.025 / 354) * 365);
+  assert.equal(
+    zakatRate({ ...DEFAULT_ZAKAT_PROFILE, yearBasis: "hijri", periodKind: "first" }, 100),
+    (0.025 / 354) * 100,
+  );
+  assert.throws(() => zakatRate(DEFAULT_ZAKAT_PROFILE, 0), /أيام/);
+});
+
 test("project backups preserve and validate taxpayer scope", () => {
   const profile = { ...DEFAULT_ZAKAT_PROFILE, ownership: "mixed" as const };
   const restored = parseProjectSnapshot(
@@ -223,4 +235,13 @@ test("project backups preserve and validate taxpayer scope", () => {
     method: "unknown",
   };
   assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /نطاق المكلف/);
+});
+
+test("version three backups gain the default Gregorian rate basis", () => {
+  const old: Record<string, unknown> = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  old["schemaVersion"] = 3;
+  const profile = { ...(old["zakatProfile"] as ZakatProfile) } as Record<string, unknown>;
+  delete profile["yearBasis"];
+  old["zakatProfile"] = profile;
+  assert.equal(parseProjectSnapshot(JSON.stringify(old)).zakatProfile.yearBasis, "gregorian");
 });
