@@ -2,6 +2,7 @@ import * as XLSX from "xlsx";
 import {
   DEFAULT_ZAKAT_PROFILE,
   ZAKAT_PROFILE_LABELS,
+  zakatWorkpaper,
   type ZakatProfile,
   type ZakatWorkpaperRow,
 } from "./zakat-workpaper.ts";
@@ -490,6 +491,7 @@ export function exportWorkbook(
   const tb = trialBalanceTotals(accounts);
   const is = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
+  const zakatPaper = zakatWorkpaper(company, accounts, zakatRows, zakatProfile);
 
   const tbRows: Row[] = [
     ...companyRows(company, "ميزان المراجعة"),
@@ -555,6 +557,9 @@ export function exportWorkbook(
       ].join(" · "),
     ],
     ["الزكاة المستحقة", "غير محتسبة؛ البنود تحتاج تطبيق الشروط النظامية"],
+    ["صافي الربح/الخسارة الدفتري بعد الزكاة والضريبة", r2(zakatPaper.bookResult)],
+    ["صافي تسويات نتيجة النشاط", r2(zakatPaper.profitAdjustment)],
+    ["صافي الربح/الخسارة المعدل الأولي", r2(zakatPaper.adjustedResult)],
     ["رمز القاعدة", "الحساب", "المبلغ", "مرجع المستند", "راجعه المختص"],
     ...zakatRows.map((row) => [
       row.rule,

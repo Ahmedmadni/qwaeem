@@ -1210,6 +1210,12 @@ function ZakatTab({
           paper && (
             <>
               <Row name="حقوق الملكية وفق القائمة" amount={paper.equity} />
+              <Row
+                name="صافي الربح/الخسارة الدفتري بعد الزكاة والضريبة"
+                amount={paper.bookResult}
+              />
+              <Row name="صافي تسويات نتيجة النشاط" amount={paper.profitAdjustment} />
+              <Row name="صافي الربح/الخسارة المعدل الأولي" amount={paper.adjustedResult} strong />
               <Row name="مجموع بنود الإضافة المدخلة" amount={paper.additions} />
               <Row name="مجموع بنود الحسم المدخلة" amount={-paper.deductions} />
               <p className="py-2 text-xs text-slate-600">
