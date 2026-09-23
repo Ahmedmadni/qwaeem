@@ -75,8 +75,11 @@ export function QawaemDashboard() {
     if (!printRef.current) return;
     setBusy("pdf");
     try {
-      await exportPdf(printRef.current, company);
-      setMsg({ kind: "ok", text: "تم تصدير ملف PDF" });
+      exportPdf(printRef.current, company);
+      setMsg({
+        kind: "ok",
+        text: "تم تجهيز القوائم للطباعة — اختر «حفظ بصيغة PDF» من نافذة الطباعة",
+      });
     } catch {
       setMsg({ kind: "err", text: "تعذّر إنشاء ملف PDF" });
     } finally {
