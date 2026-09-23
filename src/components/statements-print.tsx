@@ -94,7 +94,7 @@ export const StatementsPrint = forwardRef<
             السجل التجاري: {company.crNumber || "—"} · الرقم الضريبي: {company.vatNumber || "—"}
           </div>
           <div style={{ fontSize: 11, color: "#475569" }}>
-            القوائم المالية للسنة المنتهية في 31 ديسمبر {company.fiscalYear || "—"} · جميع المبالغ
+            القوائم المالية للفترة من {company.periodStart} إلى {company.periodEnd} · جميع المبالغ
             بالريال السعودي
           </div>
         </div>

@@ -27,6 +27,8 @@ export interface CompanyProfile {
   crNumber: string;
   vatNumber: string;
   fiscalYear: string;
+  periodStart: string;
+  periodEnd: string;
   logo: string; // data URL
 }
 
@@ -35,6 +37,8 @@ export const DEFAULT_COMPANY: CompanyProfile = {
   crNumber: "1010123456",
   vatNumber: "300012345600003",
   fiscalYear: "2025",
+  periodStart: "2025-01-01",
+  periodEnd: "2025-12-31",
   logo: "",
 };
 
@@ -494,7 +498,7 @@ function companyRows(c: CompanyProfile, title: string): Row[] {
   return [
     [c.name || "—"],
     [`السجل التجاري: ${c.crNumber || "—"} · الرقم الضريبي: ${c.vatNumber || "—"}`],
-    [`${title} · السنة المالية ${c.fiscalYear || "—"}`],
+    [`${title} · الفترة من ${c.periodStart} إلى ${c.periodEnd}`],
     [""],
   ];
 }

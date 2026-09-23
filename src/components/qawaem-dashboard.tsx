@@ -23,6 +23,7 @@ import {
 } from "@/lib/accounting";
 import { StatementsPrint } from "@/components/statements-print";
 import { exportPdf, exportWord } from "@/lib/export-doc";
+import { createProjectSnapshot, parseProjectSnapshot, validateProject } from "@/lib/project";
 
 type TabKey = "trial" | "income" | "balance" | "zakat" | "notes";
 
@@ -44,6 +45,7 @@ export function QawaemDashboard() {
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const projectRef = useRef<HTMLInputElement>(null);
 
   const tb = useMemo(() => trialBalanceTotals(accounts), [accounts]);
   const is = useMemo(() => incomeStatement(accounts), [accounts]);
@@ -69,6 +71,7 @@ export function QawaemDashboard() {
   const onImport = async (file: File) => {
     try {
       const imported = await parseTrialBalanceFile(file);
+      validateProject(company, imported);
       setAccounts(imported);
       setNotes([]);
       setTab("trial");
@@ -78,11 +81,53 @@ export function QawaemDashboard() {
     }
   };
 
-  const doPdf = async () => {
+  const saveProject = () => {
+    try {
+      const snapshot = createProjectSnapshot(company, accounts);
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `قوائم-مشروع-${company.periodEnd}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMsg({ kind: "ok", text: "تم تنزيل نسخة المشروع؛ احتفظ بها في مكان آمن" });
+    } catch (error) {
+      setMsg({ kind: "err", text: (error as Error).message });
+    }
+  };
+
+  const openProject = async (file: File) => {
+    try {
+      if (file.size > 5_000_000) throw new Error("ملف المشروع يتجاوز 5 ميجابايت");
+      const snapshot = parseProjectSnapshot(await file.text());
+      setCompany(snapshot.company);
+      setAccounts(snapshot.accounts);
+      setNotes([]);
+      setTab("trial");
+      setMsg({ kind: "ok", text: "فُتح ملف المشروع؛ راجع الأرصدة قبل التصدير" });
+    } catch (error) {
+      setMsg({ kind: "err", text: `تعذّر فتح المشروع: ${(error as Error).message}` });
+    }
+  };
+
+  const canExport = () => {
+    try {
+      validateProject(company, accounts);
+    } catch (error) {
+      setMsg({ kind: "err", text: (error as Error).message });
+      return false;
+    }
     if (!tb.balanced || !bs.balanced) {
       setMsg({ kind: "err", text: "أصلح فرق ميزان المراجعة والمركز المالي قبل التصدير" });
-      return;
+      return false;
     }
+    return true;
+  };
+
+  const doPdf = async () => {
+    if (!canExport()) return;
     if (!printRef.current) return;
     setBusy("pdf");
     try {
@@ -99,20 +144,14 @@ export function QawaemDashboard() {
   };
 
   const doWord = () => {
-    if (!tb.balanced || !bs.balanced) {
-      setMsg({ kind: "err", text: "أصلح فرق ميزان المراجعة والمركز المالي قبل التصدير" });
-      return;
-    }
+    if (!canExport()) return;
     if (!printRef.current) return;
     exportWord(printRef.current.innerHTML, company);
     setMsg({ kind: "ok", text: "تم تصدير ملف Word" });
   };
 
   const doExcel = () => {
-    if (!tb.balanced || !bs.balanced) {
-      setMsg({ kind: "err", text: "أصلح فرق ميزان المراجعة والمركز المالي قبل التصدير" });
-      return;
-    }
+    if (!canExport()) return;
     exportWorkbook(accounts, company, notes);
     setMsg({ kind: "ok", text: "تم تصدير ملف Excel" });
   };
@@ -180,7 +219,20 @@ export function QawaemDashboard() {
                 e.target.value = "";
               }}
             />
+            <input
+              ref={projectRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void openProject(file);
+                e.target.value = "";
+              }}
+            />
             <ToolBtn onClick={() => setSettingsOpen((v) => !v)}>بيانات المنشأة</ToolBtn>
+            <ToolBtn onClick={saveProject}>حفظ مشروع</ToolBtn>
+            <ToolBtn onClick={() => projectRef.current?.click()}>فتح مشروع</ToolBtn>
             <ToolBtn onClick={() => fileRef.current?.click()}>استيراد</ToolBtn>
             <ToolBtn onClick={downloadImportTemplate}>قالب الاستيراد</ToolBtn>
             <ToolBtn onClick={doExcel} primary>
@@ -217,7 +269,13 @@ export function QawaemDashboard() {
 
         {settingsOpen && (
           <div className="mb-4">
-            <CompanySettings company={company} onChange={setCompany} />
+            <CompanySettings
+              company={company}
+              onChange={(updated) => {
+                setNotes([]);
+                setCompany(updated);
+              }}
+            />
           </div>
         )}
 
@@ -345,11 +403,33 @@ function CompanySettings({
           value={company.vatNumber}
           onChange={(v) => set({ vatNumber: v })}
         />
-        <Field
-          label="السنة المالية"
-          value={company.fiscalYear}
-          onChange={(v) => set({ fiscalYear: v })}
-        />
+        <div className="text-xs font-semibold text-slate-600">
+          السنة المالية
+          <br />
+          <span className="mt-1 block rounded-lg border border-slate-200 bg-slate-100 p-2">
+            {company.fiscalYear}
+          </span>
+        </div>
+        <label className="text-xs font-semibold text-slate-600">
+          بداية الفترة
+          <input
+            type="date"
+            value={company.periodStart}
+            onChange={(e) => set({ periodStart: e.target.value })}
+            className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2"
+          />
+        </label>
+        <label className="text-xs font-semibold text-slate-600">
+          نهاية الفترة
+          <input
+            type="date"
+            value={company.periodEnd}
+            onChange={(e) =>
+              set({ periodEnd: e.target.value, fiscalYear: e.target.value.slice(0, 4) })
+            }
+            className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2"
+          />
+        </label>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <div className="grid size-16 place-items-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-white/60">

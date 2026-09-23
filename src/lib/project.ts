@@ -1,0 +1,89 @@
+import { ACCOUNT_TYPES, parseAmount, type Account, type CompanyProfile } from "./accounting.ts";
+
+export interface ProjectSnapshot {
+  schemaVersion: 1;
+  company: CompanyProfile;
+  accounts: Account[];
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function validateProject(company: CompanyProfile, accounts: Account[]): void {
+  if (!company.name.trim()) throw new Error("اسم المنشأة مطلوب");
+  if (!validDate(company.periodStart) || !validDate(company.periodEnd))
+    throw new Error("تاريخا بداية الفترة ونهايتها مطلوبان بصيغة صحيحة");
+  if (company.periodStart > company.periodEnd) throw new Error("تاريخ نهاية الفترة يسبق بدايتها");
+  if (company.fiscalYear !== company.periodEnd.slice(0, 4))
+    throw new Error("السنة المالية لا تطابق تاريخ نهاية الفترة");
+  if (!accounts.length) throw new Error("ميزان المراجعة فارغ");
+  const ids = new Set<string>();
+  const types = new Set(ACCOUNT_TYPES.map((type) => type.value));
+  accounts.forEach((account, index) => {
+    if (!account.id || ids.has(account.id))
+      throw new Error(`معرّف مكرر أو فارغ في الحساب رقم ${index + 1}`);
+    ids.add(account.id);
+    if (!account.name.trim()) throw new Error(`اسم الحساب رقم ${index + 1} فارغ`);
+    if (!types.has(account.type)) throw new Error(`تصنيف الحساب «${account.name}» غير معروف`);
+    parseAmount(account.debit);
+    parseAmount(account.credit);
+  });
+}
+
+export function createProjectSnapshot(
+  company: CompanyProfile,
+  accounts: Account[],
+): ProjectSnapshot {
+  validateProject(company, accounts);
+  return {
+    schemaVersion: 1,
+    company: { ...company },
+    accounts: accounts.map((account) => ({ ...account })),
+  };
+}
+
+export function parseProjectSnapshot(text: string): ProjectSnapshot {
+  const value: unknown = JSON.parse(text);
+  if (
+    !record(value) ||
+    value["schemaVersion"] !== 1 ||
+    !record(value["company"]) ||
+    !Array.isArray(value["accounts"])
+  )
+    throw new Error("ملف المشروع غير مدعوم أو غير مكتمل");
+  const company = value["company"];
+  const companyKeys = [
+    "name",
+    "crNumber",
+    "vatNumber",
+    "fiscalYear",
+    "periodStart",
+    "periodEnd",
+    "logo",
+  ];
+  if (companyKeys.some((key) => typeof company[key] !== "string"))
+    throw new Error("بيانات المنشأة في ملف المشروع غير صالحة");
+  if (
+    value["accounts"].some(
+      (a: unknown) =>
+        !record(a) ||
+        typeof a["id"] !== "string" ||
+        typeof a["name"] !== "string" ||
+        typeof a["type"] !== "string" ||
+        typeof a["debit"] !== "string" ||
+        typeof a["credit"] !== "string" ||
+        (a["zakatFlag"] !== undefined && typeof a["zakatFlag"] !== "boolean"),
+    )
+  )
+    throw new Error("بيانات الحسابات في ملف المشروع غير صالحة");
+  const snapshot = value as unknown as ProjectSnapshot;
+  validateProject(snapshot.company, snapshot.accounts);
+  return createProjectSnapshot(snapshot.company, snapshot.accounts);
+}

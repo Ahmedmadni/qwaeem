@@ -1,26 +1,30 @@
-# Balance Guard
+# قوائم — نسخة مراجعة محاسبية أولية
 
-"Create a financial dashboard for a senior accountant to audit balance sheets and liquidation statements. The app should have a clean, professional UI using Tailwind CSS. Key features: 1. Input fields for Assets, Liabilities, and Equity structured for standard corporate reporting. 2. A real-time calculation engine that checks if Assets = Liabilities + Equity. 3. A specific 'Liquidation Mode' that validates zero-balance rules and capital account adjustments. 4. Visual alerts (red/green) for balancing errors. 5. Export to CSV feature."
+تطبيق عربي لإدخال ميزان المراجعة وعرض قائمة الدخل والمركز المالي، مع تصدير Excel وطباعة PDF وملف Word بصيغة HTML. يدعم تنزيل مشروع بصيغة JSON وإعادة فتحه في المتصفح، وفحص اتزان الميزان والقائمة قبل تصديرها.
 
-This project was built with [Lovable](https://lovable.dev).
+> ورقة الزكاة المعروضة مؤشر أولي فقط. لا تحتسب هذه النسخة مبلغ الزكاة المستحقة، ولا تنتج إقراراً صالحاً للتقديم. الإيضاحات ملخص رقمي يحتاج استكمال السياسات والمستندات والمراجعة. تصدير Word الحالي ملف HTML بامتداد `.doc`، وPDF يعتمد على نافذة طباعة المتصفح.
 
-**Live app**: https://qwaeem.lovable.app
+## التشغيل والتحقق
 
-## Build with Lovable
+تتطلب أوامر الاختبار Node.js 24 أو أحدث:
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/d1d836d7-c1b3-487f-831f-b0e33a63dbd0).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
-
-## Development
-
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
-
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+```bash
+npm install
 npm run dev
+npm test
+npm run typecheck
+npm run lint
+npm run build
 ```
+
+## حفظ العمل
+
+اختر «حفظ مشروع» لتنزيل نسخة JSON من المنشأة والفترة والحسابات. اختر «فتح مشروع» لاستعادتها. تُفحص بنية الملف وتواريخه ومبالغه وتصنيفاته؛ وتبقى بياناتك في الجلسة الحالية حتى تنزّل نسخة بنفسك. احتفظ بالملف في مكان آمن، فهو يتضمن بيانات المنشأة وأرصدة حساباتها.
+
+## نطاق التطوير التالي
+
+1. ربط الحسابات ببنود قوائم معتمدة ومقارنات للفترات وتسويات مع سجل مصادر وتغييرات.
+2. إعداد التدفقات النقدية وتغيرات حقوق الملكية وإيضاحات قابلة للإثبات والمراجعة.
+3. محرك زكاة مؤرخ حسب نوع المكلف والنشاط والملكية والفترة، مع تفاصيل الإضافات والحسميات والحدود ومصادر الأرقام واختبارات مستقلة قبل إظهار مبلغ مستحق.
+
+مرجع القواعد الزكوية: [اللائحة التنفيذية لجباية الزكاة 1445هـ وتعديلاتها](https://zatca.gov.sa/ar/RulesRegulations/Taxes/Pages/ZakatRegulations.aspx). يجب التحقق من نفاذ القاعدة للفترة المحددة قبل اعتماد أي احتساب.
