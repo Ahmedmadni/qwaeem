@@ -113,7 +113,7 @@ export function computeTotals(state: LedgerState): Totals {
 // Income-statement-only accounts must be closed before liquidation.
 // "Deferred revenue" etc. stay on the balance sheet, so exclude them.
 const PL_PATTERN = /(revenue|expense|income|gain|loss|إيراد|مصروف|دخل|ربح|خسارة)/i;
-const PL_EXCLUDE = /(deferred|unearned|مؤجل)/i;
+const PL_EXCLUDE = /(deferred|unearned|مؤجل|مستحق|الشامل)/i;
 const CONTRA_PATTERN = /(treasury|contra|suspense|خزينة|مقابل|معلق)/i;
 
 export function liquidationChecks(
