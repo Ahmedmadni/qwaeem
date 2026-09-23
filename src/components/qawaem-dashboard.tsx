@@ -971,6 +971,10 @@ function ZakatTab({
                     onChange={(e) =>
                       patch(row.id, {
                         rule: e.target.value as ZakatWorkpaperRow["rule"],
+                        amount:
+                          e.target.value !== "profit" && parseAmount(row.amount) < 0
+                            ? "0.00"
+                            : row.amount,
                         reviewed: false,
                       })
                     }
@@ -991,7 +995,8 @@ function ZakatTab({
                     value={row.amount}
                     onChange={(e) => {
                       try {
-                        if (parseAmount(e.target.value) >= 0)
+                        const amount = parseAmount(e.target.value);
+                        if (row.rule === "profit" || amount >= 0)
                           patch(row.id, { amount: e.target.value, reviewed: false });
                       } catch {
                         /* إدخال غير صالح */
@@ -1079,6 +1084,31 @@ function ZakatTab({
                 amount={paper.rawSubtotal}
                 strong
               />
+              {paper.reconciliations.length > 0 && (
+                <div className="mt-4 overflow-x-auto text-xs">
+                  <p className="mb-2 font-bold">ربط البنود بأرصدة الحسابات الظاهرة</p>
+                  <table className="w-full border-collapse text-right">
+                    <thead>
+                      <tr>
+                        <th className="border p-2">الحساب</th>
+                        <th className="border p-2">رصيده</th>
+                        <th className="border p-2">البنود المربوطة</th>
+                        <th className="border p-2">الفرق</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paper.reconciliations.map((item) => (
+                        <tr key={item.accountId}>
+                          <td className="border p-2">{item.accountName}</td>
+                          <td className="border p-2">{fmt(item.accountBalance)}</td>
+                          <td className="border p-2">{fmt(item.allocated)}</td>
+                          <td className="border p-2">{fmt(item.difference)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {paper.issues.length > 0 && (
                 <ul className="mt-3 list-inside list-disc text-xs text-amber-800">
                   {paper.issues.map((issue, index) => (

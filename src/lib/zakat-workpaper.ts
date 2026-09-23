@@ -1,5 +1,9 @@
 import {
   balanceSheet,
+  creditBalance,
+  debitBalance,
+  isAssetType,
+  isLiabilityType,
   parseAmount,
   trialBalanceTotals,
   type Account,
@@ -39,11 +43,11 @@ export function financialPeriodDays(company: CompanyProfile): number {
   return (end - start) / 86_400_000 + 1;
 }
 
-function cents(raw: string): number {
+function cents(raw: string, allowNegative = false): number {
   const value = parseAmount(raw);
   const amount = Math.round(value * 100);
-  if (value < 0 || !Number.isSafeInteger(amount))
-    throw new Error("بنود ورقة الزكاة تقبل مبالغ موجبة ضمن حدود الدقة الحسابية فقط");
+  if ((!allowNegative && value < 0) || !Number.isSafeInteger(amount))
+    throw new Error("المبلغ سالب أو يتجاوز حدود الدقة؛ فرق الربح المعدل وحده قد يكون سالباً");
   return amount;
 }
 
@@ -55,6 +59,7 @@ export function zakatWorkpaper(
   const assets = balanceSheet(accounts);
   const trial = trialBalanceTotals(accounts);
   const accountIds = new Set(accounts.map((a) => a.id));
+  const allocated = new Map<string, number>();
   const equityCents = Math.round(assets.totalEquity * 100);
   let additionCents = 0;
   let deductionCents = 0;
@@ -70,13 +75,42 @@ export function zakatWorkpaper(
     if (!Object.hasOwn(ZAKAT_RULES, row.rule))
       throw new Error(`تصنيف بند زكوي غير معروف: ${index + 1}`);
     const rule = ZAKAT_RULES[row.rule];
-    const amount = cents(row.amount);
+    const amount = cents(row.amount, row.rule === "profit");
     if (rule.kind === "addition") additionCents += amount;
     else deductionCents += amount;
     if (!row.accountId || !accountIds.has(row.accountId))
       issues.push(`البند ${index + 1}: اربطه بحساب موجود في ميزان المراجعة`);
+    const account = accounts.find((a) => a.id === row.accountId);
+    if (account) {
+      if ((row.rule === "liability" || row.rule === "provision") && !isLiabilityType(account.type))
+        issues.push(`البند ${index + 1}: حساب المصدر ليس التزاماً`);
+      if (
+        (row.rule === "fixedAsset" || row.rule === "intangible") &&
+        account.type !== "nonCurrentAsset"
+      )
+        issues.push(`البند ${index + 1}: حساب المصدر ليس أصلاً غير متداول`);
+      if (row.rule === "investment" && !isAssetType(account.type))
+        issues.push(`البند ${index + 1}: حساب الاستثمار ليس أصلاً`);
+      if (row.rule !== "profit")
+        allocated.set(account.id, (allocated.get(account.id) ?? 0) + amount);
+    }
     if (!row.evidence.trim()) issues.push(`البند ${index + 1}: اذكر مرجع المستند والتسوية`);
     if (!row.reviewed) issues.push(`البند ${index + 1}: لم يراجعه المختص`);
+  });
+  const reconciliations = [...allocated].map(([accountId, amount]) => {
+    const account = accounts.find((a) => a.id === accountId)!;
+    const balance = Math.round(
+      (isAssetType(account.type) ? debitBalance(account) : creditBalance(account)) * 100,
+    );
+    if (amount > balance)
+      issues.push(`الحساب «${account.name}»: مجموع البنود المرتبطة يتجاوز رصيده في المركز المالي`);
+    return {
+      accountId,
+      accountName: account.name,
+      accountBalance: balance / 100,
+      allocated: amount / 100,
+      difference: (balance - amount) / 100,
+    };
   });
   if (
     ![
@@ -94,6 +128,7 @@ export function zakatWorkpaper(
     additions: additionCents / 100,
     deductions: deductionCents / 100,
     rawSubtotal: (equityCents + additionCents - deductionCents) / 100,
+    reconciliations,
     issues,
     zakatDue: null as null,
   };

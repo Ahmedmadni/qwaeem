@@ -35,9 +35,65 @@ test("unreviewed worksheet cannot return a statutory zakat liability", () => {
 });
 
 test("invalid money is rejected rather than silently changed to zero", () => {
-  assert.equal(parseAmount("١٢٣٫٤٥".replace("٫", ".")), 123.45);
+  assert.equal(parseAmount("١٢٣٫٤٥"), 123.45);
+  assert.equal(parseAmount("(1,234.50)"), -1234.5);
   assert.throws(() => parseAmount("1x"), /مبلغ غير صالح/);
+  assert.throws(() => parseAmount("1,23"), /مبلغ غير صالح/);
+  assert.throws(() => parseAmount("1 2"), /مبلغ غير صالح/);
   assert.throws(() => parseAmount("12.345"), /مبلغ غير صالح/);
+});
+
+test("negative adjusted-profit difference remains signed, other deductions stay positive", () => {
+  const rows: ZakatWorkpaperRow[] = [
+    {
+      id: "profit",
+      rule: "profit",
+      amount: "(125.25)",
+      accountId: DEFAULT_ACCOUNTS[17]!.id,
+      evidence: "تسوية الربح",
+      reviewed: true,
+    },
+  ];
+  assert.equal(zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows).rawSubtotal, 407_874.75);
+  assert.throws(
+    () => zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [{ ...rows[0]!, rule: "fixedAsset" }]),
+    /سالب/,
+  );
+});
+
+test("reconciliation warns on excessive or wrongly classified balance-sheet items", () => {
+  const id = DEFAULT_ACCOUNTS[3]!.id;
+  const rows: ZakatWorkpaperRow[] = [
+    {
+      id: "a",
+      rule: "fixedAsset",
+      amount: "200,000",
+      accountId: id,
+      evidence: "أ",
+      reviewed: true,
+    },
+    {
+      id: "b",
+      rule: "intangible",
+      amount: "120,000",
+      accountId: id,
+      evidence: "ب",
+      reviewed: true,
+    },
+    {
+      id: "c",
+      rule: "fixedAsset",
+      amount: "10",
+      accountId: DEFAULT_ACCOUNTS[0]!.id,
+      evidence: "ج",
+      reviewed: true,
+    },
+  ];
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows);
+  assert.equal(result.reconciliations.find((item) => item.accountId === id)?.difference, -10_000);
+  assert.ok(result.issues.some((issue) => issue.includes("يتجاوز رصيده")));
+  assert.ok(result.issues.some((issue) => issue.includes("ليس أصلاً غير متداول")));
+  assert.equal(result.zakatDue, null);
 });
 
 test("a saved project restores its fiscal dates and balances", () => {
@@ -109,7 +165,7 @@ test("workpaper warns when source or review is missing and rejects old-rule peri
   assert.ok(result.issues.some((issue) => issue.includes("مستند")));
   assert.throws(
     () => zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [{ ...row, amount: "-10" }]),
-    /موجبة/,
+    /سالب/,
   );
   assert.equal(financialPeriodDays({ ...DEFAULT_COMPANY, periodEnd: "2025-01-01" }), 1);
   assert.equal(
