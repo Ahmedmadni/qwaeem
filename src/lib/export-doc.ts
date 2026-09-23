@@ -29,30 +29,31 @@ export function exportWord(inner: string, company: CompanyProfile) {
   URL.revokeObjectURL(url);
 }
 
-export async function exportPdf(node: HTMLElement, company: CompanyProfile) {
-  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-    import("html2canvas"),
-    import("jspdf"),
-  ]);
-  const canvas = await html2canvas(node, {
-    scale: 2,
-    backgroundColor: "#ffffff",
-    useCORS: true,
-  });
-  const pdf = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
-  const pw = pdf.internal.pageSize.getWidth();
-  const ph = pdf.internal.pageSize.getHeight();
-  const imgH = (canvas.height * pw) / canvas.width;
-  const img = canvas.toDataURL("image/jpeg", 0.92);
-  let left = imgH;
-  let pos = 0;
-  pdf.addImage(img, "JPEG", 0, 0, pw, imgH);
-  left -= ph;
-  while (left > 0) {
-    pos -= ph;
-    pdf.addPage();
-    pdf.addImage(img, "JPEG", 0, pos, pw, imgH);
-    left -= ph;
+/**
+ * يفتح نسخة الطباعة في إطار مخفي ويستدعي حوار الطباعة،
+ * حيث يختار المستخدم «حفظ بصيغة PDF» — يحافظ على النص العربي قابلًا للبحث.
+ */
+export function exportPdf(node: HTMLElement, company: CompanyProfile) {
+  const html = wrapHtml(
+    `<style>@page{size:A4;margin:14mm;} body{margin:0;} table{page-break-inside:auto;} tr{page-break-inside:avoid;}</style>${node.innerHTML}`,
+    company,
+  );
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;right:-10000px;top:0;width:800px;height:1100px;border:0;";
+  document.body.appendChild(frame);
+  const doc = frame.contentDocument;
+  if (!doc) {
+    frame.remove();
+    throw new Error("تعذّر تجهيز مستند الطباعة");
   }
-  pdf.save(`القوائم-المالية-${company.fiscalYear || ""}.pdf`);
+  doc.open();
+  doc.write(html);
+  doc.close();
+  const run = () => {
+    frame.contentWindow?.focus();
+    frame.contentWindow?.print();
+    setTimeout(() => frame.remove(), 1000);
+  };
+  if (doc.readyState === "complete") setTimeout(run, 300);
+  else frame.onload = () => setTimeout(run, 300);
 }

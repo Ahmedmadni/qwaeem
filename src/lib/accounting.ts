@@ -538,7 +538,7 @@ export function generateNotes(
       (s, a) => s + Math.abs(debitBalance(a) || creditBalance(a)),
       0,
     );
-  const receivables = find(/(ذمم مدينة|مدينون|receivab)/i);
+  const receivables = find(/(ذمم\s*ال?مدينة|الذمم المدينة|مدينون|receivab)/i);
   const inventory = find(/(مخزون|بضاعة|inventor)/i);
   const depreciation = find(/(إهلاك|اهلاك|استهلاك|deprec)/i);
   const ppe = accounts
