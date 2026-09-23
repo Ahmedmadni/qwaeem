@@ -2,6 +2,7 @@ import {
   balanceSheet,
   creditBalance,
   debitBalance,
+  incomeStatement,
   isAssetType,
   isLiabilityType,
   parseAmount,
@@ -13,7 +14,7 @@ import {
 // هذه التصنيفات مراجع أولية للمواد، ولا تعني تحقق شروط الحسم أو الإضافة.
 export const ZAKAT_RULES = {
   liability: { label: "التزامات قابلة للنظر في الإضافة", kind: "addition", article: "23، 25، 29" },
-  profit: { label: "فرق الربح المعدل عن الدفتري", kind: "addition", article: "23" },
+  profit: { label: "تسوية صافي الربح/الخسارة المعدل", kind: "profit", article: "23، 60–65" },
   provision: { label: "مخصصات في حكم حقوق الملكية", kind: "addition", article: "24" },
   fixedAsset: { label: "أصول ثابتة قابلة للنظر في الحسم", kind: "deduction", article: "26، 49" },
   intangible: {
@@ -99,7 +100,6 @@ export function financialPeriodDays(company: CompanyProfile): number {
 
 export function zakatRate(profile: ZakatProfile, days: number): number {
   if (!Number.isSafeInteger(days) || days < 1) throw new Error("عدد أيام الفترة الزكوية غير صالح");
-  // المادة 15: 2.5% للسنة الهجرية، وبالأيام الفعلية على أساس 354 يوماً عند اختلافها.
   if (profile.yearBasis === "hijri" && profile.periodKind === "normal") return 0.025;
   return (0.025 / 354) * days;
 }
@@ -119,12 +119,15 @@ export function zakatWorkpaper(
   profile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
 ) {
   const assets = balanceSheet(accounts);
+  const income = incomeStatement(accounts);
   const trial = trialBalanceTotals(accounts);
   const accountIds = new Set(accounts.map((a) => a.id));
   const allocated = new Map<string, number>();
   const equityCents = Math.round(assets.totalEquity * 100);
+  const bookResultCents = Math.round(income.netIncome * 100);
   let additionCents = 0;
   let deductionCents = 0;
+  let profitAdjustmentCents = 0;
   const issues: string[] = [];
   const days = financialPeriodDays(company);
   const scope = zakatScope(profile, days);
@@ -148,7 +151,8 @@ export function zakatWorkpaper(
       throw new Error(`تصنيف بند زكوي غير معروف: ${index + 1}`);
     const rule = ZAKAT_RULES[row.rule];
     const amount = cents(row.amount, row.rule === "profit");
-    if (rule.kind === "addition") additionCents += amount;
+    if (rule.kind === "profit") profitAdjustmentCents += amount;
+    else if (rule.kind === "addition") additionCents += amount;
     else deductionCents += amount;
     if (!row.accountId || !accountIds.has(row.accountId))
       issues.push(`البند ${index + 1}: اربطه بحساب موجود في ميزان المراجعة`);
@@ -163,6 +167,11 @@ export function zakatWorkpaper(
         issues.push(`البند ${index + 1}: حساب المصدر ليس أصلاً غير متداول`);
       if (row.rule === "investment" && !isAssetType(account.type))
         issues.push(`البند ${index + 1}: حساب الاستثمار ليس أصلاً`);
+      if (
+        row.rule === "profit" &&
+        (isAssetType(account.type) || isLiabilityType(account.type) || account.type === "equity")
+      )
+        issues.push(`البند ${index + 1}: تسوية نتيجة النشاط مرتبطة بحساب مركز مالي`);
       if (row.rule !== "profit")
         allocated.set(account.id, (allocated.get(account.id) ?? 0) + amount);
     }
@@ -187,9 +196,12 @@ export function zakatWorkpaper(
   if (
     ![
       equityCents,
+      bookResultCents,
       additionCents,
       deductionCents,
-      equityCents + additionCents - deductionCents,
+      profitAdjustmentCents,
+      bookResultCents + profitAdjustmentCents,
+      equityCents + additionCents + profitAdjustmentCents - deductionCents,
     ].every(Number.isSafeInteger)
   )
     throw new Error("تجاوز مجموع ورقة الزكاة حدود الدقة الحسابية");
@@ -201,9 +213,12 @@ export function zakatWorkpaper(
     scope,
     profile,
     equity: equityCents / 100,
+    bookResult: bookResultCents / 100,
+    profitAdjustment: profitAdjustmentCents / 100,
+    adjustedResult: (bookResultCents + profitAdjustmentCents) / 100,
     additions: additionCents / 100,
     deductions: deductionCents / 100,
-    rawSubtotal: (equityCents + additionCents - deductionCents) / 100,
+    rawSubtotal: (equityCents + additionCents + profitAdjustmentCents - deductionCents) / 100,
     reconciliations,
     issues,
     zakatDue: null as null,

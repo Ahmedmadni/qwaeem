@@ -57,11 +57,41 @@ test("negative adjusted-profit difference remains signed, other deductions stay 
       reviewed: true,
     },
   ];
-  assert.equal(zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows).rawSubtotal, 407_874.75);
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows);
+  assert.equal(result.bookResult, 6_000);
+  assert.equal(result.profitAdjustment, -125.25);
+  assert.equal(result.adjustedResult, 5_874.75);
+  assert.equal(result.rawSubtotal, 407_874.75);
   assert.throws(
     () => zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [{ ...rows[0]!, rule: "fixedAsset" }]),
     /سالب/,
   );
+});
+
+test("profit adjustments stay separate from balance-sheet additions", () => {
+  const rows: ZakatWorkpaperRow[] = [
+    {
+      id: "profit-addback",
+      rule: "profit",
+      amount: "1,500.25",
+      accountId: DEFAULT_ACCOUNTS[16]!.id,
+      evidence: "مصروف غير مؤيد - ورقة فحص 4",
+      reviewed: true,
+    },
+    {
+      id: "liability",
+      rule: "liability",
+      amount: "2,000.10",
+      accountId: DEFAULT_ACCOUNTS[8]!.id,
+      evidence: "كشف القرض",
+      reviewed: true,
+    },
+  ];
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows);
+  assert.equal(result.profitAdjustment, 1_500.25);
+  assert.equal(result.adjustedResult, 7_500.25);
+  assert.equal(result.additions, 2_000.1);
+  assert.equal(result.rawSubtotal, 411_500.35);
 });
 
 test("reconciliation warns on excessive or wrongly classified balance-sheet items", () => {

@@ -245,6 +245,25 @@ export const StatementsPrint = forwardRef<
             </tr>
           ))}
           <tr>
+            <td style={strongTd}>نتيجة النشاط والتسويات</td>
+            <td style={strongTd}>
+              الدفتري: {fmt(is.netIncome)} ر.س · التسويات:{" "}
+              {fmt(
+                zakatRows
+                  .filter((row) => row.rule === "profit")
+                  .reduce((total, row) => total + parseAmount(row.amount), 0),
+              )}{" "}
+              ر.س · المعدل الأولي:{" "}
+              {fmt(
+                is.netIncome +
+                  zakatRows
+                    .filter((row) => row.rule === "profit")
+                    .reduce((total, row) => total + parseAmount(row.amount), 0),
+              )}{" "}
+              ر.س
+            </td>
+          </tr>
+          <tr>
             <td style={td}>الزكاة المستحقة</td>
             <td style={td}>غير محتسبة؛ يتطلب الأمر استكمال المعالجات النظامية</td>
           </tr>
