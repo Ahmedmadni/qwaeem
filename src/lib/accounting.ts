@@ -1,14 +1,17 @@
 import * as XLSX from "xlsx";
 
 export type AccountType =
-  | "asset"
-  | "liability"
+  | "currentAsset"
+  | "nonCurrentAsset"
+  | "currentLiability"
+  | "nonCurrentLiability"
   | "equity"
   | "revenue"
   | "cogs"
   | "selling"
   | "admin"
-  | "other";
+  | "other"
+  | "zakat";
 
 export interface Account {
   id: string;
@@ -16,8 +19,6 @@ export interface Account {
   type: AccountType;
   debit: string;
   credit: string;
-  /** أصل ثابت (للأصول) أو التزام طويل الأجل (للالتزامات) — يستخدم في الوعاء الزكوي */
-  zakatFlag?: boolean;
 }
 
 export interface CompanyProfile {
@@ -39,53 +40,91 @@ export const DEFAULT_COMPANY: CompanyProfile = {
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
 export const ACCOUNT_TYPES: { value: AccountType; label: string }[] = [
-  { value: "asset", label: "أصول" },
-  { value: "liability", label: "التزامات" },
+  { value: "currentAsset", label: "أصول متداولة" },
+  { value: "nonCurrentAsset", label: "أصول غير متداولة" },
+  { value: "currentLiability", label: "التزامات متداولة" },
+  { value: "nonCurrentLiability", label: "التزامات غير متداولة" },
   { value: "equity", label: "حقوق ملكية" },
   { value: "revenue", label: "إيرادات" },
   { value: "cogs", label: "تكلفة الإيرادات" },
   { value: "selling", label: "مصاريف بيع وتسويق" },
   { value: "admin", label: "مصاريف إدارية وعمومية" },
   { value: "other", label: "مصروفات أخرى وتمويلية" },
+  { value: "zakat", label: "مصروف الزكاة" },
 ];
 
 export const TYPE_LABEL: Record<AccountType, string> = {
-  asset: "أصول",
-  liability: "التزامات",
+  currentAsset: "أصول متداولة",
+  nonCurrentAsset: "أصول غير متداولة",
+  currentLiability: "التزامات متداولة",
+  nonCurrentLiability: "التزامات غير متداولة",
   equity: "حقوق ملكية",
   revenue: "إيرادات",
   cogs: "تكلفة الإيرادات",
   selling: "مصاريف بيع وتسويق",
   admin: "مصاريف إدارية وعمومية",
   other: "مصروفات أخرى وتمويلية",
+  zakat: "مصروف الزكاة",
 };
 
+/** ألوان مميزة لكل نوع حساب (شارات ميزان المراجعة والقوائم) */
 export const TYPE_BADGE: Record<AccountType, string> = {
-  asset: "bg-brand/10 text-brand",
-  liability: "bg-warn/10 text-warn",
-  equity: "bg-violet-500/10 text-violet-600",
-  revenue: "bg-good/10 text-good",
-  cogs: "bg-orange-500/10 text-orange-600",
-  selling: "bg-pink-500/10 text-pink-600",
-  admin: "bg-rose-500/10 text-rose-600",
-  other: "bg-slate-500/10 text-slate-600",
+  currentAsset: "bg-green-100 text-green-700 ring-1 ring-green-200",
+  nonCurrentAsset: "bg-emerald-600/15 text-emerald-800 ring-1 ring-emerald-300",
+  currentLiability: "bg-orange-100 text-orange-700 ring-1 ring-orange-200",
+  nonCurrentLiability: "bg-amber-500/20 text-amber-800 ring-1 ring-amber-300",
+  equity: "bg-purple-100 text-purple-700 ring-1 ring-purple-200",
+  revenue: "bg-blue-100 text-blue-700 ring-1 ring-blue-200",
+  cogs: "bg-red-100 text-red-700 ring-1 ring-red-200",
+  selling: "bg-pink-100 text-pink-700 ring-1 ring-pink-200",
+  admin: "bg-rose-200/70 text-rose-800 ring-1 ring-rose-300",
+  other: "bg-red-200/60 text-red-800 ring-1 ring-red-300",
+  zakat: "bg-slate-200 text-slate-700 ring-1 ring-slate-300",
 };
 
-export const EXPENSE_TYPES: AccountType[] = ["cogs", "selling", "admin", "other"];
+/** لون خفيف لخلفية صف الحساب حسب نوعه */
+export const TYPE_ROW: Record<AccountType, string> = {
+  currentAsset: "bg-green-50/60",
+  nonCurrentAsset: "bg-emerald-50/70",
+  currentLiability: "bg-orange-50/60",
+  nonCurrentLiability: "bg-amber-50/70",
+  equity: "bg-purple-50/60",
+  revenue: "bg-blue-50/60",
+  cogs: "bg-red-50/60",
+  selling: "bg-pink-50/60",
+  admin: "bg-rose-50/70",
+  other: "bg-red-50/40",
+  zakat: "bg-slate-100/70",
+};
+
+export const ASSET_TYPES: AccountType[] = ["currentAsset", "nonCurrentAsset"];
+export const LIABILITY_TYPES: AccountType[] = [
+  "currentLiability",
+  "nonCurrentLiability",
+];
+export const EXPENSE_TYPES: AccountType[] = [
+  "cogs",
+  "selling",
+  "admin",
+  "other",
+  "zakat",
+];
+export const isAssetType = (t: AccountType) => ASSET_TYPES.includes(t);
+export const isLiabilityType = (t: AccountType) => LIABILITY_TYPES.includes(t);
 export const isExpenseType = (t: AccountType) => EXPENSE_TYPES.includes(t);
 
 export const ZAKAT_RATE = 0.025;
 
 export const DEFAULT_ACCOUNTS: Account[] = [
-  { id: uid(), name: "النقدية وما في حكمها", type: "asset", debit: "148,000.00", credit: "0.00" },
-  { id: uid(), name: "الذمم المدينة", type: "asset", debit: "212,000.00", credit: "0.00" },
-  { id: uid(), name: "المخزون", type: "asset", debit: "96,000.00", credit: "0.00" },
-  { id: uid(), name: "الممتلكات والآلات والمعدات (صافي)", type: "asset", debit: "310,000.00", credit: "0.00", zakatFlag: true },
-  { id: uid(), name: "الأصول غير الملموسة", type: "asset", debit: "60,000.00", credit: "0.00", zakatFlag: true },
-  { id: uid(), name: "الذمم الدائنة", type: "liability", debit: "0.00", credit: "134,000.00" },
-  { id: uid(), name: "مصروفات مستحقة", type: "liability", debit: "0.00", credit: "46,000.00" },
-  { id: uid(), name: "مخصص الزكاة", type: "liability", debit: "0.00", credit: "18,000.00" },
-  { id: uid(), name: "قروض طويلة الأجل", type: "liability", debit: "0.00", credit: "220,000.00", zakatFlag: true },
+  { id: uid(), name: "النقدية وما في حكمها", type: "currentAsset", debit: "148,000.00", credit: "0.00" },
+  { id: uid(), name: "الذمم المدينة", type: "currentAsset", debit: "212,000.00", credit: "0.00" },
+  { id: uid(), name: "المخزون", type: "currentAsset", debit: "96,000.00", credit: "0.00" },
+  { id: uid(), name: "الممتلكات والآلات والمعدات (صافي)", type: "nonCurrentAsset", debit: "310,000.00", credit: "0.00" },
+  { id: uid(), name: "الأصول غير الملموسة", type: "nonCurrentAsset", debit: "60,000.00", credit: "0.00" },
+  { id: uid(), name: "الذمم الدائنة", type: "currentLiability", debit: "0.00", credit: "134,000.00" },
+  { id: uid(), name: "مصروفات مستحقة", type: "currentLiability", debit: "0.00", credit: "46,000.00" },
+  { id: uid(), name: "مخصص الزكاة", type: "currentLiability", debit: "0.00", credit: "18,000.00" },
+  { id: uid(), name: "قروض طويلة الأجل", type: "nonCurrentLiability", debit: "0.00", credit: "220,000.00" },
   { id: uid(), name: "رأس المال المدفوع", type: "equity", debit: "0.00", credit: "300,000.00" },
   { id: uid(), name: "الأرباح المبقاة", type: "equity", debit: "0.00", credit: "72,000.00" },
   { id: uid(), name: "الاحتياطي النظامي", type: "equity", debit: "0.00", credit: "30,000.00" },
@@ -93,9 +132,10 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   { id: uid(), name: "إيرادات أخرى", type: "revenue", debit: "0.00", credit: "24,000.00" },
   { id: uid(), name: "تكلفة المبيعات", type: "cogs", debit: "352,000.00", credit: "0.00" },
   { id: uid(), name: "مصروفات بيع وتسويق", type: "selling", debit: "84,000.00", credit: "0.00" },
-  { id: uid(), name: "مصروفات عمومية وإدارية", type: "admin", debit: "126,000.00", credit: "0.00" },
+  { id: uid(), name: "مصروفات عمومية وإدارية", type: "admin", debit: "108,000.00", credit: "0.00" },
   { id: uid(), name: "مصروف الإهلاك", type: "admin", debit: "72,000.00", credit: "0.00" },
   { id: uid(), name: "أعباء تمويلية", type: "other", debit: "24,000.00", credit: "0.00" },
+  { id: uid(), name: "مصروف الزكاة", type: "zakat", debit: "18,000.00", credit: "0.00" },
 ];
 
 export function parseAmount(raw: string): number {
