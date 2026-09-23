@@ -76,34 +76,34 @@ export function LedgerDashboard() {
     if (!totals.balanced) {
       return {
         tone: "bad",
-        title: "Books are out of balance",
-        sub: `Δ ${fmt(totals.variance)} · Assets must equal Liabilities + Equity`,
+        title: "الميزانية غير متوازنة",
+        sub: `الفرق ${fmt(totals.variance)} · يجب أن تتساوى الأصول مع الالتزامات + حقوق الملكية`,
       };
     }
     if (liquidation && liqStatus === "review") {
       return {
         tone: "warn",
-        title: "Balanced — liquidation review required",
-        sub: `${checks.filter((c) => c.status !== "cleared").length} item(s) need review before final distribution`,
+        title: "متوازنة — يلزم مراجعة بنود التصفية",
+        sub: `${checks.filter((c) => c.status !== "cleared").length} بند (بنود) بحاجة إلى مراجعة قبل التوزيع النهائي`,
       };
     }
     if (liquidation && liqStatus === "breach") {
       return {
         tone: "bad",
-        title: "Liquidation validation failed",
-        sub: "Balance sheet variance must be $0.00 before distribution",
+        title: "فشل التحقق من قائمة التصفية",
+        sub: "يجب أن يكون فرق الميزانية 0.00 قبل التوزيع",
       };
     }
     return liquidation
       ? {
           tone: "good",
-          title: "Liquidation statement validated",
-          sub: "All zero-balance rules cleared · ready for final distribution",
+          title: "تم التحقق من قائمة التصفية",
+          sub: "تم استيفاء جميع قواعد الأرصدة الصفرية · جاهزة للتوزيع النهائي",
         }
       : {
           tone: "good",
-          title: "Books are in balance",
-          sub: "Assets = Liabilities + Equity · reconciled to $0.00",
+          title: "الميزانية متوازنة",
+          sub: "الأصول = الالتزامات + حقوق الملكية · تمت التسوية بفرق 0.00",
         };
   };
 
@@ -111,11 +111,11 @@ export function LedgerDashboard() {
   const bs = BANNER_STYLES[b.tone];
 
   const time = now
-    ? now.toLocaleTimeString("en-GB", { hour12: false })
+    ? now.toLocaleTimeString("ar-SA", { hour12: false })
     : null;
 
   return (
-    <div className="min-h-screen w-full bg-slate-50 text-slate-900">
+    <div dir="rtl" className="min-h-screen w-full bg-slate-50 text-slate-900">
       {/* Ambient blur field */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <div className="absolute -left-24 -top-32 h-[520px] w-[520px] rounded-full bg-blue-300/40 blur-3xl" />
@@ -128,14 +128,14 @@ export function LedgerDashboard() {
         <header className="mb-6 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-2xl border border-white/70 bg-white/60 p-4 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:flex sm:flex-wrap sm:justify-between sm:p-5">
           <div className="flex min-w-0 items-center gap-3">
             <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-md shadow-blue-500/30">
-              <span className="text-lg font-extrabold tracking-tight">LF</span>
+              <span className="text-lg font-extrabold tracking-tight">ق</span>
             </div>
             <div className="min-w-0">
               <h1 className="truncate text-lg font-bold tracking-tight text-slate-900">
-                LedgerForge Audit
+                قوائم — منصة المراجعة المالية
               </h1>
               <p className="truncate text-xs font-medium text-slate-500">
-                Balance Sheet Entry Grid · FY2025 · Meridian Holdings Co.
+                شبكة إدخال الميزانية العمومية · السنة المالية 2025 · شركة الأفق القابضة
               </p>
             </div>
           </div>
@@ -152,13 +152,13 @@ export function LedgerDashboard() {
                   liquidation ? "text-amber-700" : "text-slate-500"
                 }`}
               >
-                Liquidation Mode
+                وضع التصفية
               </span>
               <button
                 type="button"
                 role="switch"
                 aria-checked={liquidation}
-                aria-label="Toggle liquidation mode"
+                aria-label="تبديل وضع التصفية"
                 onClick={() => setLiquidation((v) => !v)}
                 className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
                   liquidation ? "bg-gradient-to-r from-amber-500 to-orange-500" : "bg-slate-300"
@@ -166,16 +166,16 @@ export function LedgerDashboard() {
               >
                 <span
                   className={`inline-block size-5 rounded-full bg-white shadow transition-transform duration-200 ${
-                    liquidation ? "translate-x-[22px]" : "translate-x-0.5"
+                    liquidation ? "-translate-x-[22px]" : "-translate-x-0.5"
                   }`}
                 />
               </button>
               <span
-                className={`text-[10px] font-bold uppercase tracking-wider ${
+                className={`text-[10px] font-bold tracking-wider ${
                   liquidation ? "text-amber-600" : "text-slate-400"
                 }`}
               >
-                {liquidation ? "On" : "Off"}
+                {liquidation ? "مفعّل" : "معطّل"}
               </span>
             </div>
             <button
@@ -183,7 +183,7 @@ export function LedgerDashboard() {
               onClick={() => downloadCsv(state, totals)}
               className="rounded-xl bg-gradient-to-r from-slate-800 to-slate-950 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-900/20 transition-transform hover:scale-[1.02] active:scale-[0.98]"
             >
-              Export CSV
+              تصدير CSV
             </button>
           </div>
         </header>
@@ -203,9 +203,9 @@ export function LedgerDashboard() {
           </div>
           <div className="flex shrink-0 items-center gap-2 self-start rounded-lg bg-white/70 px-3 py-1.5 text-xs font-semibold text-slate-500 sm:self-auto">
             <span className={`size-2 rounded-full ${bs.dot}`} />
-            {liquidation ? "Liquidation audit" : "Live"}
+            {liquidation ? "مراجعة التصفية" : "مباشر"}
             <span className="text-slate-300">·</span>
-            <span className="font-mono tabular-nums">{time ?? "--:--:--"}</span>
+            <span dir="ltr" className="font-mono tabular-nums">{time ?? "--:--:--"}</span>
           </div>
         </div>
 
@@ -227,22 +227,22 @@ export function LedgerDashboard() {
         <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-12">
           <section className="rounded-2xl border border-white/70 bg-white/60 p-5 shadow-lg shadow-slate-900/5 backdrop-blur-xl lg:col-span-7">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
-                Real-time Balance Check
+              <h2 className="text-xs font-bold tracking-wide text-slate-500">
+                التحقق اللحظي للميزانية
               </h2>
-              <span className="font-mono text-[11px] font-semibold text-slate-400">
+              <span dir="ltr" className="font-mono text-[11px] font-semibold text-slate-400">
                 A = L + E
               </span>
             </div>
             <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-              <BalanceFigure label="Assets" value={fmt(totals.assets)} />
+              <BalanceFigure label="الأصول" value={fmt(totals.assets)} />
               <span className="mb-1 text-xl font-bold text-slate-300">=</span>
-              <BalanceFigure label="Liabilities" value={fmt(totals.liabilities)} />
+              <BalanceFigure label="الالتزامات" value={fmt(totals.liabilities)} />
               <span className="mb-1 text-xl font-bold text-slate-300">+</span>
-              <BalanceFigure label="Equity" value={fmt(totals.equity)} />
+              <BalanceFigure label="حقوق الملكية" value={fmt(totals.equity)} />
               <span className="mb-1 text-xl font-bold text-slate-300">=</span>
               <BalanceFigure
-                label="Difference"
+                label="الفرق"
                 value={fmt(totals.variance)}
                 tone={totals.balanced ? "good" : "bad"}
               />
@@ -265,11 +265,11 @@ export function LedgerDashboard() {
                 <span className={`size-2.5 rounded-sm ${liquidation ? "bg-amber-500" : "bg-slate-400"}`} />
               </span>
               <h2
-                className={`text-xs font-bold uppercase tracking-[0.14em] ${
+                className={`text-xs font-bold tracking-wide ${
                   liquidation ? "text-amber-700" : "text-slate-400"
                 }`}
               >
-                Liquidation Mode · Zero-Balance Rules
+                وضع التصفية — قواعد الأرصدة الصفرية
               </h2>
             </div>
             {liquidation ? (
@@ -281,7 +281,7 @@ export function LedgerDashboard() {
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-slate-700">{c.label}</p>
-                      <p className="truncate font-mono text-[11px] text-slate-400">{c.detail}</p>
+                      <p className="truncate text-[11px] text-slate-400">{c.detail}</p>
                     </div>
                     <CheckBadge status={c.status} />
                   </div>
@@ -290,10 +290,10 @@ export function LedgerDashboard() {
             ) : (
               <div className="rounded-lg border border-dashed border-slate-300 bg-white/40 px-4 py-6 text-center">
                 <p className="text-sm font-medium text-slate-500">
-                  Enable Liquidation Mode to validate zero-balance rules
+                  فعّل وضع التصفية للتحقق من قواعد الأرصدة الصفرية
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
-                  Checks P&amp;L closure, contra-equity accounts and capital netting to zero
+                  يتحقق من إقفال حسابات الأرباح والخسائر، والحسابات المقابلة لحقوق الملكية، وتصفية رأس المال إلى الصفر
                 </p>
               </div>
             )}
@@ -301,7 +301,7 @@ export function LedgerDashboard() {
         </div>
 
         <p className="mt-6 text-center text-[11px] font-medium text-slate-400">
-          LedgerForge · Internal audit workspace · Figures illustrative
+          قوائم · مساحة عمل المراجعة الداخلية · الأرقام لأغراض التوضيح
         </p>
       </div>
     </div>
@@ -319,11 +319,12 @@ function BalanceFigure({
 }) {
   return (
     <div>
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+      <p className="text-[11px] font-semibold tracking-wide text-slate-400">
         {label}
       </p>
       <p
-        className={`font-mono text-2xl font-bold tabular-nums ${
+        dir="ltr"
+        className={`text-right font-mono text-2xl font-bold tabular-nums ${
           tone === "good" ? "text-good" : tone === "bad" ? "text-bad" : "text-slate-900"
         }`}
       >
@@ -341,9 +342,9 @@ function CheckBadge({ status }: { status: "cleared" | "review" | "breach" }) {
   }[status];
   return (
     <span
-      className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-bold uppercase ${styles}`}
+      className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-bold ${styles}`}
     >
-      {status === "cleared" ? "Cleared" : status === "review" ? "Review" : "Breach"}
+      {status === "cleared" ? "مستوفى" : status === "review" ? "قيد المراجعة" : "مخالفة"}
     </span>
   );
 }
@@ -367,7 +368,7 @@ function AccountSection({
   return (
     <section className="rounded-2xl border border-white/70 bg-white/60 p-5 shadow-lg shadow-slate-900/5 backdrop-blur-xl lg:col-span-4">
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+        <h2 className="text-xs font-bold tracking-wide text-slate-500">
           {meta.title}
         </h2>
         <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${meta.badgeClass}`}>
@@ -379,13 +380,14 @@ function AccountSection({
           <div key={line.id} className="group flex items-center gap-2 py-1.5">
             <input
               value={line.name}
-              placeholder="Account name"
+              placeholder="اسم الحساب"
               onChange={(e) => onLineChange(section, line.id, { name: e.target.value })}
               className="min-w-0 flex-1 bg-transparent text-sm font-medium text-slate-700 outline-none placeholder:text-slate-300 focus:text-slate-900"
             />
             <input
               value={line.amount}
               inputMode="decimal"
+              dir="ltr"
               onChange={(e) => onLineChange(section, line.id, { amount: e.target.value })}
               onBlur={(e) =>
                 onLineChange(section, line.id, {
@@ -396,7 +398,7 @@ function AccountSection({
             />
             <button
               type="button"
-              aria-label={`Remove ${line.name || "line"} from ${meta.title}`}
+              aria-label={`حذف ${line.name || "البند"} من ${meta.title}`}
               onClick={() => onRemove(section, line.id)}
               className="shrink-0 rounded-md px-1 text-slate-300 opacity-0 transition hover:text-bad focus-visible:opacity-100 group-hover:opacity-100"
             >
@@ -405,12 +407,12 @@ function AccountSection({
           </div>
         ))}
         {lines.length === 0 && (
-          <p className="py-3 text-sm text-slate-300">No line items</p>
+          <p className="py-3 text-sm text-slate-300">لا توجد بنود</p>
         )}
       </div>
       <div className="mt-3 flex items-center justify-between border-t-2 border-slate-900/10 pt-3">
-        <span className="text-sm font-bold text-slate-900">Total {meta.title}</span>
-        <span className="font-mono text-base font-bold tabular-nums text-slate-900">
+        <span className="text-sm font-bold text-slate-900">إجمالي {meta.title}</span>
+        <span dir="ltr" className="font-mono text-base font-bold tabular-nums text-slate-900">
           {fmt(total)}
         </span>
       </div>
@@ -419,7 +421,7 @@ function AccountSection({
         onClick={() => onAdd(section)}
         className="mt-2 w-full rounded-lg border border-dashed border-slate-300 py-1.5 text-xs font-semibold text-slate-400 transition-colors hover:border-brand/40 hover:text-brand"
       >
-        + Add line
+        + إضافة بند
       </button>
     </section>
   );

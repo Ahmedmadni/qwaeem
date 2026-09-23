@@ -78,19 +78,19 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       {
-        title: "LedgerForge Audit",
+        title: "قوائم — منصة المراجعة المالية",
       },
       {
         name: "description",
         content:
-          "Audit-grade balance sheet workspace: real-time A = L + E reconciliation, liquidation mode with zero-balance validation, and CSV export.",
+          "مساحة عمل مراجعة للميزانية العمومية: تسوية لحظية، وضع تصفية بقواعد الأرصدة الصفرية، وتصدير CSV.",
       },
-      { name: "author", content: "LedgerForge" },
-      { property: "og:title", content: "LedgerForge Audit" },
+      { name: "author", content: "Qawaem" },
+      { property: "og:title", content: "قوائم — منصة المراجعة المالية" },
       {
         property: "og:description",
         content:
-          "Real-time balance sheet reconciliation and liquidation audit workspace.",
+          "تسوية لحظية للميزانية العمومية ومساحة عمل لتدقيق قوائم التصفية.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -106,7 +106,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap",
       },
     ],
   }),
@@ -118,7 +118,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="ar" dir="rtl">
       <head>
         <HeadContent />
       </head>
