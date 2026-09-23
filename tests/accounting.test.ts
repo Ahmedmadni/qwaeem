@@ -7,9 +7,13 @@ import {
   incomeStatement,
   parseAmount,
   trialBalanceTotals,
-  zakatDeclaration,
 } from "../src/lib/accounting.ts";
 import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.ts";
+import {
+  financialPeriodDays,
+  zakatWorkpaper,
+  type ZakatWorkpaperRow,
+} from "../src/lib/zakat-workpaper.ts";
 
 test("example trial balance reconciles through income and financial position", () => {
   const tb = trialBalanceTotals(DEFAULT_ACCOUNTS);
@@ -26,7 +30,7 @@ test("example trial balance reconciles through income and financial position", (
 });
 
 test("unreviewed worksheet cannot return a statutory zakat liability", () => {
-  const result = zakatDeclaration(DEFAULT_ACCOUNTS);
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, []);
   assert.equal(result.zakatDue, null);
 });
 
@@ -54,4 +58,79 @@ test("project import rejects duplicate ids, unknown types and invalid dates", ()
   snapshot.accounts[1]!.type = "currentAsset";
   snapshot.company.periodEnd = "2025-02-30";
   assert.throws(() => parseProjectSnapshot(JSON.stringify(snapshot)), /تاريخا بداية/);
+});
+
+test("workpaper preserves evidence, uses halalas, and never reports zakat due", () => {
+  const rows: ZakatWorkpaperRow[] = [
+    {
+      id: "liab",
+      rule: "liability",
+      amount: "1,000.10",
+      accountId: DEFAULT_ACCOUNTS[8]!.id,
+      evidence: "كشف قرض 1",
+      reviewed: true,
+    },
+    {
+      id: "asset",
+      rule: "fixedAsset",
+      amount: "200.05",
+      accountId: DEFAULT_ACCOUNTS[3]!.id,
+      evidence: "سجل الأصل 2",
+      reviewed: true,
+    },
+  ];
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows);
+  assert.equal(result.days, 365);
+  assert.equal(result.rawSubtotal, 408_800.05);
+  assert.equal(result.zakatDue, null);
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows)),
+  );
+  assert.deepEqual(restored.zakatRows, rows);
+});
+
+test("workpaper warns when source or review is missing and rejects old-rule periods", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "x",
+    rule: "intangible",
+    amount: "10",
+    accountId: "missing",
+    evidence: "",
+    reviewed: false,
+  };
+  const company = {
+    ...DEFAULT_COMPANY,
+    fiscalYear: "2023",
+    periodStart: "2023-01-01",
+    periodEnd: "2023-12-31",
+  };
+  const result = zakatWorkpaper(company, DEFAULT_ACCOUNTS, [row]);
+  assert.ok(result.issues.some((issue) => issue.includes("سابقاً")));
+  assert.ok(result.issues.some((issue) => issue.includes("مستند")));
+  assert.throws(
+    () => zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [{ ...row, amount: "-10" }]),
+    /موجبة/,
+  );
+  assert.equal(financialPeriodDays({ ...DEFAULT_COMPANY, periodEnd: "2025-01-01" }), 1);
+  assert.equal(
+    financialPeriodDays({ ...DEFAULT_COMPANY, periodStart: "2024-01-01", periodEnd: "2024-12-31" }),
+    366,
+  );
+  assert.throws(
+    () =>
+      parseProjectSnapshot(
+        JSON.stringify({
+          ...createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS),
+          zakatRows: [{ ...row, rule: "toString" }],
+        }),
+      ),
+    /ورقة الزكاة/,
+  );
+});
+
+test("version one backups migrate to empty workpaper", () => {
+  const old: Record<string, unknown> = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  old["schemaVersion"] = 1;
+  delete old["zakatRows"];
+  assert.deepEqual(parseProjectSnapshot(JSON.stringify(old)).zakatRows, []);
 });

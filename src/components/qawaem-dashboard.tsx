@@ -14,7 +14,6 @@ import {
   parseTrialBalanceFile,
   trialBalanceTotals,
   uid,
-  zakatDeclaration,
   type Account,
   type AccountType,
   type CompanyProfile,
@@ -24,6 +23,7 @@ import {
 import { StatementsPrint } from "@/components/statements-print";
 import { exportPdf, exportWord } from "@/lib/export-doc";
 import { createProjectSnapshot, parseProjectSnapshot, validateProject } from "@/lib/project";
+import { ZAKAT_RULES, zakatWorkpaper, type ZakatWorkpaperRow } from "@/lib/zakat-workpaper";
 
 type TabKey = "trial" | "income" | "balance" | "zakat" | "notes";
 
@@ -39,6 +39,7 @@ export function QawaemDashboard() {
   const [accounts, setAccounts] = useState<Account[]>(DEFAULT_ACCOUNTS);
   const [company, setCompany] = useState<CompanyProfile>(DEFAULT_COMPANY);
   const [notes, setNotes] = useState<FinancialNote[]>([]);
+  const [zakatRows, setZakatRows] = useState<ZakatWorkpaperRow[]>([]);
   const [tab, setTab] = useState<TabKey>("trial");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -50,7 +51,6 @@ export function QawaemDashboard() {
   const tb = useMemo(() => trialBalanceTotals(accounts), [accounts]);
   const is = useMemo(() => incomeStatement(accounts), [accounts]);
   const bs = useMemo(() => balanceSheet(accounts), [accounts]);
-  const zk = useMemo(() => zakatDeclaration(accounts), [accounts]);
 
   const update = (id: string, patch: Partial<Account>) => {
     setNotes([]);
@@ -73,6 +73,7 @@ export function QawaemDashboard() {
       const imported = await parseTrialBalanceFile(file);
       validateProject(company, imported);
       setAccounts(imported);
+      setZakatRows([]);
       setNotes([]);
       setTab("trial");
       setMsg({ kind: "ok", text: `تم استيراد ${imported.length} حسابًا بنجاح` });
@@ -83,7 +84,7 @@ export function QawaemDashboard() {
 
   const saveProject = () => {
     try {
-      const snapshot = createProjectSnapshot(company, accounts);
+      const snapshot = createProjectSnapshot(company, accounts, zakatRows);
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }),
       );
@@ -104,6 +105,7 @@ export function QawaemDashboard() {
       const snapshot = parseProjectSnapshot(await file.text());
       setCompany(snapshot.company);
       setAccounts(snapshot.accounts);
+      setZakatRows(snapshot.zakatRows);
       setNotes([]);
       setTab("trial");
       setMsg({ kind: "ok", text: "فُتح ملف المشروع؛ راجع الأرصدة قبل التصدير" });
@@ -115,6 +117,7 @@ export function QawaemDashboard() {
   const canExport = () => {
     try {
       validateProject(company, accounts);
+      zakatWorkpaper(company, accounts, zakatRows);
     } catch (error) {
       setMsg({ kind: "err", text: (error as Error).message });
       return false;
@@ -152,7 +155,7 @@ export function QawaemDashboard() {
 
   const doExcel = () => {
     if (!canExport()) return;
-    exportWorkbook(accounts, company, notes);
+    exportWorkbook(accounts, company, notes, zakatRows);
     setMsg({ kind: "ok", text: "تم تصدير ملف Excel" });
   };
 
@@ -179,7 +182,13 @@ export function QawaemDashboard() {
         className="pointer-events-none fixed top-0 opacity-0"
         style={{ right: -10000 }}
       >
-        <StatementsPrint ref={printRef} accounts={accounts} company={company} notes={notes} />
+        <StatementsPrint
+          ref={printRef}
+          accounts={accounts}
+          company={company}
+          notes={notes}
+          zakatRows={zakatRows}
+        />
       </div>
 
       <div className="relative mx-auto max-w-[1440px] px-3 py-5 sm:px-6 sm:py-6">
@@ -336,7 +345,14 @@ export function QawaemDashboard() {
         )}
         {tab === "income" && <IncomeTab is={is} />}
         {tab === "balance" && <BalanceTab bs={bs} />}
-        {tab === "zakat" && <ZakatTab zk={zk} />}
+        {tab === "zakat" && (
+          <ZakatTab
+            company={company}
+            accounts={accounts}
+            rows={zakatRows}
+            onChange={setZakatRows}
+          />
+        )}
         {tab === "notes" && <NotesTab notes={notes} busy={busy === "notes"} onGenerate={doNotes} />}
 
         <p className="mt-6 text-center text-[11px] font-medium text-slate-400">
@@ -661,12 +677,6 @@ function TrialBalanceTab({
           </div>
 
           {accounts.map((a) => {
-            const flagLabel =
-              a.type === "nonCurrentAsset"
-                ? "أصل ثابت"
-                : a.type === "nonCurrentLiability"
-                  ? "طويل الأجل"
-                  : null;
             return (
               <div
                 key={a.id}
@@ -679,17 +689,6 @@ function TrialBalanceTab({
                     onChange={(e) => onUpdate(a.id, { name: e.target.value })}
                     className="w-full bg-transparent text-sm font-medium text-slate-700 outline-none placeholder:text-slate-300 focus:text-slate-900"
                   />
-                  {flagLabel && (
-                    <label className="mt-0.5 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-400">
-                      <input
-                        type="checkbox"
-                        checked={!!a.zakatFlag}
-                        onChange={(e) => onUpdate(a.id, { zakatFlag: e.target.checked })}
-                        className="size-3 accent-blue-600"
-                      />
-                      {flagLabel} (للوعاء الزكوي)
-                    </label>
-                  )}
                 </div>
 
                 <select
@@ -921,48 +920,178 @@ function BalanceTab({ bs }: { bs: ReturnType<typeof balanceSheet> }) {
 
 /* ---------- الإقرار الزكوي ---------- */
 
-function ZakatTab({ zk }: { zk: ReturnType<typeof zakatDeclaration> }) {
+function ZakatTab({
+  company,
+  accounts,
+  rows,
+  onChange,
+}: {
+  company: CompanyProfile;
+  accounts: Account[];
+  rows: ZakatWorkpaperRow[];
+  onChange: (rows: ZakatWorkpaperRow[]) => void;
+}) {
+  let paper: ReturnType<typeof zakatWorkpaper> | null = null;
+  let error = "";
+  try {
+    paper = zakatWorkpaper(company, accounts, rows);
+  } catch (cause) {
+    error = (cause as Error).message;
+  }
+  const patch = (id: string, changes: Partial<ZakatWorkpaperRow>) =>
+    onChange(rows.map((row) => (row.id === id ? { ...row, ...changes } : row)));
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-      <div className="lg:col-span-2">
-        <Card title="مؤشر أولي غير معتمد لعناصر الوعاء" badge="غير صالح للإقرار">
-          <Row name="حقوق الملكية (شاملة صافي دخل الفترة)" amount={zk.equityWithIncome} />
-          <Row
-            name="يُضاف: الالتزامات طويلة الأجل"
-            amount={zk.longTermLiabilities}
-            hint="الحسابات المُعلّمة كـ«طويل الأجل» في ميزان المراجعة"
-          />
-          <Row name="إجمالي الإضافات" amount={zk.additions} />
-          <Row
-            name="يُخصم: صافي الأصول الثابتة"
-            amount={-zk.fixedAssets}
-            hint="الحسابات المُعلّمة كـ«أصل ثابت» في ميزان المراجعة"
-          />
-          <Row
-            name="نتيجة المعادلة الأولية (ليست الوعاء النظامي)"
-            amount={zk.zakatBase}
-            strong
-            tone="brand"
-          />
-        </Card>
-      </div>
-      <Card title="حالة احتساب الزكاة">
-        <div className="rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 p-5 text-center text-white shadow-md shadow-blue-500/25">
-          <p className="text-xs font-semibold text-white/80">المبلغ المستحق</p>
-          <p dir="ltr" className="mt-2 font-mono text-3xl font-bold tabular-nums">
-            غير محتسب
-          </p>
-          <p className="mt-1 text-xs font-semibold text-white/80">
-            يلزم استكمال المعالجات النظامية
-          </p>
+    <div className="space-y-4">
+      <Card title="ورقة عمل الزكاة" badge="مراجعة أولية — غير صالحة للإقرار">
+        <p className="mb-3 text-sm text-slate-600">
+          تسجل البنود مع الحساب ومرجع المستند والمادة. الأرقام أدناه جمع حسابي قبل شروط الحسم وتنسيب
+          الالتزامات وتعديل الربح وحدود الوعاء؛ لا تمثل وعاءً نظامياً أو مبلغاً مستحقاً.
+        </p>
+        <p className="mb-3 text-xs text-slate-500">
+          مرجع التصنيف:{" "}
+          <a
+            href="https://zatca.gov.sa/ar/RulesRegulations/Taxes/Pages/ZakatRegulations.aspx"
+            target="_blank"
+            rel="noreferrer"
+            className="underline"
+          >
+            اللائحة التنفيذية لجباية الزكاة 1445هـ
+          </a>
+          . فترة القوائم: {company.periodStart} إلى {company.periodEnd}
+          {paper ? ` (${paper.days} يوماً)` : ""}.
+        </p>
+        <div className="space-y-3">
+          {rows.map((row, index) => (
+            <div key={row.id} className="rounded-xl border border-slate-200 bg-white p-3">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <label className="text-xs font-semibold">
+                  التصنيف والمادة
+                  <select
+                    value={row.rule}
+                    onChange={(e) =>
+                      patch(row.id, {
+                        rule: e.target.value as ZakatWorkpaperRow["rule"],
+                        reviewed: false,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border p-2"
+                  >
+                    {Object.entries(ZAKAT_RULES).map(([key, rule]) => (
+                      <option key={key} value={key}>
+                        {rule.label} (مادة {rule.article})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs font-semibold">
+                  المبلغ (ر.س)
+                  <input
+                    inputMode="decimal"
+                    dir="ltr"
+                    value={row.amount}
+                    onChange={(e) => {
+                      try {
+                        if (parseAmount(e.target.value) >= 0)
+                          patch(row.id, { amount: e.target.value, reviewed: false });
+                      } catch {
+                        /* إدخال غير صالح */
+                      }
+                    }}
+                    className="mt-1 w-full rounded-lg border p-2"
+                  />
+                </label>
+                <label className="text-xs font-semibold">
+                  حساب المصدر
+                  <select
+                    value={row.accountId}
+                    onChange={(e) => patch(row.id, { accountId: e.target.value, reviewed: false })}
+                    className="mt-1 w-full rounded-lg border p-2"
+                  >
+                    <option value="">اختر حساباً</option>
+                    {accounts.map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {account.name || account.id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs font-semibold">
+                  مرجع المستند وسبب المعالجة
+                  <input
+                    value={row.evidence}
+                    onChange={(e) => patch(row.id, { evidence: e.target.value, reviewed: false })}
+                    className="mt-1 w-full rounded-lg border p-2"
+                    placeholder="رقم المستند أو التسوية"
+                  />
+                </label>
+              </div>
+              <div className="mt-2 flex items-center justify-between text-xs">
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={row.reviewed}
+                    onChange={(e) => patch(row.id, { reviewed: e.target.checked })}
+                  />
+                  راجعه المختص
+                </label>
+                <button
+                  type="button"
+                  onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
+                  className="text-red-700"
+                >
+                  حذف البند {index + 1}
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
-        <div className="mt-4">
-          <Row name="نتيجة المعادلة الأولية" amount={zk.zakatBase} />
-          <Row name="صافي ربح (خسارة) الفترة" amount={zk.netIncome} />
-        </div>
-        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-700">
-          هذه المعادلة لا تشمل جميع الإضافات والحسميات والحدود ونسبة الأيام الفعلية، ولا تستخدم
-          لتحديد الزكاة أو تقديم الإقرار.
+        <button
+          type="button"
+          onClick={() =>
+            onChange([
+              ...rows,
+              {
+                id: uid(),
+                rule: "liability",
+                amount: "0.00",
+                accountId: "",
+                evidence: "",
+                reviewed: false,
+              },
+            ])
+          }
+          className="mt-3 rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold"
+        >
+          + إضافة بند للورقة
+        </button>
+      </Card>
+      <Card title="مطابقة حسابية أولية وحالة الأدلة">
+        {error ? (
+          <p className="text-red-700">{error}</p>
+        ) : (
+          paper && (
+            <>
+              <Row name="حقوق الملكية وفق القائمة" amount={paper.equity} />
+              <Row name="مجموع بنود الإضافة المدخلة" amount={paper.additions} />
+              <Row name="مجموع بنود الحسم المدخلة" amount={-paper.deductions} />
+              <Row
+                name="نتيجة الجمع الأولي — ليست الوعاء النظامي"
+                amount={paper.rawSubtotal}
+                strong
+              />
+              {paper.issues.length > 0 && (
+                <ul className="mt-3 list-inside list-disc text-xs text-amber-800">
+                  {paper.issues.map((issue, index) => (
+                    <li key={index}>{issue}</li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )
+        )}
+        <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+          الزكاة المستحقة: غير محتسبة. اكتمال المستندات ومراجعة البنود لا يكفيان وحدهما للاعتماد؛ لم
+          يُنفذ محرك قواعد الوعاء الكامل بعد.
         </p>
       </Card>
     </div>

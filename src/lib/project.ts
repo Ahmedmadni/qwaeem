@@ -1,9 +1,11 @@
 import { ACCOUNT_TYPES, parseAmount, type Account, type CompanyProfile } from "./accounting.ts";
+import { zakatWorkpaper, ZAKAT_RULES, type ZakatWorkpaperRow } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 1;
+  schemaVersion: 2;
   company: CompanyProfile;
   accounts: Account[];
+  zakatRows: ZakatWorkpaperRow[];
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -40,12 +42,15 @@ export function validateProject(company: CompanyProfile, accounts: Account[]): v
 export function createProjectSnapshot(
   company: CompanyProfile,
   accounts: Account[],
+  zakatRows: ZakatWorkpaperRow[] = [],
 ): ProjectSnapshot {
   validateProject(company, accounts);
+  zakatWorkpaper(company, accounts, zakatRows);
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
+    zakatRows: zakatRows.map((row) => ({ ...row })),
   };
 }
 
@@ -53,7 +58,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    value["schemaVersion"] !== 1 ||
+    (value["schemaVersion"] !== 1 && value["schemaVersion"] !== 2) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -83,7 +88,23 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     )
   )
     throw new Error("بيانات الحسابات في ملف المشروع غير صالحة");
+  const rows: unknown = value["schemaVersion"] === 1 ? [] : value["zakatRows"];
+  if (
+    !Array.isArray(rows) ||
+    rows.some(
+      (row: unknown) =>
+        !record(row) ||
+        typeof row["id"] !== "string" ||
+        typeof row["rule"] !== "string" ||
+        !Object.hasOwn(ZAKAT_RULES, row["rule"]) ||
+        typeof row["amount"] !== "string" ||
+        typeof row["accountId"] !== "string" ||
+        typeof row["evidence"] !== "string" ||
+        typeof row["reviewed"] !== "boolean",
+    )
+  )
+    throw new Error("بيانات ورقة الزكاة في ملف المشروع غير صالحة");
   const snapshot = value as unknown as ProjectSnapshot;
   validateProject(snapshot.company, snapshot.accounts);
-  return createProjectSnapshot(snapshot.company, snapshot.accounts);
+  return createProjectSnapshot(snapshot.company, snapshot.accounts, rows as ZakatWorkpaperRow[]);
 }
