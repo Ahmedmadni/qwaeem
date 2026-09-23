@@ -26,6 +26,56 @@ export const ZAKAT_RULES = {
 
 export type ZakatRule = keyof typeof ZAKAT_RULES;
 
+export interface ZakatProfile {
+  method: "accounts" | "estimated";
+  activity: "standard" | "finance";
+  ownership: "fullZakat" | "mixed";
+  filing: "standalone" | "consolidated";
+  periodKind: "normal" | "first" | "final" | "merger";
+}
+
+export const DEFAULT_ZAKAT_PROFILE: ZakatProfile = {
+  method: "accounts",
+  activity: "standard",
+  ownership: "fullZakat",
+  filing: "standalone",
+  periodKind: "normal",
+};
+
+export const ZAKAT_PROFILE_LABELS = {
+  accounts: "مكلف حسابات",
+  estimated: "مكلف تقديري",
+  standard: "نشاط عام",
+  finance: "نشاط تمويل",
+  fullZakat: "ملكية زكوية بالكامل",
+  mixed: "ملكية مختلطة",
+  standalone: "إقرار مستقل",
+  consolidated: "إقرار موحد",
+  normal: "فترة عادية",
+  first: "أول نشاط",
+  final: "نهاية النشاط",
+  merger: "اندماج",
+} as const;
+
+export function zakatScope(profile: ZakatProfile, days: number) {
+  const blockers: string[] = [];
+  if (profile.method === "estimated")
+    blockers.push("المكلف التقديري له قواعد مستقلة لم تُنفذ في هذا المسار");
+  if (profile.activity === "finance")
+    blockers.push("نشاط التمويل يخضع لمسار المواد 66–72 ولم يُنفذ بعد");
+  if (profile.ownership === "mixed")
+    blockers.push("الملكية المختلطة تحتاج فصل حصة الزكاة عن ضريبة الدخل");
+  if (profile.filing === "consolidated")
+    blockers.push("الإقرار الموحد يحتاج بيانات الشركات التابعة ومعاملاتها");
+  if (profile.periodKind === "merger") blockers.push("فترة الاندماج تحتاج معالجة المادة 14");
+  const finalShortPeriodNotSubject = profile.periodKind === "final" && days < 354;
+  return {
+    supported: blockers.length === 0 && !finalShortPeriodNotSubject,
+    blockers,
+    finalShortPeriodNotSubject,
+  };
+}
+
 export interface ZakatWorkpaperRow {
   id: string;
   rule: ZakatRule;
@@ -55,6 +105,7 @@ export function zakatWorkpaper(
   company: CompanyProfile,
   accounts: Account[],
   rows: ZakatWorkpaperRow[],
+  profile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
 ) {
   const assets = balanceSheet(accounts);
   const trial = trialBalanceTotals(accounts);
@@ -64,6 +115,15 @@ export function zakatWorkpaper(
   let additionCents = 0;
   let deductionCents = 0;
   const issues: string[] = [];
+  const days = financialPeriodDays(company);
+  const scope = zakatScope(profile, days);
+  issues.push(...scope.blockers);
+  if (scope.finalShortPeriodNotSubject)
+    issues.push(
+      "الفترة النهائية أقل من 354 يوماً؛ لا تخضع وفق المادة 15/4، مع وجوب توثيق تاريخ التوقف",
+    );
+  if (profile.periodKind === "first" && days < 354)
+    issues.push("الفترة الأولى الأقل من 354 يوماً تخضع وفق المادة 15/3");
   if (!trial.balanced || !assets.balanced) issues.push("القوائم غير متوازنة");
   if (company.periodStart < "2024-01-01")
     issues.push("تتطلب هذه الفترة مرجع قواعد سابقاً للائحة 1445هـ");
@@ -123,7 +183,9 @@ export function zakatWorkpaper(
     throw new Error("تجاوز مجموع ورقة الزكاة حدود الدقة الحسابية");
   // إجمالي قبل الحدين الأدنى والأعلى، وتنسيب الالتزامات، وتعديل الربح، وشروط الحسم.
   return {
-    days: financialPeriodDays(company),
+    days,
+    scope,
+    profile,
     equity: equityCents / 100,
     additions: additionCents / 100,
     deductions: deductionCents / 100,

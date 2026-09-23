@@ -1,11 +1,18 @@
 import { ACCOUNT_TYPES, parseAmount, type Account, type CompanyProfile } from "./accounting.ts";
-import { zakatWorkpaper, ZAKAT_RULES, type ZakatWorkpaperRow } from "./zakat-workpaper.ts";
+import {
+  DEFAULT_ZAKAT_PROFILE,
+  zakatWorkpaper,
+  ZAKAT_RULES,
+  type ZakatProfile,
+  type ZakatWorkpaperRow,
+} from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 2;
+  schemaVersion: 3;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
+  zakatProfile: ZakatProfile;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -43,14 +50,16 @@ export function createProjectSnapshot(
   company: CompanyProfile,
   accounts: Account[],
   zakatRows: ZakatWorkpaperRow[] = [],
+  zakatProfile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
 ): ProjectSnapshot {
   validateProject(company, accounts);
-  zakatWorkpaper(company, accounts, zakatRows);
+  zakatWorkpaper(company, accounts, zakatRows, zakatProfile);
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: zakatRows.map((row) => ({ ...row })),
+    zakatProfile: { ...zakatProfile },
   };
 }
 
@@ -58,7 +67,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    (value["schemaVersion"] !== 1 && value["schemaVersion"] !== 2) ||
+    ![1, 2, 3].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -104,7 +113,23 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     )
   )
     throw new Error("بيانات ورقة الزكاة في ملف المشروع غير صالحة");
+  const profile: unknown =
+    value["schemaVersion"] === 3 ? value["zakatProfile"] : DEFAULT_ZAKAT_PROFILE;
+  if (
+    !record(profile) ||
+    !["accounts", "estimated"].includes(String(profile["method"])) ||
+    !["standard", "finance"].includes(String(profile["activity"])) ||
+    !["fullZakat", "mixed"].includes(String(profile["ownership"])) ||
+    !["standalone", "consolidated"].includes(String(profile["filing"])) ||
+    !["normal", "first", "final", "merger"].includes(String(profile["periodKind"]))
+  )
+    throw new Error("بيانات نطاق المكلف الزكوي غير صالحة");
   const snapshot = value as unknown as ProjectSnapshot;
   validateProject(snapshot.company, snapshot.accounts);
-  return createProjectSnapshot(snapshot.company, snapshot.accounts, rows as ZakatWorkpaperRow[]);
+  return createProjectSnapshot(
+    snapshot.company,
+    snapshot.accounts,
+    rows as ZakatWorkpaperRow[],
+    profile as unknown as ZakatProfile,
+  );
 }

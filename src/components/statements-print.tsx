@@ -10,7 +10,12 @@ import {
   type CompanyProfile,
   type FinancialNote,
 } from "@/lib/accounting";
-import { ZAKAT_RULES, type ZakatWorkpaperRow } from "@/lib/zakat-workpaper";
+import {
+  ZAKAT_PROFILE_LABELS,
+  ZAKAT_RULES,
+  type ZakatProfile,
+  type ZakatWorkpaperRow,
+} from "@/lib/zakat-workpaper";
 
 const th: React.CSSProperties = {
   border: "1px solid #cbd5e1",
@@ -61,8 +66,9 @@ export const StatementsPrint = forwardRef<
     company: CompanyProfile;
     notes: FinancialNote[];
     zakatRows: ZakatWorkpaperRow[];
+    zakatProfile: ZakatProfile;
   }
->(function StatementsPrint({ accounts, company, notes, zakatRows }, ref) {
+>(function StatementsPrint({ accounts, company, notes, zakatRows, zakatProfile }, ref) {
   const tb = trialBalanceTotals(accounts);
   const is = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
@@ -212,6 +218,12 @@ export const StatementsPrint = forwardRef<
       </table>
 
       <h2 style={h2}>ورقة عمل زكوية — غير صالحة للإقرار</h2>
+      <p style={{ fontSize: 11, color: "#475569" }}>
+        {ZAKAT_PROFILE_LABELS[zakatProfile.method]} · {ZAKAT_PROFILE_LABELS[zakatProfile.activity]}{" "}
+        · {ZAKAT_PROFILE_LABELS[zakatProfile.ownership]} ·{" "}
+        {ZAKAT_PROFILE_LABELS[zakatProfile.filing]} ·{" "}
+        {ZAKAT_PROFILE_LABELS[zakatProfile.periodKind]}
+      </p>
       <table style={table}>
         <thead>
           <tr>
