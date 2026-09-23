@@ -19,6 +19,7 @@ export interface Account {
   type: AccountType;
   debit: string;
   credit: string;
+  zakatFlag?: boolean; // علامة أولية للمراجعة، لا تحدد المعالجة النظامية وحدها
 }
 
 export interface CompanyProfile {
@@ -98,33 +99,58 @@ export const TYPE_ROW: Record<AccountType, string> = {
 };
 
 export const ASSET_TYPES: AccountType[] = ["currentAsset", "nonCurrentAsset"];
-export const LIABILITY_TYPES: AccountType[] = [
-  "currentLiability",
-  "nonCurrentLiability",
-];
-export const EXPENSE_TYPES: AccountType[] = [
-  "cogs",
-  "selling",
-  "admin",
-  "other",
-  "zakat",
-];
+export const LIABILITY_TYPES: AccountType[] = ["currentLiability", "nonCurrentLiability"];
+export const EXPENSE_TYPES: AccountType[] = ["cogs", "selling", "admin", "other", "zakat"];
 export const isAssetType = (t: AccountType) => ASSET_TYPES.includes(t);
 export const isLiabilityType = (t: AccountType) => LIABILITY_TYPES.includes(t);
 export const isExpenseType = (t: AccountType) => EXPENSE_TYPES.includes(t);
 
-export const ZAKAT_RATE = 0.025;
-
 export const DEFAULT_ACCOUNTS: Account[] = [
-  { id: uid(), name: "النقدية وما في حكمها", type: "currentAsset", debit: "148,000.00", credit: "0.00" },
+  {
+    id: uid(),
+    name: "النقدية وما في حكمها",
+    type: "currentAsset",
+    debit: "148,000.00",
+    credit: "0.00",
+  },
   { id: uid(), name: "الذمم المدينة", type: "currentAsset", debit: "212,000.00", credit: "0.00" },
   { id: uid(), name: "المخزون", type: "currentAsset", debit: "96,000.00", credit: "0.00" },
-  { id: uid(), name: "الممتلكات والآلات والمعدات (صافي)", type: "nonCurrentAsset", debit: "310,000.00", credit: "0.00" },
-  { id: uid(), name: "الأصول غير الملموسة", type: "nonCurrentAsset", debit: "60,000.00", credit: "0.00" },
-  { id: uid(), name: "الذمم الدائنة", type: "currentLiability", debit: "0.00", credit: "134,000.00" },
-  { id: uid(), name: "مصروفات مستحقة", type: "currentLiability", debit: "0.00", credit: "46,000.00" },
+  {
+    id: uid(),
+    name: "الممتلكات والآلات والمعدات (صافي)",
+    type: "nonCurrentAsset",
+    debit: "310,000.00",
+    credit: "0.00",
+  },
+  {
+    id: uid(),
+    name: "الأصول غير الملموسة",
+    type: "nonCurrentAsset",
+    debit: "60,000.00",
+    credit: "0.00",
+  },
+  {
+    id: uid(),
+    name: "الذمم الدائنة",
+    type: "currentLiability",
+    debit: "0.00",
+    credit: "134,000.00",
+  },
+  {
+    id: uid(),
+    name: "مصروفات مستحقة",
+    type: "currentLiability",
+    debit: "0.00",
+    credit: "46,000.00",
+  },
   { id: uid(), name: "مخصص الزكاة", type: "currentLiability", debit: "0.00", credit: "18,000.00" },
-  { id: uid(), name: "قروض طويلة الأجل", type: "nonCurrentLiability", debit: "0.00", credit: "220,000.00" },
+  {
+    id: uid(),
+    name: "قروض طويلة الأجل",
+    type: "nonCurrentLiability",
+    debit: "0.00",
+    credit: "220,000.00",
+  },
   { id: uid(), name: "رأس المال المدفوع", type: "equity", debit: "0.00", credit: "300,000.00" },
   { id: uid(), name: "الأرباح المبقاة", type: "equity", debit: "0.00", credit: "72,000.00" },
   { id: uid(), name: "الاحتياطي النظامي", type: "equity", debit: "0.00", credit: "30,000.00" },
@@ -141,12 +167,14 @@ export const DEFAULT_ACCOUNTS: Account[] = [
 export function parseAmount(raw: string): number {
   const trimmed = (raw ?? "").trim();
   if (!trimmed) return 0;
+  if (/^[-−.]$/.test(trimmed)) return 0;
   const neg = /^\(.*\)$/.test(trimmed) || /^[-−]/.test(trimmed);
   const cleaned = trimmed
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
     .replace(/[()$,−\-٬\s]/g, "");
   const n = Number(cleaned);
-  if (!Number.isFinite(n)) return 0;
+  if (!Number.isFinite(n) || !/^\d+(?:\.\d{0,2})?$/.test(cleaned))
+    throw new Error(`مبلغ غير صالح: ${raw}`);
   return neg ? -Math.abs(n) : n;
 }
 
@@ -163,11 +191,9 @@ const EPS = 0.005;
 export const isZero = (n: number) => Math.abs(n) < EPS;
 
 /** الرصيد بالطبيعة المدينة */
-export const debitBalance = (a: Account) =>
-  parseAmount(a.debit) - parseAmount(a.credit);
+export const debitBalance = (a: Account) => parseAmount(a.debit) - parseAmount(a.credit);
 /** الرصيد بالطبيعة الدائنة */
-export const creditBalance = (a: Account) =>
-  parseAmount(a.credit) - parseAmount(a.debit);
+export const creditBalance = (a: Account) => parseAmount(a.credit) - parseAmount(a.debit);
 
 export interface TrialBalanceTotals {
   totalDebit: number;
@@ -195,6 +221,7 @@ export interface IncomeStatement {
   selling: StatementLine[];
   admin: StatementLine[];
   other: StatementLine[];
+  zakat: StatementLine[];
   totalRevenue: number;
   totalCogs: number;
   grossProfit: number;
@@ -203,6 +230,7 @@ export interface IncomeStatement {
   totalOperatingExpenses: number;
   operatingProfit: number;
   totalOther: number;
+  totalZakat: number;
   totalExpense: number;
   netIncome: number;
   grossMargin: number;
@@ -227,6 +255,7 @@ export function incomeStatement(accounts: Account[]): IncomeStatement {
   const selling = linesOf(accounts, "selling");
   const admin = linesOf(accounts, "admin");
   const other = linesOf(accounts, "other");
+  const zakat = linesOf(accounts, "zakat");
 
   const totalRevenue = sum(revenues);
   const totalCogs = sum(cogs);
@@ -236,7 +265,8 @@ export function incomeStatement(accounts: Account[]): IncomeStatement {
   const totalOperatingExpenses = totalSelling + totalAdmin;
   const operatingProfit = grossProfit - totalOperatingExpenses;
   const totalOther = sum(other);
-  const netIncome = operatingProfit - totalOther;
+  const totalZakat = sum(zakat);
+  const netIncome = operatingProfit - totalOther - totalZakat;
   const pct = (n: number) => (totalRevenue ? n / totalRevenue : 0);
 
   return {
@@ -245,6 +275,7 @@ export function incomeStatement(accounts: Account[]): IncomeStatement {
     selling,
     admin,
     other,
+    zakat,
     totalRevenue,
     totalCogs,
     grossProfit,
@@ -253,7 +284,8 @@ export function incomeStatement(accounts: Account[]): IncomeStatement {
     totalOperatingExpenses,
     operatingProfit,
     totalOther,
-    totalExpense: totalCogs + totalOperatingExpenses + totalOther,
+    totalZakat,
+    totalExpense: totalCogs + totalOperatingExpenses + totalOther + totalZakat,
     netIncome,
     grossMargin: pct(grossProfit),
     operatingMargin: pct(operatingProfit),
@@ -277,13 +309,15 @@ export const RETAINED_PATTERN = /(الأرباح المبقاة|أرباح مب�
 
 export function balanceSheet(accounts: Account[]): BalanceSheet {
   const { netIncome } = incomeStatement(accounts);
-  const assets = linesOf(accounts, "asset");
-  const liabilities = linesOf(accounts, "liability", true);
+  const assets = accounts
+    .filter((a) => isAssetType(a.type))
+    .map((a) => ({ id: a.id, name: a.name, amount: debitBalance(a) }));
+  const liabilities = accounts
+    .filter((a) => isLiabilityType(a.type))
+    .map((a) => ({ id: a.id, name: a.name, amount: creditBalance(a) }));
 
   const equityAccounts = accounts.filter((a) => a.type === "equity");
-  const retainedIndex = equityAccounts.findIndex((a) =>
-    RETAINED_PATTERN.test(a.name),
-  );
+  const retainedIndex = equityAccounts.findIndex((a) => RETAINED_PATTERN.test(a.name));
   const equity: StatementLine[] = equityAccounts.map((a) => ({
     id: a.id,
     name: a.name,
@@ -324,17 +358,17 @@ export interface ZakatResult {
   additions: number;
   deductions: number;
   zakatBase: number;
-  zakatDue: number;
+  zakatDue: null; // لا ينتج التطبيق مبلغاً مستحقاً قبل اكتمال المحرك النظامي
   netIncome: number;
 }
 
 export function zakatDeclaration(accounts: Account[]): ZakatResult {
   const bs = balanceSheet(accounts);
   const longTermLiabilities = accounts
-    .filter((a) => a.type === "liability" && a.zakatFlag)
+    .filter((a) => a.type === "nonCurrentLiability" && a.zakatFlag)
     .reduce((s, a) => s + creditBalance(a), 0);
   const fixedAssets = accounts
-    .filter((a) => a.type === "asset" && a.zakatFlag)
+    .filter((a) => isAssetType(a.type) && a.zakatFlag)
     .reduce((s, a) => s + debitBalance(a), 0);
   const additions = bs.totalEquity + longTermLiabilities;
   const zakatBase = Math.max(additions - fixedAssets, 0);
@@ -345,7 +379,7 @@ export function zakatDeclaration(accounts: Account[]): ZakatResult {
     additions,
     deductions: fixedAssets,
     zakatBase,
-    zakatDue: zakatBase * ZAKAT_RATE,
+    zakatDue: null,
     netIncome: bs.netIncome,
   };
 }
@@ -353,23 +387,32 @@ export function zakatDeclaration(accounts: Account[]): ZakatResult {
 /* ---------------- استيراد ميزان المراجعة ---------------- */
 
 const TYPE_ALIASES: { re: RegExp; type: AccountType }[] = [
+  { re: /(مصروف الزكاة|zakat expense)/i, type: "zakat" },
   { re: /(تكلفة|تكاليف|cogs|cost of)/i, type: "cogs" },
   { re: /(بيع|تسويق|selling|marketing)/i, type: "selling" },
   { re: /(إدار|اداري|عمومي|g&a|admin|general)/i, type: "admin" },
   { re: /(إيراد|ايراد|مبيعات|revenue|sales|income)/i, type: "revenue" },
   { re: /(حقوق|رأس المال|راس المال|احتياطي|equity|capital)/i, type: "equity" },
-  { re: /(التزام|مطلوب|دائن|قرض|liabilit|payable|loan)/i, type: "liability" },
-  { re: /(أصل|اصول|أصول|مدين|نقد|مخزون|asset|cash)/i, type: "asset" },
+  {
+    re: /(قرض طويل|قروض طويلة|التزام غير متداول|non.?current liabilit|long.?term loan)/i,
+    type: "nonCurrentLiability",
+  },
+  { re: /(التزام|مطلوب|دائن|قرض|liabilit|payable|loan)/i, type: "currentLiability" },
+  {
+    re: /(أصل ثابت|أصول غير متداولة|ممتلكات|أصول غير ملموسة|non.?current asset|fixed asset)/i,
+    type: "nonCurrentAsset",
+  },
+  { re: /(أصل|اصول|أصول|مدين|نقد|مخزون|asset|cash)/i, type: "currentAsset" },
   { re: /(مصروف|مصاريف|expense|تمويل|finance)/i, type: "other" },
 ];
 
 function normalizeType(raw: unknown): AccountType {
   const s = String(raw ?? "").trim();
-  if (!s) return "asset";
+  if (!s) throw new Error("نوع الحساب مطلوب");
   const exact = ACCOUNT_TYPES.find((t) => t.value === s || t.label === s);
   if (exact) return exact.value;
   for (const a of TYPE_ALIASES) if (a.re.test(s)) return a.type;
-  return "asset";
+  throw new Error(`نوع الحساب غير معروف: ${s}`);
 }
 
 const pick = (row: Record<string, unknown>, keys: RegExp) => {
@@ -391,21 +434,13 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
 
   const accounts: Account[] = [];
   for (const row of json) {
-    const name = String(
-      pick(row, /(اسم الحساب|الحساب|account|name|البيان)/i) ?? "",
-    ).trim();
+    const name = String(pick(row, /(اسم الحساب|الحساب|account|name|البيان)/i) ?? "").trim();
     if (!name) continue;
-    const debit = parseAmount(
-      String(pick(row, /(مدين|debit|dr)/i) ?? "0"),
-    );
-    const credit = parseAmount(
-      String(pick(row, /(دائن|credit|cr)/i) ?? "0"),
-    );
+    const debit = parseAmount(String(pick(row, /(مدين|debit|dr)/i) ?? "0"));
+    const credit = parseAmount(String(pick(row, /(دائن|credit|cr)/i) ?? "0"));
     if (!name && !debit && !credit) continue;
     if (/^(الإجمالي|الاجمالي|المجموع|total|الفرق)/i.test(name)) continue;
-    const type = normalizeType(
-      pick(row, /(نوع الحساب|النوع|type|التصنيف|category)/i) ?? name,
-    );
+    const type = normalizeType(pick(row, /(نوع الحساب|النوع|type|التصنيف|category)/i) ?? name);
     const zakatRaw = String(pick(row, /(زكوي|zakat|ثابت|طويل)/i) ?? "").trim();
     const account: Account = {
       id: uid(),
@@ -428,9 +463,9 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
 export function downloadImportTemplate() {
   const rows: Row[] = [
     ["اسم الحساب", "نوع الحساب", "مدين", "دائن", "زكوي"],
-    ["النقدية وما في حكمها", "أصول", 100000, 0, ""],
-    ["الممتلكات والآلات والمعدات (صافي)", "أصول", 250000, 0, "نعم"],
-    ["الذمم الدائنة", "التزامات", 0, 80000, ""],
+    ["النقدية وما في حكمها", "أصول متداولة", 100000, 0, ""],
+    ["الممتلكات والآلات والمعدات (صافي)", "أصول غير متداولة", 250000, 0, "نعم"],
+    ["الذمم الدائنة", "التزامات متداولة", 0, 80000, ""],
     ["رأس المال المدفوع", "حقوق ملكية", 0, 270000, ""],
     ["إيرادات المبيعات", "إيرادات", 0, 500000, ""],
     ["تكلفة المبيعات", "تكلفة الإيرادات", 300000, 0, ""],
@@ -504,6 +539,7 @@ export function exportWorkbook(
     ["الربح التشغيلي", r2(is.operatingProfit)],
     ["مصروفات أخرى وتمويلية", ""],
     ...is.other.map((l) => [l.name, r2(-l.amount)]),
+    ...is.zakat.map((l) => [l.name, r2(-l.amount)]),
     ["صافي الربح (الخسارة)", r2(is.netIncome)],
   ];
 
@@ -524,15 +560,14 @@ export function exportWorkbook(
   ];
 
   const zkRows: Row[] = [
-    ...companyRows(company, "الإقرار الزكوي — الوعاء الزكوي التقديري"),
+    ...companyRows(company, "ورقة زكاة أولية — غير صالحة للإقرار"),
     ["البند", "المبلغ (ر.س)"],
     ["حقوق الملكية (شاملة صافي الدخل)", r2(zk.equityWithIncome)],
     ["الالتزامات طويلة الأجل", r2(zk.longTermLiabilities)],
     ["إجمالي الإضافات", r2(zk.additions)],
     ["يُخصم: صافي الأصول الثابتة", r2(zk.fixedAssets)],
-    ["الوعاء الزكوي", r2(zk.zakatBase)],
-    ["نسبة الزكاة", "2.5%"],
-    ["الزكاة المستحقة", r2(zk.zakatDue)],
+    ["نتيجة المعادلة الأولية (ليست الوعاء النظامي)", r2(zk.zakatBase)],
+    ["الزكاة المستحقة", "غير محتسبة: يلزم استكمال المعالجة الزكوية النظامية"],
     ["صافي الربح (الخسارة) للفترة", r2(zk.netIncome)],
   ];
 
@@ -541,7 +576,7 @@ export function exportWorkbook(
   XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 16, 16]), "ميزان المراجعة");
   XLSX.utils.book_append_sheet(wb, sheetFrom(isRows, [42, 18]), "قائمة الدخل");
   XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 18]), "المركز المالي");
-  XLSX.utils.book_append_sheet(wb, sheetFrom(zkRows, [40, 18]), "الإقرار الزكوي");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(zkRows, [50, 55]), "ورقة زكاة أولية");
   if (notes.length) {
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),
@@ -563,92 +598,20 @@ export interface FinancialNote {
 
 const pctText = (n: number) => `${(n * 100).toFixed(1)}%`;
 
-export function generateNotes(
-  accounts: Account[],
-  company: CompanyProfile,
-): FinancialNote[] {
-  const is = incomeStatement(accounts);
+export function generateNotes(accounts: Account[], company: CompanyProfile): FinancialNote[] {
+  const income = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
-  const zk = zakatDeclaration(accounts);
   const tb = trialBalanceTotals(accounts);
-  const name = company.name || "المنشأة";
-  const fy = company.fiscalYear || "الحالية";
-  const find = (re: RegExp) =>
-    accounts.filter((a) => re.test(a.name)).reduce(
-      (s, a) => s + Math.abs(debitBalance(a) || creditBalance(a)),
-      0,
-    );
-  const receivables = find(/(ذمم\s*ال?مدينة|الذمم المدينة|مدينون|receivab)/i);
-  const inventory = find(/(مخزون|بضاعة|inventor)/i);
-  const depreciation = find(/(إهلاك|اهلاك|استهلاك|deprec)/i);
-  const ppe = accounts
-    .filter((a) => a.type === "asset" && a.zakatFlag)
-    .reduce((s, a) => s + debitBalance(a), 0);
-  const loans = zk.longTermLiabilities;
-
   const notes: FinancialNote[] = [
     {
-      id: "n1",
-      title: "1 · معلومات عن المنشأة",
-      body: `${name}، سجل تجاري رقم ${company.crNumber || "—"} والرقم الضريبي ${company.vatNumber || "—"}، منشأة قائمة في المملكة العربية السعودية. تغطي هذه القوائم المالية السنة المنتهية في 31 ديسمبر ${fy}، وتُعرض جميع المبالغ بالريال السعودي ما لم يُذكر خلاف ذلك.`,
-    },
-    {
-      id: "n2",
-      title: "2 · أسس الإعداد",
-      body: `أُعدّت القوائم المالية وفقًا للمعايير الدولية للتقرير المالي (IFRS) المعتمدة في المملكة العربية السعودية والمعايير والإصدارات الأخرى المعتمدة من الهيئة السعودية للمراجعين والمحاسبين (SOCPA)، وعلى أساس التكلفة التاريخية ومبدأ الاستحقاق ومبدأ الاستمرارية. بلغ إجمالي أرصدة ميزان المراجعة ${fmt(tb.totalDebit)} ر.س مدينة مقابل ${fmt(tb.totalCredit)} ر.س دائنة${tb.balanced ? "، وهو متوازن" : `، بفرق قدره ${fmt(tb.variance)} ر.س يستوجب المراجعة قبل الاعتماد`}.`,
-    },
-    {
-      id: "n3",
-      title: "3 · الإيرادات وتكلفة الإيرادات",
-      body: `تُعترف الإيرادات وفق المعيار الدولي للتقرير المالي رقم 15 عند نقل السيطرة على البضاعة أو الخدمة للعميل. بلغت الإيرادات للفترة ${fmt(is.totalRevenue)} ر.س مقابل تكلفة إيرادات قدرها ${fmt(is.totalCogs)} ر.س، ليصل مجمل الربح إلى ${fmt(is.grossProfit)} ر.س بهامش ${pctText(is.grossMargin)} من الإيرادات.`,
-    },
-    {
-      id: "n4",
-      title: "4 · المصاريف التشغيلية ونتيجة الأعمال",
-      body: `بلغت مصاريف البيع والتسويق ${fmt(is.totalSelling)} ر.س والمصاريف الإدارية والعمومية ${fmt(is.totalAdmin)} ر.س، بإجمالي مصاريف تشغيلية قدره ${fmt(is.totalOperatingExpenses)} ر.س. وعليه بلغ الربح التشغيلي ${fmt(is.operatingProfit)} ر.س بهامش ${pctText(is.operatingMargin)}، وبعد المصروفات الأخرى والأعباء التمويلية البالغة ${fmt(is.totalOther)} ر.س بلغ ${is.netIncome >= 0 ? "صافي الربح" : "صافي الخسارة"} ${fmt(is.netIncome)} ر.س بهامش ${pctText(is.netMargin)}.`,
-    },
-    {
-      id: "n5",
-      title: "5 · الممتلكات والآلات والمعدات وسياسة الإهلاك",
-      body: `تُقاس الممتلكات والآلات والمعدات بالتكلفة ناقصًا الإهلاك المتراكم وخسائر الانخفاض في القيمة. يُحتسب الإهلاك بطريقة القسط الثابت على مدى الأعمار الإنتاجية المقدرة للأصول (المباني 20–33 سنة، الآلات والمعدات 5–10 سنوات، السيارات 4–5 سنوات، الأثاث والأجهزة 4–7 سنوات). بلغ صافي القيمة الدفترية للأصول الثابتة وغير الملموسة ${fmt(ppe)} ر.س${depreciation ? `، وبلغ مصروف الإهلاك والاستهلاك المحمّل على الفترة ${fmt(depreciation)} ر.س` : ""}.`,
-    },
-    {
-      id: "n6",
-      title: "6 · المخزون والذمم المدينة",
-      body: `يُقاس المخزون بالتكلفة أو صافي القيمة القابلة للتحقق أيهما أقل، وبلغ رصيده ${fmt(inventory)} ر.س. وتُقاس الذمم المدينة بالتكلفة المطفأة ناقصًا مخصص الخسائر الائتمانية المتوقعة وفق المعيار الدولي رقم 9، وبلغ رصيدها ${fmt(receivables)} ر.س، وتمثل ${bs.totalAssets ? pctText(receivables / bs.totalAssets) : "0.0%"} من إجمالي الأصول.`,
-    },
-    {
-      id: "n7",
-      title: "7 · الزكاة الشرعية",
-      body: `تخضع المنشأة لأحكام وأنظمة هيئة الزكاة والضريبة والجمارك. احتُسب الوعاء الزكوي التقديري على أساس حقوق الملكية البالغة ${fmt(zk.equityWithIncome)} ر.س مضافًا إليها الالتزامات طويلة الأجل ${fmt(zk.longTermLiabilities)} ر.س ومخصومًا منها صافي الأصول الثابتة ${fmt(zk.fixedAssets)} ر.س، ليبلغ ${fmt(zk.zakatBase)} ر.س. وعليه تبلغ الزكاة المستحقة بنسبة 2.5% مبلغ ${fmt(zk.zakatDue)} ر.س، ويُحمّل المبلغ على قائمة الدخل ويُدرج ضمن المطلوبات المتداولة.`,
-    },
-    {
-      id: "n8",
-      title: "8 · القروض والالتزامات",
-      body: loans
-        ? `بلغت الالتزامات طويلة الأجل ${fmt(loans)} ر.س، وتُقاس لاحقًا بالتكلفة المطفأة باستخدام طريقة معدل الفائدة الفعلي. بلغ إجمالي الالتزامات ${fmt(bs.totalLiabilities)} ر.س، وتمثل ${bs.totalAssets ? pctText(bs.totalLiabilities / bs.totalAssets) : "0.0%"} من إجمالي الأصول.`
-        : `لا توجد التزامات طويلة الأجل مسجلة في تاريخ القوائم المالية. بلغ إجمالي الالتزامات المتداولة ${fmt(bs.totalLiabilities)} ر.س.`,
-    },
-    {
-      id: "n9",
-      title: "9 · حقوق الملكية",
-      body: `بلغ إجمالي حقوق الملكية ${fmt(bs.totalEquity)} ر.س شاملةً ${is.netIncome >= 0 ? "صافي ربح" : "صافي خسارة"} الفترة البالغ ${fmt(is.netIncome)} ر.س المرحّل إلى الأرباح المبقاة. وتُجنّب المنشأة احتياطيًا نظاميًا وفقًا لنظام الشركات في المملكة العربية السعودية.`,
-    },
-    {
-      id: "n10",
-      title: "10 · مراجعة الاتساق والأحداث اللاحقة",
-      body: `${bs.balanced ? "تتوازن قائمة المركز المالي: الأصول تساوي مجموع الالتزامات وحقوق الملكية." : `يوجد فرق قدره ${fmt(bs.variance)} ر.س بين الأصول ومجموع الالتزامات وحقوق الملكية يستلزم تسويته قبل الاعتماد.`} لم تقع أحداث لاحقة جوهرية بعد تاريخ قائمة المركز المالي تستوجب الإفصاح أو التعديل حتى تاريخ اعتماد هذه القوائم.`,
+      id: "summary",
+      title: "ملخص أرقام مستخرجة من ميزان المراجعة — مسودة للمراجعة",
+      body: `المنشأة: ${company.name || "—"}، السنة: ${company.fiscalYear || "—"}. إجمالي المدين ${fmt(tb.totalDebit)} ر.س وإجمالي الدائن ${fmt(tb.totalCredit)} ر.س. الإيرادات ${fmt(income.totalRevenue)} ر.س، مصروف الزكاة المسجل ${fmt(income.totalZakat)} ر.س، وصافي نتيجة الفترة ${fmt(income.netIncome)} ر.س. الأصول ${fmt(bs.totalAssets)} ر.س، الالتزامات ${fmt(bs.totalLiabilities)} ر.س، وحقوق الملكية شاملة نتيجة الفترة ${fmt(bs.totalEquity)} ر.س. هذه مسودة أرقام فقط؛ تحتاج السياسات والإفصاحات والأحداث اللاحقة إلى إثبات ومراجعة مستقلة.`,
     },
   ];
-
   const anomalies = detectAnomalies(accounts);
-  if (anomalies.length) {
-    notes.push({
-      id: "n11",
-      title: "11 · ملاحظات المراجعة على الأرصدة",
-      body: anomalies.join(" · "),
-    });
-  }
+  if (anomalies.length)
+    notes.push({ id: "anomalies", title: "فحوص أولية تحتاج مراجعة", body: anomalies.join(" · ") });
   return notes;
 }
 
@@ -657,17 +620,18 @@ export function detectAnomalies(accounts: Account[]): string[] {
   const out: string[] = [];
   const is = incomeStatement(accounts);
   const tb = trialBalanceTotals(accounts);
-  if (!tb.balanced)
-    out.push(`ميزان المراجعة غير متوازن بفرق ${fmt(tb.variance)} ر.س`);
+  if (!tb.balanced) out.push(`ميزان المراجعة غير متوازن بفرق ${fmt(tb.variance)} ر.س`);
   for (const a of accounts) {
     const d = parseAmount(a.debit);
     const c = parseAmount(a.credit);
-    if (d > 0 && c > 0)
-      out.push(`الحساب «${a.name}» يحمل رصيدًا مدينًا ودائنًا في آنٍ واحد`);
+    if (d > 0 && c > 0) out.push(`الحساب «${a.name}» يحمل رصيدًا مدينًا ودائنًا في آنٍ واحد`);
     if (!a.name.trim() && (d || c)) out.push("يوجد حساب بمبلغ دون اسم");
-    if ((a.type === "asset" || isExpenseType(a.type)) && debitBalance(a) < 0)
+    if ((isAssetType(a.type) || isExpenseType(a.type)) && debitBalance(a) < 0)
       out.push(`الحساب «${a.name}» ذو طبيعة مدينة لكنه يظهر برصيد دائن`);
-    if ((a.type === "liability" || a.type === "equity" || a.type === "revenue") && creditBalance(a) < 0)
+    if (
+      (isLiabilityType(a.type) || a.type === "equity" || a.type === "revenue") &&
+      creditBalance(a) < 0
+    )
       out.push(`الحساب «${a.name}» ذو طبيعة دائنة لكنه يظهر برصيد مدين`);
   }
   if (is.totalRevenue && is.grossMargin < 0)
