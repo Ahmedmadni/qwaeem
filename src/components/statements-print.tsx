@@ -16,6 +16,7 @@ import {
   ZAKAT_RULES,
   article60Calculation,
   article61Calculation,
+  article64Calculation,
   badDebtAssessment,
   expenseAcceptanceAssessment,
   type ZakatCertification,
@@ -289,6 +290,19 @@ export const StatementsPrint = forwardRef<
                     {expenseAcceptanceAssessment(row.expenseAcceptance).accepted
                       ? "مقبول"
                       : "غير مقبول"}
+                  </>
+                )}
+                {row.profitType === "revaluation" && row.article64 && (
+                  <>
+                    <br />
+                    المادة 64:{" "}
+                    {article64Calculation(row.article64).itemKind === "revenue"
+                      ? "إيراد"
+                      : "مصروف"}{" "}
+                    · المسجل {fmt(article64Calculation(row.article64).recordedAmount)} · الحقيقي{" "}
+                    {fmt(article64Calculation(row.article64).trueAmount)} · الفرق{" "}
+                    {fmt(article64Calculation(row.article64).adjustment)} · الأساس{" "}
+                    {row.article64.valuationBasis || "غير مذكور"}
                   </>
                 )}
                 {row.profitType === "badDebtDisallowance" && row.badDebt && (

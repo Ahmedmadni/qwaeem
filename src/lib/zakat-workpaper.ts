@@ -111,6 +111,13 @@ export interface ExpenseAcceptanceDetails {
   categoryConditionsVerified: boolean;
 }
 
+export interface Article64Details {
+  itemKind: "revenue" | "expense";
+  recordedAmount: string;
+  trueAmount: string;
+  valuationBasis: string;
+}
+
 export interface BadDebtDetails {
   debtAmount: string;
   annualRevenue: string;
@@ -139,6 +146,13 @@ export const EMPTY_EXPENSE_ACCEPTANCE: ExpenseAcceptanceDetails = {
   documented: false,
   category: "general",
   categoryConditionsVerified: false,
+};
+
+export const EMPTY_ARTICLE_64: Article64Details = {
+  itemKind: "expense",
+  recordedAmount: "0.00",
+  trueAmount: "0.00",
+  valuationBasis: "",
 };
 
 export const EMPTY_BAD_DEBT: BadDebtDetails = {
@@ -250,6 +264,7 @@ export interface ZakatWorkpaperRow {
   article60?: Article60Details;
   article61?: Article61Details;
   expenseAcceptance?: ExpenseAcceptanceDetails;
+  article64?: Article64Details;
   badDebt?: BadDebtDetails;
 }
 
@@ -343,6 +358,21 @@ export function expenseAcceptanceAssessment(details: ExpenseAcceptanceDetails) {
     categoryRule,
     accepted: failedConditions.length === 0,
     failedConditions,
+  };
+}
+
+export function article64Calculation(details: Article64Details) {
+  const recordedCents = cents(details.recordedAmount);
+  const trueCents = cents(details.trueAmount);
+  const adjustmentCents =
+    details.itemKind === "revenue" ? trueCents - recordedCents : recordedCents - trueCents;
+  if (!Number.isSafeInteger(adjustmentCents))
+    throw new Error("تجاوز فرق إعادة التقييم حدود الدقة الحسابية");
+  return {
+    itemKind: details.itemKind,
+    recordedAmount: recordedCents / 100,
+    trueAmount: trueCents / 100,
+    adjustment: adjustmentCents / 100,
   };
 }
 
@@ -456,6 +486,18 @@ export function zakatWorkpaper(
           issues.push(
             `البند ${index + 1}: المصروف مستوفٍ لشروط القبول؛ لا يسجل ضمن المصروفات غير المقبولة`,
           );
+      }
+    }
+    if (row.rule === "profit" && row.profitType === "revaluation") {
+      if (!row.article64) issues.push(`البند ${index + 1}: أكمل بيانات إعادة التقييم للمادة 64`);
+      else {
+        const calculation = article64Calculation(row.article64);
+        if (!row.article64.valuationBasis.trim())
+          issues.push(`البند ${index + 1}: اذكر أساس تحديد القيمة الحقيقية للمادة 64`);
+        if (calculation.adjustment === 0)
+          issues.push(`البند ${index + 1}: لا يوجد فرق قيمة يستلزم تسوية المادة 64`);
+        if (amount !== Math.round(calculation.adjustment * 100))
+          issues.push(`البند ${index + 1}: مبلغ تسوية المادة 64 لا يطابق فرق إعادة التقييم`);
       }
     }
     if (row.rule === "profit" && row.profitType === "badDebtDisallowance") {

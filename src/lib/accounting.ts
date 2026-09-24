@@ -6,6 +6,7 @@ import {
   ZAKAT_PROFIT_ADJUSTMENTS,
   article60Calculation,
   article61Calculation,
+  article64Calculation,
   badDebtAssessment,
   expenseAcceptanceAssessment,
   zakatWorkpaper,
@@ -605,6 +606,10 @@ export function exportWorkbook(
       if (row.profitType === "unsupportedExpense" && row.expenseAcceptance) {
         const assessment = expenseAcceptanceAssessment(row.expenseAcceptance);
         details = `الفئة: ${assessment.categoryRule.label}؛ النتيجة: ${assessment.accepted ? "مقبول" : "غير مقبول"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
+      }
+      if (row.profitType === "revaluation" && row.article64) {
+        const calculation = article64Calculation(row.article64);
+        details = `النوع: ${calculation.itemKind === "revenue" ? "إيراد" : "مصروف"}؛ المسجل: ${r2(calculation.recordedAmount)}؛ الحقيقي: ${r2(calculation.trueAmount)}؛ الفرق: ${r2(calculation.adjustment)}؛ الأساس: ${row.article64.valuationBasis}`;
       }
       if (row.profitType === "badDebtDisallowance" && row.badDebt) {
         const assessment = badDebtAssessment(row.badDebt);

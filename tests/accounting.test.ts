@@ -14,6 +14,7 @@ import {
   DEFAULT_ZAKAT_PROFILE,
   article60Calculation,
   article61Calculation,
+  article64Calculation,
   badDebtAssessment,
   expenseAcceptanceAssessment,
   financialPeriodDays,
@@ -122,6 +123,12 @@ test("negative adjusted-profit difference remains signed, other deductions stay 
       accountId: DEFAULT_ACCOUNTS[17]!.id,
       evidence: "تسوية الربح",
       reviewed: true,
+      article64: {
+        itemKind: "expense",
+        recordedAmount: "1,000.00",
+        trueAmount: "1,125.25",
+        valuationBasis: "مطابقة عقد الخدمة مع الفاتورة",
+      },
     },
   ];
   const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows);
@@ -364,6 +371,72 @@ test("unsupported-expense add-back is blocked when acceptance conditions are sat
   );
   assert.equal(accepted.zakatDue, null);
   assert.ok(accepted.issues.some((issue) => issue.includes("المصروف مستوفٍ")));
+});
+
+test("article 64 computes signed revenue and expense revaluation differences", () => {
+  const revenue = article64Calculation({
+    itemKind: "revenue",
+    recordedAmount: "1,000.00",
+    trueAmount: "1,250.25",
+    valuationBasis: "عقد البيع",
+  });
+  assert.equal(revenue.adjustment, 250.25);
+  assert.equal(
+    article64Calculation({
+      itemKind: "revenue",
+      recordedAmount: "1,250.25",
+      trueAmount: "1,000.00",
+      valuationBasis: "عقد البيع",
+    }).adjustment,
+    -250.25,
+  );
+  assert.equal(
+    article64Calculation({
+      itemKind: "expense",
+      recordedAmount: "1,250.25",
+      trueAmount: "1,000.00",
+      valuationBasis: "فاتورة المورد",
+    }).adjustment,
+    250.25,
+  );
+});
+
+test("article 64 requires a documented basis and an exact calculated amount", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "article-64",
+    rule: "profit",
+    profitType: "revaluation",
+    amount: "250.25",
+    accountId: DEFAULT_ACCOUNTS[17]!.id,
+    evidence: "ورقة إعادة التقييم",
+    reviewed: true,
+    article64: {
+      itemKind: "revenue",
+      recordedAmount: "1,000.00",
+      trueAmount: "1,250.25",
+      valuationBasis: "عقد البيع ومصادقة العميل",
+    },
+  };
+  const valid = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [row],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(valid.profitAdjustment, 250.25);
+  assert.ok(!valid.issues.some((issue) => issue.includes("المادة 64")));
+
+  const mismatch = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [{ ...row, amount: "250.24", article64: { ...row.article64!, valuationBasis: "" } }],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(mismatch.zakatDue, null);
+  assert.ok(mismatch.issues.some((issue) => issue.includes("أساس تحديد")));
+  assert.ok(mismatch.issues.some((issue) => issue.includes("لا يطابق فرق إعادة التقييم")));
 });
 
 test("article 65 evaluates the one-percent and insolvency certificate exemptions", () => {
@@ -814,6 +887,35 @@ test("project backups preserve and validate articles 61 to 63 audit inputs", () 
   (invalid.zakatRows as unknown[]).push({
     ...rows[1],
     expenseAcceptance: { ...rows[1]!.expenseAcceptance, category: "unknown" },
+  });
+  assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
+});
+
+test("project backups preserve and validate article 64 revaluation inputs", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "article-64-backup",
+    rule: "profit",
+    profitType: "revaluation",
+    amount: "250.00",
+    accountId: DEFAULT_ACCOUNTS[17]!.id,
+    evidence: "إعادة تقييم الإيراد",
+    reviewed: true,
+    article64: {
+      itemKind: "revenue",
+      recordedAmount: "1,000.00",
+      trueAmount: "1,250.00",
+      valuationBasis: "عقد ومصادقة",
+    },
+  };
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
+  );
+  assert.deepEqual(restored.zakatRows[0]!.article64, row.article64);
+
+  const invalid = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  (invalid.zakatRows as unknown[]).push({
+    ...row,
+    article64: { ...row.article64, itemKind: "asset" },
   });
   assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
 });
