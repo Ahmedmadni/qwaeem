@@ -2,6 +2,7 @@ import { ACCOUNT_TYPES, parseAmount, type Account, type CompanyProfile } from ".
 import {
   DEFAULT_ZAKAT_PROFILE,
   DEFAULT_ZAKAT_CERTIFICATION,
+  EXPENSE_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   zakatWorkpaper,
@@ -12,7 +13,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 7;
+  schemaVersion: 8;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -64,12 +65,14 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
       ...row,
       ...(row.article60 ? { article60: { ...row.article60 } } : {}),
+      ...(row.article61 ? { article61: { ...row.article61 } } : {}),
+      ...(row.expenseAcceptance ? { expenseAcceptance: { ...row.expenseAcceptance } } : {}),
       ...(row.badDebt ? { badDebt: { ...row.badDebt } } : {}),
     })),
     zakatProfile: { ...zakatProfile },
@@ -81,7 +84,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -135,6 +138,19 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
             typeof row["article60"]["declaredRevenue"] !== "string" ||
             typeof row["article60"]["verifiedRevenue"] !== "string" ||
             typeof row["article60"]["declaredGrossProfit"] !== "string")) ||
+        (row["article61"] !== undefined &&
+          (!record(row["article61"]) ||
+            typeof row["article61"]["declaredExpense"] !== "string" ||
+            typeof row["article61"]["verifiedExpense"] !== "string")) ||
+        (row["expenseAcceptance"] !== undefined &&
+          (!record(row["expenseAcceptance"]) ||
+            typeof row["expenseAcceptance"]["expenseAmount"] !== "string" ||
+            typeof row["expenseAcceptance"]["actual"] !== "boolean" ||
+            typeof row["expenseAcceptance"]["activityRelated"] !== "boolean" ||
+            typeof row["expenseAcceptance"]["documented"] !== "boolean" ||
+            typeof row["expenseAcceptance"]["category"] !== "string" ||
+            !Object.hasOwn(EXPENSE_CATEGORIES, row["expenseAcceptance"]["category"]) ||
+            typeof row["expenseAcceptance"]["categoryConditionsVerified"] !== "boolean")) ||
         (row["badDebt"] !== undefined &&
           (!record(row["badDebt"]) ||
             typeof row["badDebt"]["debtAmount"] !== "string" ||

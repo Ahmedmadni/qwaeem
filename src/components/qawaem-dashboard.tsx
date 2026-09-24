@@ -27,15 +27,22 @@ import {
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
   EMPTY_ARTICLE_60,
+  EMPTY_ARTICLE_61,
   EMPTY_BAD_DEBT,
+  EMPTY_EXPENSE_ACCEPTANCE,
+  EXPENSE_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
   article60Calculation,
+  article61Calculation,
   badDebtAssessment,
+  expenseAcceptanceAssessment,
   zakatWorkpaper,
   type Article60Details,
+  type Article61Details,
   type BadDebtDetails,
+  type ExpenseAcceptanceDetails,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -64,6 +71,24 @@ function safeBadDebt(details?: BadDebtDetails) {
   if (!details) return null;
   try {
     return badDebtAssessment(details);
+  } catch {
+    return null;
+  }
+}
+
+function safeArticle61(details?: Article61Details) {
+  if (!details) return null;
+  try {
+    return article61Calculation(details);
+  } catch {
+    return null;
+  }
+}
+
+function safeExpenseAcceptance(details?: ExpenseAcceptanceDetails) {
+  if (!details) return null;
+  try {
+    return expenseAcceptanceAssessment(details);
   } catch {
     return null;
   }
@@ -1070,18 +1095,28 @@ function ZakatTab({
     onChange(
       rows.map((item) => {
         if (item.id !== row.id) return item;
-        const { article60: _article60, badDebt: _badDebt, ...base } = item;
+        const {
+          article60: _article60,
+          article61: _article61,
+          expenseAcceptance: _expenseAcceptance,
+          badDebt: _badDebt,
+          ...base
+        } = item;
         return {
           ...base,
           profitType,
           amount:
-            profitType === "unreportedRevenue" || profitType === "badDebtDisallowance"
+            profitType === "unreportedRevenue" ||
+            profitType === "overstatedExpense" ||
+            profitType === "unsupportedExpense" ||
+            profitType === "badDebtDisallowance"
               ? "0.00"
-              : ZAKAT_PROFIT_ADJUSTMENTS[profitType].sign === "positive" &&
-                  parseAmount(item.amount) < 0
-                ? "0.00"
-                : item.amount,
+              : item.amount,
           ...(profitType === "unreportedRevenue" ? { article60: { ...EMPTY_ARTICLE_60 } } : {}),
+          ...(profitType === "overstatedExpense" ? { article61: { ...EMPTY_ARTICLE_61 } } : {}),
+          ...(profitType === "unsupportedExpense"
+            ? { expenseAcceptance: { ...EMPTY_EXPENSE_ACCEPTANCE } }
+            : {}),
           ...(profitType === "badDebtDisallowance" ? { badDebt: { ...EMPTY_BAD_DEBT } } : {}),
           reviewed: false,
         };
@@ -1101,6 +1136,30 @@ function ZakatTab({
   const updateBadDebt = (row: ZakatWorkpaperRow, changes: Partial<BadDebtDetails>) => {
     const badDebt = { ...(row.badDebt ?? EMPTY_BAD_DEBT), ...changes };
     patch(row.id, { badDebt, amount: badDebt.debtAmount, reviewed: false });
+  };
+  const updateArticle61 = (row: ZakatWorkpaperRow, changes: Partial<Article61Details>) => {
+    const article61 = { ...(row.article61 ?? EMPTY_ARTICLE_61), ...changes };
+    let amount = row.amount;
+    try {
+      amount = article61Calculation(article61).adjustment.toFixed(2);
+    } catch {
+      /* يبقى الإدخال الخام ظاهراً حتى يكتمل رقماً صالحاً */
+    }
+    patch(row.id, { article61, amount, reviewed: false });
+  };
+  const updateExpenseAcceptance = (
+    row: ZakatWorkpaperRow,
+    changes: Partial<ExpenseAcceptanceDetails>,
+  ) => {
+    const expenseAcceptance = {
+      ...(row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE),
+      ...changes,
+    };
+    patch(row.id, {
+      expenseAcceptance,
+      amount: expenseAcceptance.expenseAmount,
+      reviewed: false,
+    });
   };
   return (
     <div className="space-y-4">
@@ -1279,6 +1338,10 @@ function ZakatTab({
                         patch(row.id, {
                           rule,
                           profitType: "unsupportedExpense",
+                          expenseAcceptance: {
+                            ...EMPTY_EXPENSE_ACCEPTANCE,
+                            expenseAmount: parseAmount(row.amount) < 0 ? "0.00" : row.amount,
+                          },
                           amount: parseAmount(row.amount) < 0 ? "0.00" : row.amount,
                           reviewed: false,
                         });
@@ -1290,6 +1353,8 @@ function ZakatTab({
                           const {
                             profitType: _profitType,
                             article60: _article60,
+                            article61: _article61,
+                            expenseAcceptance: _expenseAcceptance,
                             badDebt: _badDebt,
                             ...withoutProfitType
                           } = item;
@@ -1339,6 +1404,8 @@ function ZakatTab({
                     value={row.amount}
                     readOnly={
                       row.profitType === "unreportedRevenue" ||
+                      row.profitType === "overstatedExpense" ||
+                      row.profitType === "unsupportedExpense" ||
                       row.profitType === "badDebtDisallowance"
                     }
                     onChange={(e) => {
@@ -1418,6 +1485,135 @@ function ZakatTab({
                     </p>
                   ) : (
                     <p className="mt-2 text-xs text-red-700">أكمل القيم بصيغة رقمية صحيحة.</p>
+                  )}
+                </div>
+              )}
+              {row.profitType === "overstatedExpense" && (
+                <div className="mt-3 rounded-lg border border-orange-200 bg-orange-50 p-3">
+                  <p className="text-xs font-bold text-orange-900">
+                    حاسبة المادة 61 — يضاف الفرق فقط عندما يتجاوز المصروف المصرح به المعلومات
+                    المثبتة
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {(
+                      [
+                        ["declaredExpense", "المصروف المصرح به"],
+                        ["verifiedExpense", "المصروف المثبت بالمعلومات"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label key={key} className="text-xs font-semibold">
+                        {label} (ر.س)
+                        <input
+                          inputMode="decimal"
+                          dir="ltr"
+                          value={(row.article61 ?? EMPTY_ARTICLE_61)[key]}
+                          onChange={(event) => updateArticle61(row, { [key]: event.target.value })}
+                          className="mt-1 w-full rounded-lg border p-2"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  {safeArticle61(row.article61) ? (
+                    <p className="mt-2 text-xs text-orange-900">
+                      فرق المصروفات المضاف: {fmt(safeArticle61(row.article61)!.adjustment)} ر.س
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs text-red-700">أكمل القيم بصيغة رقمية صحيحة.</p>
+                  )}
+                </div>
+              )}
+              {row.profitType === "unsupportedExpense" && (
+                <div className="mt-3 rounded-lg border border-yellow-200 bg-yellow-50 p-3">
+                  <p className="text-xs font-bold text-yellow-900">
+                    فحص المادتين 62 و63 — يسجل البند إضافة فقط عند عدم استيفاء شروط القبول
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-semibold">
+                      قيمة المصروف المفحوص (ر.س)
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={(row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE).expenseAmount}
+                        onChange={(event) =>
+                          updateExpenseAcceptance(row, { expenseAmount: event.target.value })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      فئة المصروف
+                      <select
+                        value={(row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE).category}
+                        onChange={(event) =>
+                          updateExpenseAcceptance(row, {
+                            category: event.target.value as ExpenseAcceptanceDetails["category"],
+                            categoryConditionsVerified: false,
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      >
+                        {Object.entries(EXPENSE_CATEGORIES).map(([key, category]) => (
+                          <option key={key} value={key}>
+                            {category.label} (مادة {category.article})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {(
+                      [
+                        ["actual", "المصروف فعلي"],
+                        ["activityRelated", "مرتبط بنشاط المكلف"],
+                        ["documented", "مثبت بمستند تقبله الهيئة"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label
+                        key={key}
+                        className="flex items-start gap-2 rounded-lg border border-yellow-100 bg-white p-2 text-xs"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={(row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE)[key]}
+                          onChange={(event) =>
+                            updateExpenseAcceptance(row, { [key]: event.target.checked })
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                    {EXPENSE_CATEGORIES[
+                      (row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE).category
+                    ].special && (
+                      <label className="flex items-start gap-2 rounded-lg border border-yellow-100 bg-white p-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={
+                            (row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE)
+                              .categoryConditionsVerified
+                          }
+                          onChange={(event) =>
+                            updateExpenseAcceptance(row, {
+                              categoryConditionsVerified: event.target.checked,
+                            })
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>تحققت الشروط النظامية الخاصة بهذه الفئة ومستنداتها</span>
+                      </label>
+                    )}
+                  </div>
+                  {safeExpenseAcceptance(row.expenseAcceptance) && (
+                    <p className="mt-2 text-xs text-yellow-900">
+                      النتيجة:{" "}
+                      {safeExpenseAcceptance(row.expenseAcceptance)!.accepted
+                        ? "مصروف مقبول"
+                        : "إضافة زكوية"}
+                      {safeExpenseAcceptance(row.expenseAcceptance)!.failedConditions.length
+                        ? ` · غير مستوفى: ${safeExpenseAcceptance(row.expenseAcceptance)!.failedConditions.join("، ")}`
+                        : ""}
+                    </p>
                   )}
                 </div>
               )}

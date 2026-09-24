@@ -15,7 +15,9 @@ import {
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
   article60Calculation,
+  article61Calculation,
   badDebtAssessment,
+  expenseAcceptanceAssessment,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -268,6 +270,25 @@ export const StatementsPrint = forwardRef<
                     {article60Calculation(row.article60).method === "grossMargin"
                       ? "هامش مجمل الربح"
                       : "15%"}
+                  </>
+                )}
+                {row.profitType === "overstatedExpense" && row.article61 && (
+                  <>
+                    <br />
+                    المادة 61: المصرح {fmt(article61Calculation(row.article61).declaredExpense)} ·
+                    المثبت {fmt(article61Calculation(row.article61).verifiedExpense)} · الفرق{" "}
+                    {fmt(article61Calculation(row.article61).adjustment)}
+                  </>
+                )}
+                {row.profitType === "unsupportedExpense" && row.expenseAcceptance && (
+                  <>
+                    <br />
+                    المادتان 62 و63:{" "}
+                    {expenseAcceptanceAssessment(row.expenseAcceptance).categoryRule.label} ·
+                    النتيجة{" "}
+                    {expenseAcceptanceAssessment(row.expenseAcceptance).accepted
+                      ? "مقبول"
+                      : "غير مقبول"}
                   </>
                 )}
                 {row.profitType === "badDebtDisallowance" && row.badDebt && (

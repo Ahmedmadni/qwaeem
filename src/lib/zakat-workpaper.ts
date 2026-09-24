@@ -78,6 +78,39 @@ export interface Article60Details {
   declaredGrossProfit: string;
 }
 
+export interface Article61Details {
+  declaredExpense: string;
+  verifiedExpense: string;
+}
+
+export const EXPENSE_CATEGORIES = {
+  general: { label: "مصروف عام خاضع لشروط المادة 62", article: "62", special: false },
+  depreciation: { label: "قسط استهلاك سنوي لأصل ثابت", article: "48، 63", special: true },
+  employeeHousingFinance: {
+    label: "عوائد تمويل مساكن الموظفين",
+    article: "54، 63",
+    special: true,
+  },
+  ownerWages: { label: "أجور وبدلات المالك المسجلة بالتأمينات", article: "63", special: true },
+  boardRemuneration: { label: "مكافآت أعضاء مجلس الإدارة", article: "63", special: true },
+  wageDifference: { label: "فرق أجور يزيد عن المسجل بالتأمينات", article: "63", special: true },
+  donation: { label: "تبرع مدفوع لجهة مرخصة داخل المملكة", article: "63", special: true },
+  employeeEducation: { label: "مصروفات دراسة أبناء الموظفين", article: "63", special: true },
+  provision: { label: "مخصص مكوّن خلال العام", article: "63", special: true },
+  zakatIncomeTax: { label: "زكاة أو ضريبة دخل مسددة", article: "63", special: true },
+} as const;
+
+export type ExpenseCategory = keyof typeof EXPENSE_CATEGORIES;
+
+export interface ExpenseAcceptanceDetails {
+  expenseAmount: string;
+  actual: boolean;
+  activityRelated: boolean;
+  documented: boolean;
+  category: ExpenseCategory;
+  categoryConditionsVerified: boolean;
+}
+
 export interface BadDebtDetails {
   debtAmount: string;
   annualRevenue: string;
@@ -92,6 +125,20 @@ export const EMPTY_ARTICLE_60: Article60Details = {
   declaredRevenue: "0.00",
   verifiedRevenue: "0.00",
   declaredGrossProfit: "0.00",
+};
+
+export const EMPTY_ARTICLE_61: Article61Details = {
+  declaredExpense: "0.00",
+  verifiedExpense: "0.00",
+};
+
+export const EMPTY_EXPENSE_ACCEPTANCE: ExpenseAcceptanceDetails = {
+  expenseAmount: "0.00",
+  actual: false,
+  activityRelated: false,
+  documented: false,
+  category: "general",
+  categoryConditionsVerified: false,
 };
 
 export const EMPTY_BAD_DEBT: BadDebtDetails = {
@@ -201,6 +248,8 @@ export interface ZakatWorkpaperRow {
   reviewed: boolean;
   profitType?: ZakatProfitAdjustment;
   article60?: Article60Details;
+  article61?: Article61Details;
+  expenseAcceptance?: ExpenseAcceptanceDetails;
   badDebt?: BadDebtDetails;
 }
 
@@ -265,6 +314,35 @@ export function article60Calculation(details: Article60Details) {
       grossMarginCents !== null && grossMarginCents > minimumCents
         ? ("grossMargin" as const)
         : ("minimum15" as const),
+  };
+}
+
+export function article61Calculation(details: Article61Details) {
+  const declaredExpenseCents = cents(details.declaredExpense);
+  const verifiedExpenseCents = cents(details.verifiedExpense);
+  const adjustmentCents = Math.max(declaredExpenseCents - verifiedExpenseCents, 0);
+  return {
+    declaredExpense: declaredExpenseCents / 100,
+    verifiedExpense: verifiedExpenseCents / 100,
+    adjustment: adjustmentCents / 100,
+  };
+}
+
+export function expenseAcceptanceAssessment(details: ExpenseAcceptanceDetails) {
+  const expenseCents = cents(details.expenseAmount);
+  const categoryRule = EXPENSE_CATEGORIES[details.category];
+  const failedConditions: string[] = [];
+  if (!details.actual) failedConditions.push("المصروف فعلي");
+  if (!details.activityRelated) failedConditions.push("المصروف مرتبط بالنشاط");
+  if (!details.documented) failedConditions.push("المصروف مثبت بمستند مقبول");
+  if (categoryRule.special && !details.categoryConditionsVerified)
+    failedConditions.push(`الشروط الخاصة بفئة «${categoryRule.label}»`);
+  return {
+    expenseAmount: expenseCents / 100,
+    category: details.category,
+    categoryRule,
+    accepted: failedConditions.length === 0,
+    failedConditions,
   };
 }
 
@@ -357,6 +435,27 @@ export function zakatWorkpaper(
           );
         if (amount !== Math.round(calculation.adjustment * 100))
           issues.push(`البند ${index + 1}: مبلغ تسوية المادة 60 لا يطابق ناتج الحاسبة`);
+      }
+    }
+    if (row.rule === "profit" && row.profitType === "overstatedExpense") {
+      if (!row.article61) issues.push(`البند ${index + 1}: أكمل بيانات حاسبة المادة 61`);
+      else {
+        const calculation = article61Calculation(row.article61);
+        if (amount !== Math.round(calculation.adjustment * 100))
+          issues.push(`البند ${index + 1}: مبلغ تسوية المادة 61 لا يطابق فرق المصروفات`);
+      }
+    }
+    if (row.rule === "profit" && row.profitType === "unsupportedExpense") {
+      if (!row.expenseAcceptance)
+        issues.push(`البند ${index + 1}: أكمل قائمة تحقق قبول المصروف للمادتين 62 و63`);
+      else {
+        const assessment = expenseAcceptanceAssessment(row.expenseAcceptance);
+        if (amount !== Math.round(assessment.expenseAmount * 100))
+          issues.push(`البند ${index + 1}: مبلغ الإضافة لا يطابق قيمة المصروف المفحوص`);
+        if (assessment.accepted)
+          issues.push(
+            `البند ${index + 1}: المصروف مستوفٍ لشروط القبول؛ لا يسجل ضمن المصروفات غير المقبولة`,
+          );
       }
     }
     if (row.rule === "profit" && row.profitType === "badDebtDisallowance") {
