@@ -1,8 +1,10 @@
 import * as XLSX from "xlsx";
 import {
+  DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
   ZAKAT_PROFILE_LABELS,
   zakatWorkpaper,
+  type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
 } from "./zakat-workpaper.ts";
@@ -487,11 +489,12 @@ export function exportWorkbook(
   notes: FinancialNote[] = [],
   zakatRows: ZakatWorkpaperRow[] = [],
   zakatProfile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
+  zakatCertification: ZakatCertification = DEFAULT_ZAKAT_CERTIFICATION,
 ) {
   const tb = trialBalanceTotals(accounts);
   const is = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
-  const zakatPaper = zakatWorkpaper(company, accounts, zakatRows, zakatProfile);
+  const zakatPaper = zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
 
   const tbRows: Row[] = [
     ...companyRows(company, "ميزان المراجعة"),
@@ -544,7 +547,12 @@ export function exportWorkbook(
   ];
 
   const zkRows: Row[] = [
-    ...companyRows(company, "ورقة عمل زكوية — غير صالحة للإقرار"),
+    ...companyRows(
+      company,
+      zakatPaper.readiness.ready
+        ? "ورقة عمل زكوية — اعتماد داخلي مكتمل"
+        : "ورقة عمل زكوية — مسودة غير معتمدة",
+    ),
     [
       "نطاق المكلف",
       [
@@ -556,7 +564,10 @@ export function exportWorkbook(
         ZAKAT_PROFILE_LABELS[zakatProfile.periodKind],
       ].join(" · "),
     ],
-    ["الزكاة المستحقة", "غير محتسبة؛ البنود تحتاج تطبيق الشروط النظامية"],
+    ["حالة الاعتماد", zakatPaper.readiness.ready ? "مكتمل" : "غير مكتمل"],
+    ["المراجع", zakatCertification.reviewerName || "—"],
+    ["تاريخ المراجعة", zakatCertification.reviewedAt || "—"],
+    ["الزكاة المستحقة", zakatPaper.zakatDue === null ? "غير معتمدة" : r2(zakatPaper.zakatDue)],
     ["صافي الربح/الخسارة الدفتري بعد الزكاة والضريبة", r2(zakatPaper.bookResult)],
     ["صافي تسويات نتيجة النشاط", r2(zakatPaper.profitAdjustment)],
     ["صافي الربح/الخسارة المعدل الأولي", r2(zakatPaper.adjustedResult)],

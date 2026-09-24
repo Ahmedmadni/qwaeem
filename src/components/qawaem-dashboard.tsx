@@ -24,9 +24,12 @@ import { StatementsPrint } from "@/components/statements-print";
 import { exportPdf, exportWord } from "@/lib/export-doc";
 import { createProjectSnapshot, parseProjectSnapshot, validateProject } from "@/lib/project";
 import {
+  DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
+  ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_RULES,
   zakatWorkpaper,
+  type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
 } from "@/lib/zakat-workpaper";
@@ -37,7 +40,7 @@ const TABS: { key: TabKey; label: string; sub: string }[] = [
   { key: "trial", label: "ميزان المراجعة", sub: "إدخال الحسابات" },
   { key: "income", label: "قائمة الدخل", sub: "مجمل وتشغيلي" },
   { key: "balance", label: "قائمة المركز المالي", sub: "تُحتسب تلقائيًا" },
-  { key: "zakat", label: "ورقة الزكاة", sub: "تحت التطوير" },
+  { key: "zakat", label: "ورقة الزكاة", sub: "حساب واعتماد" },
   { key: "notes", label: "الإيضاحات المتممة", sub: "مسودة آلية" },
 ];
 
@@ -47,6 +50,9 @@ export function QawaemDashboard() {
   const [notes, setNotes] = useState<FinancialNote[]>([]);
   const [zakatRows, setZakatRows] = useState<ZakatWorkpaperRow[]>([]);
   const [zakatProfile, setZakatProfile] = useState<ZakatProfile>(DEFAULT_ZAKAT_PROFILE);
+  const [zakatCertification, setZakatCertification] = useState<ZakatCertification>(
+    DEFAULT_ZAKAT_CERTIFICATION,
+  );
   const [tab, setTab] = useState<TabKey>("trial");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -58,13 +64,28 @@ export function QawaemDashboard() {
   const tb = useMemo(() => trialBalanceTotals(accounts), [accounts]);
   const is = useMemo(() => incomeStatement(accounts), [accounts]);
   const bs = useMemo(() => balanceSheet(accounts), [accounts]);
+  const zakatPaper = useMemo(() => {
+    try {
+      return zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
+    } catch {
+      return null;
+    }
+  }, [company, accounts, zakatRows, zakatProfile, zakatCertification]);
+
+  const invalidateZakatCertification = () =>
+    setZakatCertification((current) => ({
+      ...DEFAULT_ZAKAT_CERTIFICATION,
+      reviewerName: current.reviewerName,
+    }));
 
   const update = (id: string, patch: Partial<Account>) => {
     setNotes([]);
+    invalidateZakatCertification();
     setAccounts((s) => s.map((a) => (a.id === id ? { ...a, ...patch } : a)));
   };
   const add = () => {
     setNotes([]);
+    invalidateZakatCertification();
     setAccounts((s) => [
       ...s,
       { id: uid(), name: "", type: "currentAsset", debit: "0.00", credit: "0.00" },
@@ -72,6 +93,7 @@ export function QawaemDashboard() {
   };
   const remove = (id: string) => {
     setNotes([]);
+    invalidateZakatCertification();
     setAccounts((s) => s.filter((a) => a.id !== id));
   };
 
@@ -81,6 +103,7 @@ export function QawaemDashboard() {
       validateProject(company, imported);
       setAccounts(imported);
       setZakatRows([]);
+      setZakatCertification(DEFAULT_ZAKAT_CERTIFICATION);
       setNotes([]);
       setTab("trial");
       setMsg({ kind: "ok", text: `تم استيراد ${imported.length} حسابًا بنجاح` });
@@ -91,7 +114,13 @@ export function QawaemDashboard() {
 
   const saveProject = () => {
     try {
-      const snapshot = createProjectSnapshot(company, accounts, zakatRows, zakatProfile);
+      const snapshot = createProjectSnapshot(
+        company,
+        accounts,
+        zakatRows,
+        zakatProfile,
+        zakatCertification,
+      );
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }),
       );
@@ -114,6 +143,7 @@ export function QawaemDashboard() {
       setAccounts(snapshot.accounts);
       setZakatRows(snapshot.zakatRows);
       setZakatProfile(snapshot.zakatProfile);
+      setZakatCertification(snapshot.zakatCertification);
       setNotes([]);
       setTab("trial");
       setMsg({ kind: "ok", text: "فُتح ملف المشروع؛ راجع الأرصدة قبل التصدير" });
@@ -125,7 +155,7 @@ export function QawaemDashboard() {
   const canExport = () => {
     try {
       validateProject(company, accounts);
-      zakatWorkpaper(company, accounts, zakatRows, zakatProfile);
+      zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
     } catch (error) {
       setMsg({ kind: "err", text: (error as Error).message });
       return false;
@@ -163,7 +193,7 @@ export function QawaemDashboard() {
 
   const doExcel = () => {
     if (!canExport()) return;
-    exportWorkbook(accounts, company, notes, zakatRows, zakatProfile);
+    exportWorkbook(accounts, company, notes, zakatRows, zakatProfile, zakatCertification);
     setMsg({ kind: "ok", text: "تم تصدير ملف Excel" });
   };
 
@@ -197,6 +227,8 @@ export function QawaemDashboard() {
           notes={notes}
           zakatRows={zakatRows}
           zakatProfile={zakatProfile}
+          zakatCertification={zakatCertification}
+          zakatDue={zakatPaper?.zakatDue ?? null}
         />
       </div>
 
@@ -291,6 +323,7 @@ export function QawaemDashboard() {
               company={company}
               onChange={(updated) => {
                 setNotes([]);
+                invalidateZakatCertification();
                 setCompany(updated);
               }}
             />
@@ -310,7 +343,15 @@ export function QawaemDashboard() {
             value={fmt(is.operatingProfit)}
             tone={is.operatingProfit >= 0 ? "good" : "bad"}
           />
-          <Kpi label="الزكاة المستحقة" value="غير محتسبة" tone="brand" />
+          <Kpi
+            label="الزكاة المستحقة"
+            value={
+              zakatPaper?.zakatDue === null || zakatPaper?.zakatDue === undefined
+                ? "غير معتمدة"
+                : fmt(zakatPaper.zakatDue)
+            }
+            tone="brand"
+          />
         </div>
 
         <StatusBanner
@@ -359,18 +400,24 @@ export function QawaemDashboard() {
             company={company}
             accounts={accounts}
             rows={zakatRows}
-            onChange={setZakatRows}
+            onChange={(nextRows) => {
+              setZakatRows(nextRows);
+              invalidateZakatCertification();
+            }}
             profile={zakatProfile}
+            certification={zakatCertification}
+            onCertificationChange={setZakatCertification}
             onProfileChange={(nextProfile) => {
               setZakatProfile(nextProfile);
               setZakatRows((current) => current.map((row) => ({ ...row, reviewed: false })));
+              invalidateZakatCertification();
             }}
           />
         )}
         {tab === "notes" && <NotesTab notes={notes} busy={busy === "notes"} onGenerate={doNotes} />}
 
         <p className="mt-6 text-center text-[11px] font-medium text-slate-400">
-          قوائم · ورقة الزكاة غير مكتملة ولا تصلح لإعداد الإقرار أو تحديد المستحق
+          قوائم · النتيجة الزكوية اعتماد داخلي لورقة العمل ولا تغني عن الإقرار المقدم للهيئة
         </p>
       </div>
     </div>
@@ -970,6 +1017,8 @@ function ZakatTab({
   onChange,
   profile,
   onProfileChange,
+  certification,
+  onCertificationChange,
 }: {
   company: CompanyProfile;
   accounts: Account[];
@@ -977,11 +1026,13 @@ function ZakatTab({
   onChange: (rows: ZakatWorkpaperRow[]) => void;
   profile: ZakatProfile;
   onProfileChange: (profile: ZakatProfile) => void;
+  certification: ZakatCertification;
+  onCertificationChange: (certification: ZakatCertification) => void;
 }) {
   let paper: ReturnType<typeof zakatWorkpaper> | null = null;
   let error = "";
   try {
-    paper = zakatWorkpaper(company, accounts, rows, profile);
+    paper = zakatWorkpaper(company, accounts, rows, profile, certification);
   } catch (cause) {
     error = (cause as Error).message;
   }
@@ -1069,7 +1120,64 @@ function ZakatTab({
           </div>
         )}
       </Card>
-      <Card title="ورقة عمل الزكاة" badge="مراجعة أولية — غير صالحة للإقرار">
+      <Card title="اعتماد ورقة الزكاة" badge="بوابة إلزامية قبل إظهار المستحق">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-xs font-semibold">
+            اسم المراجع المسؤول
+            <input
+              value={certification.reviewerName}
+              onChange={(event) =>
+                onCertificationChange({ ...certification, reviewerName: event.target.value })
+              }
+              className="mt-1 w-full rounded-lg border p-2"
+              placeholder="الاسم الكامل"
+            />
+          </label>
+          <label className="text-xs font-semibold">
+            تاريخ المراجعة
+            <input
+              type="date"
+              value={certification.reviewedAt}
+              onChange={(event) =>
+                onCertificationChange({ ...certification, reviewedAt: event.target.value })
+              }
+              className="mt-1 w-full rounded-lg border p-2"
+            />
+          </label>
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          {(
+            Object.entries(ZAKAT_CERTIFICATION_LABELS) as Array<
+              [keyof typeof ZAKAT_CERTIFICATION_LABELS, string]
+            >
+          ).map(([key, label]) => (
+            <label
+              key={key}
+              className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-xs font-semibold"
+            >
+              <input
+                type="checkbox"
+                checked={certification[key]}
+                onChange={(event) =>
+                  onCertificationChange({ ...certification, [key]: event.target.checked })
+                }
+                className="mt-0.5"
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+        {paper && !paper.readiness.ready && (
+          <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+            الاعتماد غير مكتمل:{" "}
+            {paper.readiness.missingApprovals.join(" · ") || "توجد ملاحظات مانعة"}
+          </p>
+        )}
+      </Card>
+      <Card
+        title="ورقة عمل الزكاة"
+        badge={paper?.readiness.ready ? "اعتماد داخلي مكتمل" : "مسودة غير معتمدة"}
+      >
         <p className="mb-3 text-sm text-slate-600">
           تسجل البنود مع الحساب ومرجع المستند والمادة. الأرقام أدناه جمع حسابي قبل شروط الحسم وتنسيب
           الالتزامات وتعديل الربح وحدود الوعاء؛ لا تمثل وعاءً نظامياً أو مبلغاً مستحقاً.
@@ -1317,13 +1425,30 @@ function ZakatTab({
                   ))}
                 </ul>
               )}
+              {paper.warnings.length > 0 && (
+                <ul className="mt-3 list-inside list-disc text-xs text-blue-800">
+                  {paper.warnings.map((warning, index) => (
+                    <li key={index}>{warning}</li>
+                  ))}
+                </ul>
+              )}
             </>
           )
         )}
-        <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
-          الزكاة المستحقة: غير محتسبة. اكتمال المستندات ومراجعة البنود لا يكفيان وحدهما للاعتماد؛ لم
-          يُنفذ محرك قواعد الوعاء الكامل بعد.
-        </p>
+        {paper?.zakatDue === null || paper?.zakatDue === undefined ? (
+          <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+            الزكاة المستحقة غير معتمدة حتى اكتمال جميع التأكيدات وزوال الملاحظات المانعة.
+          </p>
+        ) : (
+          <div className="mt-3 rounded-lg bg-emerald-50 p-4 text-emerald-900">
+            <p className="text-xs font-bold">الزكاة المستحقة المحسوبة</p>
+            <p className="mt-1 text-2xl font-extrabold">{fmt(paper.zakatDue)} ر.س</p>
+            <p className="mt-1 text-xs">
+              الوعاء {fmt(paper.baseLimits.preliminaryBase)} × نسبة الفترة{" "}
+              {(paper.rate * 100).toLocaleString("ar-SA", { maximumFractionDigits: 6 })}%
+            </p>
+          </div>
+        )}
       </Card>
     </div>
   );

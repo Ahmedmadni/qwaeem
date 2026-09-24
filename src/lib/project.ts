@@ -1,18 +1,22 @@
 import { ACCOUNT_TYPES, parseAmount, type Account, type CompanyProfile } from "./accounting.ts";
 import {
   DEFAULT_ZAKAT_PROFILE,
+  DEFAULT_ZAKAT_CERTIFICATION,
+  ZAKAT_CERTIFICATION_LABELS,
   zakatWorkpaper,
   ZAKAT_RULES,
   type ZakatProfile,
+  type ZakatCertification,
   type ZakatWorkpaperRow,
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 4;
+  schemaVersion: 5;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
   zakatProfile: ZakatProfile;
+  zakatCertification: ZakatCertification;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -51,15 +55,17 @@ export function createProjectSnapshot(
   accounts: Account[],
   zakatRows: ZakatWorkpaperRow[] = [],
   zakatProfile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
+  zakatCertification: ZakatCertification = DEFAULT_ZAKAT_CERTIFICATION,
 ): ProjectSnapshot {
   validateProject(company, accounts);
-  zakatWorkpaper(company, accounts, zakatRows, zakatProfile);
+  zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: zakatRows.map((row) => ({ ...row })),
     zakatProfile: { ...zakatProfile },
+    zakatCertification: { ...zakatCertification },
   };
 }
 
@@ -67,7 +73,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4, 5].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -128,6 +134,17 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     !["gregorian", "hijri"].includes(String(profile["yearBasis"]))
   )
     throw new Error("بيانات نطاق المكلف الزكوي غير صالحة");
+  const sourceCertification: unknown =
+    Number(value["schemaVersion"]) >= 5 ? value["zakatCertification"] : DEFAULT_ZAKAT_CERTIFICATION;
+  if (
+    !record(sourceCertification) ||
+    typeof sourceCertification["reviewerName"] !== "string" ||
+    typeof sourceCertification["reviewedAt"] !== "string" ||
+    Object.keys(ZAKAT_CERTIFICATION_LABELS).some(
+      (key) => typeof sourceCertification[key] !== "boolean",
+    )
+  )
+    throw new Error("بيانات اعتماد ورقة الزكاة غير صالحة");
   const snapshot = value as unknown as ProjectSnapshot;
   validateProject(snapshot.company, snapshot.accounts);
   return createProjectSnapshot(
@@ -135,5 +152,6 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     snapshot.accounts,
     rows as ZakatWorkpaperRow[],
     profile as unknown as ZakatProfile,
+    sourceCertification as unknown as ZakatCertification,
   );
 }

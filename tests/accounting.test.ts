@@ -10,6 +10,7 @@ import {
 } from "../src/lib/accounting.ts";
 import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.ts";
 import {
+  DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
   financialPeriodDays,
   zakatRate,
@@ -17,6 +18,18 @@ import {
   zakatWorkpaper,
   type ZakatWorkpaperRow,
 } from "../src/lib/zakat-workpaper.ts";
+
+const APPROVED_ZAKAT = {
+  ...DEFAULT_ZAKAT_CERTIFICATION,
+  reviewerName: "مراجع زكوي",
+  reviewedAt: "2026-09-24",
+  financialStatementsApproved: true,
+  workpaperComplete: true,
+  profitAdjustmentsReviewed: true,
+  deductionConditionsVerified: true,
+  liabilityClassificationVerified: true,
+  relatedPartiesReviewed: true,
+};
 
 test("example trial balance reconciles through income and financial position", () => {
   const tb = trialBalanceTotals(DEFAULT_ACCOUNTS);
@@ -35,6 +48,55 @@ test("example trial balance reconciles through income and financial position", (
 test("unreviewed worksheet cannot return a statutory zakat liability", () => {
   const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, []);
   assert.equal(result.zakatDue, null);
+});
+
+test("approved workpaper calculates zakat to halala and respects the year basis", () => {
+  const gregorian = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(gregorian.readiness.ready, true);
+  assert.equal(gregorian.baseLimits.preliminaryBase, 408_000);
+  assert.equal(gregorian.zakatDue, 10_516.95);
+
+  const hijri = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    { ...DEFAULT_ZAKAT_PROFILE, yearBasis: "hijri" },
+    APPROVED_ZAKAT,
+  );
+  assert.equal(hijri.zakatDue, 10_200);
+});
+
+test("a missing approval or blocking issue prevents a zakat liability", () => {
+  const missing = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], DEFAULT_ZAKAT_PROFILE, {
+    ...APPROVED_ZAKAT,
+    relatedPartiesReviewed: false,
+  });
+  assert.equal(missing.zakatDue, null);
+  assert.ok(missing.readiness.missingApprovals.some((item) => item.includes("الأطراف المرتبطة")));
+
+  const row: ZakatWorkpaperRow = {
+    id: "unreviewed",
+    rule: "fixedAsset",
+    amount: "1,000.00",
+    accountId: DEFAULT_ACCOUNTS[3]!.id,
+    evidence: "سجل الأصول",
+    reviewed: false,
+  };
+  const blocked = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [row],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(blocked.zakatDue, null);
+  assert.ok(blocked.issues.some((item) => item.includes("لم يراجعه")));
 });
 
 test("invalid money is rejected rather than silently changed to zero", () => {
@@ -317,7 +379,7 @@ test("taxpayer scope blocks special regimes until their rule paths exist", () =>
     [],
     { ...DEFAULT_ZAKAT_PROFILE, periodKind: "first" },
   );
-  assert.ok(firstShort.issues.some((issue) => issue.includes("تخضع")));
+  assert.ok(firstShort.warnings.some((warning) => warning.includes("تخضع")));
   assert.equal(firstShort.zakatDue, null);
 });
 
@@ -353,4 +415,25 @@ test("version three backups gain the default Gregorian rate basis", () => {
   delete profile["yearBasis"];
   old["zakatProfile"] = profile;
   assert.equal(parseProjectSnapshot(JSON.stringify(old)).zakatProfile.yearBasis, "gregorian");
+});
+
+test("project backups preserve approvals and older versions reopen unapproved", () => {
+  const approved = createProjectSnapshot(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.deepEqual(
+    parseProjectSnapshot(JSON.stringify(approved)).zakatCertification,
+    APPROVED_ZAKAT,
+  );
+
+  const old: Record<string, unknown> = { ...approved, schemaVersion: 4 };
+  delete old["zakatCertification"];
+  assert.deepEqual(
+    parseProjectSnapshot(JSON.stringify(old)).zakatCertification,
+    DEFAULT_ZAKAT_CERTIFICATION,
+  );
 });

@@ -50,6 +50,40 @@ export const DEFAULT_ZAKAT_PROFILE: ZakatProfile = {
   yearBasis: "gregorian",
 };
 
+export interface ZakatCertification {
+  reviewerName: string;
+  reviewedAt: string;
+  financialStatementsApproved: boolean;
+  workpaperComplete: boolean;
+  profitAdjustmentsReviewed: boolean;
+  deductionConditionsVerified: boolean;
+  liabilityClassificationVerified: boolean;
+  relatedPartiesReviewed: boolean;
+}
+
+export const DEFAULT_ZAKAT_CERTIFICATION: ZakatCertification = {
+  reviewerName: "",
+  reviewedAt: "",
+  financialStatementsApproved: false,
+  workpaperComplete: false,
+  profitAdjustmentsReviewed: false,
+  deductionConditionsVerified: false,
+  liabilityClassificationVerified: false,
+  relatedPartiesReviewed: false,
+};
+
+export const ZAKAT_CERTIFICATION_LABELS: Record<
+  Exclude<keyof ZakatCertification, "reviewerName" | "reviewedAt">,
+  string
+> = {
+  financialStatementsApproved: "اعتماد القوائم المالية والأرصدة النهائية",
+  workpaperComplete: "اكتمال جميع إضافات وحسميات وتسويات ورقة الزكاة",
+  profitAdjustmentsReviewed: "مراجعة صافي الربح المعدل وفق المواد 60–65",
+  deductionConditionsVerified: "التحقق من شروط الحسم والمستندات النظامية",
+  liabilityClassificationVerified: "التحقق من تصنيف الالتزامات وتنـسيبها",
+  relatedPartiesReviewed: "مراجعة الأطراف المرتبطة وتعليمات تسعير المعاملات",
+};
+
 export const ZAKAT_PROFILE_LABELS = {
   accounts: "مكلف حسابات",
   estimated: "مكلف تقديري",
@@ -123,11 +157,24 @@ function prorateCents(amount: number, numerator: number, denominator: number): n
   return Number((product + BigInt(Math.floor(denominator / 2))) / BigInt(denominator));
 }
 
+function multiplyDivideCents(amount: number, numerator: number, denominator: number): number {
+  if (!amount || !numerator) return 0;
+  const product = BigInt(amount) * BigInt(numerator);
+  return Number((product + BigInt(Math.floor(denominator / 2))) / BigInt(denominator));
+}
+
+function validReviewDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 export function zakatWorkpaper(
   company: CompanyProfile,
   accounts: Account[],
   rows: ZakatWorkpaperRow[],
   profile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
+  certification: ZakatCertification = DEFAULT_ZAKAT_CERTIFICATION,
 ) {
   const assets = balanceSheet(accounts);
   const income = incomeStatement(accounts);
@@ -144,20 +191,22 @@ export function zakatWorkpaper(
   let equityEquivalentLiabilityCents = 0;
   let equityEquivalentAdditionCents = 0;
   const issues: string[] = [];
+  const warnings: string[] = [];
   const days = financialPeriodDays(company);
   const scope = zakatScope(profile, days);
   const effectiveRate = scope.finalShortPeriodNotSubject ? 0 : zakatRate(profile, days);
   issues.push(...scope.blockers);
   if (scope.finalShortPeriodNotSubject)
-    issues.push(
+    warnings.push(
       "الفترة النهائية أقل من 354 يوماً؛ لا تخضع وفق المادة 15/4، مع وجوب توثيق تاريخ التوقف",
     );
   if (profile.periodKind === "first" && days < 354)
-    issues.push("الفترة الأولى الأقل من 354 يوماً تخضع وفق المادة 15/3");
+    warnings.push("الفترة الأولى الأقل من 354 يوماً تخضع وفق المادة 15/3");
   if (!trial.balanced || !assets.balanced) issues.push("القوائم غير متوازنة");
   if (company.periodStart < "2024-01-01")
     issues.push("تتطلب هذه الفترة مرجع قواعد سابقاً للائحة 1445هـ");
-  if (!rows.length) issues.push("لم تُدخل تسويات الوعاء أو أدلتها بعد");
+  if (!rows.length)
+    warnings.push("لا توجد بنود في ورقة الزكاة؛ يعتمد الصفر فقط بعد تأكيد اكتمال الفحص");
   const seen = new Set<string>();
   rows.forEach((row, index) => {
     if (!row.id || seen.has(row.id)) throw new Error(`معرّف بند زكوي مكرر أو فارغ: ${index + 1}`);
@@ -280,6 +329,20 @@ export function zakatWorkpaper(
   );
   const preliminaryBaseCents = Math.min(afterMinimumCents, upperLimitCents);
   const upperLimitApplied = preliminaryBaseCents < afterMinimumCents;
+  const missingApprovals: string[] = [];
+  if (!certification.reviewerName.trim()) missingApprovals.push("اسم المراجع");
+  if (!validReviewDate(certification.reviewedAt)) missingApprovals.push("تاريخ المراجعة");
+  (
+    Object.keys(ZAKAT_CERTIFICATION_LABELS) as Array<keyof typeof ZAKAT_CERTIFICATION_LABELS>
+  ).forEach((key) => {
+    if (!certification[key]) missingApprovals.push(ZAKAT_CERTIFICATION_LABELS[key]);
+  });
+  const ready = scope.supported && issues.length === 0 && missingApprovals.length === 0;
+  const zakatDueCents = ready
+    ? profile.yearBasis === "hijri" && profile.periodKind === "normal"
+      ? multiplyDivideCents(preliminaryBaseCents, 25, 1_000)
+      : multiplyDivideCents(preliminaryBaseCents, 25 * days, 354_000)
+    : null;
   if (
     ![
       equityCents,
@@ -298,6 +361,7 @@ export function zakatWorkpaper(
       afterMinimumCents,
       upperLimitCents,
       preliminaryBaseCents,
+      ...(zakatDueCents === null ? [] : [zakatDueCents]),
       equityCents + additionCents + profitAdjustmentCents - deductionCents,
     ].every(Number.isSafeInteger)
   )
@@ -338,8 +402,11 @@ export function zakatWorkpaper(
       upperLimitApplied,
       preliminaryBase: preliminaryBaseCents / 100,
     },
+    certification,
+    readiness: { ready, missingApprovals },
     reconciliations,
     issues,
-    zakatDue: null as null,
+    warnings,
+    zakatDue: zakatDueCents === null ? null : zakatDueCents / 100,
   };
 }
