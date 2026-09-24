@@ -12,6 +12,7 @@ import {
 } from "@/lib/accounting";
 import {
   ZAKAT_PROFILE_LABELS,
+  ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
   type ZakatCertification,
   type ZakatProfile,
@@ -248,6 +249,9 @@ export const StatementsPrint = forwardRef<
             <tr key={row.id}>
               <td style={td}>
                 {ZAKAT_RULES[row.rule].label} — مادة {ZAKAT_RULES[row.rule].article}
+                {row.rule === "profit"
+                  ? ` · ${ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].label}`
+                  : ""}
               </td>
               <td style={td}>
                 {accounts.find((a) => a.id === row.accountId)?.name || "حساب غير معروف"} ·{" "}

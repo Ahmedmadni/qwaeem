@@ -27,6 +27,7 @@ import {
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
   ZAKAT_CERTIFICATION_LABELS,
+  ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
   zakatWorkpaper,
   type ZakatCertification,
@@ -1204,21 +1205,35 @@ function ZakatTab({
         <div className="space-y-3">
           {rows.map((row, index) => (
             <div key={row.id} className="rounded-xl border border-slate-200 bg-white p-3">
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                 <label className="text-xs font-semibold">
                   التصنيف والمادة
                   <select
                     value={row.rule}
-                    onChange={(e) =>
-                      patch(row.id, {
-                        rule: e.target.value as ZakatWorkpaperRow["rule"],
-                        amount:
-                          e.target.value !== "profit" && parseAmount(row.amount) < 0
-                            ? "0.00"
-                            : row.amount,
-                        reviewed: false,
-                      })
-                    }
+                    onChange={(e) => {
+                      const rule = e.target.value as ZakatWorkpaperRow["rule"];
+                      if (rule === "profit") {
+                        patch(row.id, {
+                          rule,
+                          profitType: "unsupportedExpense",
+                          amount: parseAmount(row.amount) < 0 ? "0.00" : row.amount,
+                          reviewed: false,
+                        });
+                        return;
+                      }
+                      onChange(
+                        rows.map((item) => {
+                          if (item.id !== row.id) return item;
+                          const { profitType: _profitType, ...withoutProfitType } = item;
+                          return {
+                            ...withoutProfitType,
+                            rule,
+                            amount: parseAmount(item.amount) < 0 ? "0.00" : item.amount,
+                            reviewed: false,
+                          };
+                        }),
+                      );
+                    }}
                     className="mt-1 w-full rounded-lg border p-2"
                   >
                     {Object.entries(ZAKAT_RULES).map(([key, rule]) => (
@@ -1228,6 +1243,34 @@ function ZakatTab({
                     ))}
                   </select>
                 </label>
+                {row.rule === "profit" && (
+                  <label className="text-xs font-semibold">
+                    نوع تسوية الربح
+                    <select
+                      value={row.profitType ?? "legacy"}
+                      onChange={(event) => {
+                        const profitType = event.target
+                          .value as keyof typeof ZAKAT_PROFIT_ADJUSTMENTS;
+                        patch(row.id, {
+                          profitType,
+                          amount:
+                            ZAKAT_PROFIT_ADJUSTMENTS[profitType].sign === "positive" &&
+                            parseAmount(row.amount) < 0
+                              ? "0.00"
+                              : row.amount,
+                          reviewed: false,
+                        });
+                      }}
+                      className="mt-1 w-full rounded-lg border p-2"
+                    >
+                      {Object.entries(ZAKAT_PROFIT_ADJUSTMENTS).map(([key, adjustment]) => (
+                        <option key={key} value={key} disabled={key === "legacy"}>
+                          {adjustment.label} (مادة {adjustment.article})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label className="text-xs font-semibold">
                   المبلغ (ر.س)
                   <input
@@ -1237,7 +1280,10 @@ function ZakatTab({
                     onChange={(e) => {
                       try {
                         const amount = parseAmount(e.target.value);
-                        if (row.rule === "profit" || amount >= 0)
+                        const signed =
+                          row.rule === "profit" &&
+                          ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].sign === "signed";
+                        if (signed || amount >= 0)
                           patch(row.id, { amount: e.target.value, reviewed: false });
                       } catch {
                         /* إدخال غير صالح */

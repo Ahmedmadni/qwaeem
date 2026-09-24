@@ -32,6 +32,46 @@ export const ZAKAT_RULES = {
 
 export type ZakatRule = keyof typeof ZAKAT_RULES;
 
+export const ZAKAT_PROFIT_ADJUSTMENTS = {
+  unreportedRevenue: {
+    label: "إيرادات غير مصرح بها",
+    article: "60",
+    sign: "positive",
+  },
+  overstatedExpense: {
+    label: "مصروفات مضخمة مقارنة بالمعلومات الثابتة",
+    article: "61",
+    sign: "positive",
+  },
+  unsupportedExpense: {
+    label: "مصروف غير مستوفٍ لشروط القبول",
+    article: "62",
+    sign: "positive",
+  },
+  badDebtDisallowance: {
+    label: "دين معدوم غير مستوفٍ لشروط القبول",
+    article: "65",
+    sign: "positive",
+  },
+  revaluation: {
+    label: "إعادة تقييم مصروف أو إيراد للقيمة الحقيقية",
+    article: "64",
+    sign: "signed",
+  },
+  otherDocumented: {
+    label: "تسوية أخرى موثقة على نتيجة النشاط",
+    article: "23، 64",
+    sign: "signed",
+  },
+  legacy: {
+    label: "تسوية مرحّلة من نسخة قديمة — تحتاج إعادة تصنيف",
+    article: "—",
+    sign: "signed",
+  },
+} as const;
+
+export type ZakatProfitAdjustment = keyof typeof ZAKAT_PROFIT_ADJUSTMENTS;
+
 export interface ZakatProfile {
   method: "accounts" | "estimated";
   activity: "standard" | "finance";
@@ -127,6 +167,7 @@ export interface ZakatWorkpaperRow {
   accountId: string;
   evidence: string;
   reviewed: boolean;
+  profitType?: ZakatProfitAdjustment;
 }
 
 export function financialPeriodDays(company: CompanyProfile): number {
@@ -147,7 +188,7 @@ function cents(raw: string, allowNegative = false): number {
   const value = parseAmount(raw);
   const amount = Math.round(value * 100);
   if ((!allowNegative && value < 0) || !Number.isSafeInteger(amount))
-    throw new Error("المبلغ سالب أو يتجاوز حدود الدقة؛ فرق الربح المعدل وحده قد يكون سالباً");
+    throw new Error("المبلغ سالب أو يتجاوز حدود الدقة؛ السالب مسموح فقط لتسوية موقعة مصنفة");
   return amount;
 }
 
@@ -214,7 +255,11 @@ export function zakatWorkpaper(
     if (!Object.hasOwn(ZAKAT_RULES, row.rule))
       throw new Error(`تصنيف بند زكوي غير معروف: ${index + 1}`);
     const rule = ZAKAT_RULES[row.rule];
-    const amount = cents(row.amount, row.rule === "profit");
+    const profitRule =
+      row.rule === "profit" ? ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"] : null;
+    const amount = cents(row.amount, profitRule?.sign === "signed");
+    if (row.rule === "profit" && (!row.profitType || row.profitType === "legacy"))
+      issues.push(`البند ${index + 1}: أعد تصنيف تسوية نتيجة النشاط وفق المواد 60–65`);
     if (rule.kind === "profit") profitAdjustmentCents += amount;
     else if (rule.kind === "addition") {
       additionCents += amount;
