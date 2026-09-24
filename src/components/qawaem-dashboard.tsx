@@ -1257,6 +1257,33 @@ function ZakatTab({
                   name="إضافات الالتزامات المدخلة"
                   amount={paper.liabilityAllocation.enteredLiabilityAddition}
                 />
+                <Row
+                  name="إضافات الالتزامات المقبولة في الحساب الأولي"
+                  amount={paper.liabilityAllocation.allowedLiabilityAddition}
+                />
+              </div>
+              <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-xs">
+                <p className="mb-2 font-bold text-blue-900">
+                  اختبار الحدين الأدنى والأعلى — المادتان 27 و28
+                </p>
+                <Row name="الوعاء قبل الحدين" amount={paper.baseLimits.calculatedBase} />
+                <Row name="الأصول غير المحسومة" amount={paper.baseLimits.nonDeductedAssets} />
+                <Row
+                  name="الوعاء البديل للحد الأدنى"
+                  amount={paper.baseLimits.minimumAlternative}
+                />
+                <Row
+                  name={`الوعاء بعد الحد الأدنى${paper.baseLimits.minimumApplied ? " — مطبق" : ""}`}
+                  amount={paper.baseLimits.afterMinimum}
+                />
+                <Row name="الحد الأعلى للوعاء" amount={paper.baseLimits.upperLimit} />
+                <Row
+                  name={`الوعاء الأولي بعد الحدين${
+                    paper.baseLimits.upperLimitApplied ? " — طُبق الحد الأعلى" : ""
+                  }`}
+                  amount={paper.baseLimits.preliminaryBase}
+                  strong
+                />
               </div>
               {paper.reconciliations.length > 0 && (
                 <div className="mt-4 overflow-x-auto text-xs">

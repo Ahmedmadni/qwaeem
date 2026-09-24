@@ -119,7 +119,58 @@ test("article 25 liability allocation caps additions against deductions", () => 
   assert.equal(result.liabilityAllocation.undeductedNonCurrentAssets, 70_000);
   assert.equal(result.liabilityAllocation.excludedLiabilities, 41_621.62);
   assert.equal(result.liabilityAllocation.maximumLiabilityAddition, 178_378.38);
+  assert.equal(result.liabilityAllocation.allowedLiabilityAddition, 178_378.38);
+  assert.equal(result.baseLimits.calculatedBase, 286_378.38);
+  assert.equal(result.baseLimits.preliminaryBase, 286_378.38);
   assert.ok(result.issues.some((issue) => issue.includes("المادة 25")));
+});
+
+test("article 27 applies the adjusted-profit minimum when the calculated base is lower", () => {
+  const accounts = DEFAULT_ACCOUNTS.map((account) => ({ ...account }));
+  accounts[0]!.debit = "48,000.00";
+  accounts[9]!.credit = "200,000.00";
+  const rows: ZakatWorkpaperRow[] = [
+    {
+      id: "fixed-assets",
+      rule: "fixedAsset",
+      amount: "310,000.00",
+      accountId: accounts[3]!.id,
+      evidence: "سجل الممتلكات والآلات والمعدات",
+      reviewed: true,
+    },
+    {
+      id: "intangibles",
+      rule: "intangible",
+      amount: "60,000.00",
+      accountId: accounts[4]!.id,
+      evidence: "سجل الأصول غير الملموسة",
+      reviewed: true,
+    },
+  ];
+  const result = zakatWorkpaper(DEFAULT_COMPANY, accounts, rows);
+  assert.equal(result.baseLimits.calculatedBase, -62_000);
+  assert.equal(result.baseLimits.nonDeductedAssets, 356_000);
+  assert.equal(result.baseLimits.minimumAlternative, 356_000);
+  assert.equal(result.baseLimits.minimumApplied, true);
+  assert.equal(result.baseLimits.afterMinimum, 6_000);
+  assert.equal(result.baseLimits.upperLimit, 308_000);
+  assert.equal(result.baseLimits.preliminaryBase, 6_000);
+});
+
+test("article 28 upper limit includes items treated as equity", () => {
+  const rows: ZakatWorkpaperRow[] = [
+    {
+      id: "partner-loan-equity",
+      rule: "equityEquivalent",
+      amount: "20,000.00",
+      accountId: DEFAULT_ACCOUNTS[8]!.id,
+      evidence: "عقد قرض الشريك غير المستوفي لشروط الالتزام",
+      reviewed: true,
+    },
+  ];
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows);
+  assert.equal(result.baseLimits.upperLimit, 428_000);
+  assert.equal(result.baseLimits.preliminaryBase, 428_000);
 });
 
 test("reconciliation warns on excessive or wrongly classified balance-sheet items", () => {
