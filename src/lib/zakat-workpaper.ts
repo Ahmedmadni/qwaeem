@@ -72,6 +72,38 @@ export const ZAKAT_PROFIT_ADJUSTMENTS = {
 
 export type ZakatProfitAdjustment = keyof typeof ZAKAT_PROFIT_ADJUSTMENTS;
 
+export interface Article60Details {
+  declaredRevenue: string;
+  verifiedRevenue: string;
+  declaredGrossProfit: string;
+}
+
+export interface BadDebtDetails {
+  debtAmount: string;
+  annualRevenue: string;
+  auditorCertificate: boolean;
+  revenueRecognized: boolean;
+  businessRelated: boolean;
+  notRelatedParty: boolean;
+  finalInsolvencyJudgment: boolean;
+}
+
+export const EMPTY_ARTICLE_60: Article60Details = {
+  declaredRevenue: "0.00",
+  verifiedRevenue: "0.00",
+  declaredGrossProfit: "0.00",
+};
+
+export const EMPTY_BAD_DEBT: BadDebtDetails = {
+  debtAmount: "0.00",
+  annualRevenue: "0.00",
+  auditorCertificate: false,
+  revenueRecognized: false,
+  businessRelated: false,
+  notRelatedParty: false,
+  finalInsolvencyJudgment: false,
+};
+
 export interface ZakatProfile {
   method: "accounts" | "estimated";
   activity: "standard" | "finance";
@@ -168,6 +200,8 @@ export interface ZakatWorkpaperRow {
   evidence: string;
   reviewed: boolean;
   profitType?: ZakatProfitAdjustment;
+  article60?: Article60Details;
+  badDebt?: BadDebtDetails;
 }
 
 export function financialPeriodDays(company: CompanyProfile): number {
@@ -202,6 +236,59 @@ function multiplyDivideCents(amount: number, numerator: number, denominator: num
   if (!amount || !numerator) return 0;
   const product = BigInt(amount) * BigInt(numerator);
   return Number((product + BigInt(Math.floor(denominator / 2))) / BigInt(denominator));
+}
+
+export function article60Calculation(details: Article60Details) {
+  const declaredRevenueCents = cents(details.declaredRevenue);
+  const verifiedRevenueCents = cents(details.verifiedRevenue);
+  const declaredGrossProfitCents = cents(details.declaredGrossProfit, true);
+  const differenceCents = Math.max(verifiedRevenueCents - declaredRevenueCents, 0);
+  const minimumCents = multiplyDivideCents(differenceCents, 15, 100);
+  const grossMarginCents =
+    declaredRevenueCents > 0
+      ? multiplyDivideCents(
+          differenceCents,
+          Math.max(declaredGrossProfitCents, 0),
+          declaredRevenueCents,
+        )
+      : null;
+  const adjustmentCents = Math.max(minimumCents, grossMarginCents ?? 0);
+  return {
+    declaredRevenue: declaredRevenueCents / 100,
+    verifiedRevenue: verifiedRevenueCents / 100,
+    declaredGrossProfit: declaredGrossProfitCents / 100,
+    difference: differenceCents / 100,
+    grossMarginAdjustment: grossMarginCents === null ? null : grossMarginCents / 100,
+    minimumAdjustment: minimumCents / 100,
+    adjustment: adjustmentCents / 100,
+    method:
+      grossMarginCents !== null && grossMarginCents > minimumCents
+        ? ("grossMargin" as const)
+        : ("minimum15" as const),
+  };
+}
+
+export function badDebtAssessment(details: BadDebtDetails) {
+  const debtCents = cents(details.debtAmount);
+  const revenueCents = cents(details.annualRevenue);
+  const withinOnePercent = BigInt(debtCents) * 100n <= BigInt(revenueCents);
+  const certificateExempt = withinOnePercent || details.finalInsolvencyJudgment;
+  const certificateSatisfied = details.auditorCertificate || certificateExempt;
+  const failedConditions: string[] = [];
+  if (!certificateSatisfied)
+    failedConditions.push("شهادة محاسب قانوني بقرار الشطب أو تحقق أحد إعفاءيها");
+  if (!details.revenueRecognized) failedConditions.push("إثبات الاعتراف بالإيراد في سنة استحقاقه");
+  if (!details.businessRelated) failedConditions.push("كون الدين ناتجاً عن ممارسة النشاط");
+  if (!details.notRelatedParty) failedConditions.push("ألا يكون المدين جهة مرتبطة");
+  return {
+    debtAmount: debtCents / 100,
+    annualRevenue: revenueCents / 100,
+    withinOnePercent,
+    certificateExempt,
+    certificateSatisfied,
+    accepted: failedConditions.length === 0,
+    failedConditions,
+  };
 }
 
 function validReviewDate(value: string): boolean {
@@ -260,6 +347,30 @@ export function zakatWorkpaper(
     const amount = cents(row.amount, profitRule?.sign === "signed");
     if (row.rule === "profit" && (!row.profitType || row.profitType === "legacy"))
       issues.push(`البند ${index + 1}: أعد تصنيف تسوية نتيجة النشاط وفق المواد 60–65`);
+    if (row.rule === "profit" && row.profitType === "unreportedRevenue") {
+      if (!row.article60) issues.push(`البند ${index + 1}: أكمل بيانات حاسبة المادة 60`);
+      else {
+        const calculation = article60Calculation(row.article60);
+        if (calculation.difference > 0 && calculation.declaredRevenue === 0)
+          issues.push(
+            `البند ${index + 1}: لا يمكن اشتقاق هامش مجمل الربح مع إيراد مصرح به يساوي صفراً؛ يلزم توثيق المعالجة`,
+          );
+        if (amount !== Math.round(calculation.adjustment * 100))
+          issues.push(`البند ${index + 1}: مبلغ تسوية المادة 60 لا يطابق ناتج الحاسبة`);
+      }
+    }
+    if (row.rule === "profit" && row.profitType === "badDebtDisallowance") {
+      if (!row.badDebt) issues.push(`البند ${index + 1}: أكمل قائمة تحقق الدين المعدوم للمادة 65`);
+      else {
+        const assessment = badDebtAssessment(row.badDebt);
+        if (amount !== Math.round(assessment.debtAmount * 100))
+          issues.push(`البند ${index + 1}: مبلغ الإضافة لا يطابق قيمة الدين المعدوم`);
+        if (assessment.accepted)
+          issues.push(
+            `البند ${index + 1}: الدين مستوفٍ لشروط القبول؛ لا يسجل ضمن الديون المعدومة غير المقبولة`,
+          );
+      }
+    }
     if (rule.kind === "profit") profitAdjustmentCents += amount;
     else if (rule.kind === "addition") {
       additionCents += amount;

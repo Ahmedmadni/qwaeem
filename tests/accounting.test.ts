@@ -12,6 +12,8 @@ import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.
 import {
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
+  article60Calculation,
+  badDebtAssessment,
   financialPeriodDays,
   zakatRate,
   zakatScope,
@@ -169,6 +171,148 @@ test("positive-only profit adjustments reject negative amounts", () => {
     reviewed: true,
   };
   assert.throws(() => zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row]), /سالب/);
+});
+
+test("article 60 uses the higher of gross-margin and fifteen-percent adjustments", () => {
+  const grossMargin = article60Calculation({
+    declaredRevenue: "1,000.00",
+    verifiedRevenue: "1,400.00",
+    declaredGrossProfit: "300.00",
+  });
+  assert.equal(grossMargin.difference, 400);
+  assert.equal(grossMargin.grossMarginAdjustment, 120);
+  assert.equal(grossMargin.minimumAdjustment, 60);
+  assert.equal(grossMargin.adjustment, 120);
+  assert.equal(grossMargin.method, "grossMargin");
+
+  const minimum = article60Calculation({
+    declaredRevenue: "1,000.00",
+    verifiedRevenue: "1,400.00",
+    declaredGrossProfit: "100.00",
+  });
+  assert.equal(minimum.adjustment, 60);
+  assert.equal(minimum.method, "minimum15");
+  assert.equal(
+    article60Calculation({
+      declaredRevenue: "1,500.00",
+      verifiedRevenue: "1,400.00",
+      declaredGrossProfit: "300.00",
+    }).adjustment,
+    0,
+  );
+});
+
+test("article 60 workpaper amount must equal the calculator result", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "article-60",
+    rule: "profit",
+    profitType: "unreportedRevenue",
+    amount: "120.00",
+    accountId: DEFAULT_ACCOUNTS[17]!.id,
+    evidence: "مطابقة الإيرادات مع معلومات الهيئة",
+    reviewed: true,
+    article60: {
+      declaredRevenue: "1,000.00",
+      verifiedRevenue: "1,400.00",
+      declaredGrossProfit: "300.00",
+    },
+  };
+  const valid = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [row],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(valid.profitAdjustment, 120);
+  assert.ok(!valid.issues.some((issue) => issue.includes("المادة 60")));
+  const mismatch = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [{ ...row, amount: "119.99" }],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(mismatch.zakatDue, null);
+  assert.ok(mismatch.issues.some((issue) => issue.includes("لا يطابق ناتج الحاسبة")));
+});
+
+test("article 65 evaluates the one-percent and insolvency certificate exemptions", () => {
+  const base = {
+    debtAmount: "100.00",
+    annualRevenue: "10,000.00",
+    auditorCertificate: false,
+    revenueRecognized: true,
+    businessRelated: true,
+    notRelatedParty: true,
+    finalInsolvencyJudgment: false,
+  };
+  const onePercent = badDebtAssessment(base);
+  assert.equal(onePercent.withinOnePercent, true);
+  assert.equal(onePercent.certificateExempt, true);
+  assert.equal(onePercent.accepted, true);
+
+  const aboveLimit = badDebtAssessment({ ...base, debtAmount: "100.01" });
+  assert.equal(aboveLimit.withinOnePercent, false);
+  assert.equal(aboveLimit.accepted, false);
+  assert.ok(aboveLimit.failedConditions.some((condition) => condition.includes("شهادة")));
+  assert.equal(
+    badDebtAssessment({
+      ...base,
+      debtAmount: "100.01",
+      finalInsolvencyJudgment: true,
+    }).accepted,
+    true,
+  );
+});
+
+test("article 65 accepts add-back only when the bad debt fails acceptance conditions", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "bad-debt",
+    rule: "profit",
+    profitType: "badDebtDisallowance",
+    amount: "1,500.00",
+    accountId: DEFAULT_ACCOUNTS[16]!.id,
+    evidence: "كشف فحص الديون المعدومة",
+    reviewed: true,
+    badDebt: {
+      debtAmount: "1,500.00",
+      annualRevenue: "100,000.00",
+      auditorCertificate: false,
+      revenueRecognized: true,
+      businessRelated: true,
+      notRelatedParty: false,
+      finalInsolvencyJudgment: false,
+    },
+  };
+  const disallowed = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [row],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(disallowed.profitAdjustment, 1_500);
+  assert.ok(!disallowed.issues.some((issue) => issue.includes("الدين مستوفٍ")));
+
+  const accepted = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [
+      {
+        ...row,
+        badDebt: {
+          ...row.badDebt!,
+          auditorCertificate: true,
+          notRelatedParty: true,
+        },
+      },
+    ],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(accepted.zakatDue, null);
+  assert.ok(accepted.issues.some((issue) => issue.includes("الدين مستوفٍ")));
 });
 
 test("article 25 liability allocation caps additions against deductions", () => {
@@ -459,7 +603,7 @@ test("version five profit adjustments migrate as legacy and require reclassifica
   assert.ok(result.issues.some((issue) => issue.includes("أعد تصنيف")));
 });
 
-test("version six rejects unknown profit adjustment classifications", () => {
+test("current project schema rejects unknown profit adjustment classifications", () => {
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
   (snapshot.zakatRows as unknown[]).push({
     id: "invalid-profit-adjustment",
@@ -471,6 +615,34 @@ test("version six rejects unknown profit adjustment classifications", () => {
     reviewed: true,
   });
   assert.throws(() => parseProjectSnapshot(JSON.stringify(snapshot)), /ورقة الزكاة/);
+});
+
+test("project backups preserve and validate article 60 audit inputs", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "article-60-backup",
+    rule: "profit",
+    profitType: "unreportedRevenue",
+    amount: "60.00",
+    accountId: DEFAULT_ACCOUNTS[17]!.id,
+    evidence: "مطابقة الإيرادات",
+    reviewed: true,
+    article60: {
+      declaredRevenue: "1,000.00",
+      verifiedRevenue: "1,400.00",
+      declaredGrossProfit: "100.00",
+    },
+  };
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
+  );
+  assert.deepEqual(restored.zakatRows[0]!.article60, row.article60);
+
+  const invalid = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  (invalid.zakatRows as unknown[]).push({
+    ...row,
+    article60: { declaredRevenue: 1_000 },
+  });
+  assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
 });
 
 test("project backups preserve approvals and older versions reopen unapproved", () => {

@@ -26,10 +26,16 @@ import { createProjectSnapshot, parseProjectSnapshot, validateProject } from "@/
 import {
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
+  EMPTY_ARTICLE_60,
+  EMPTY_BAD_DEBT,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
+  article60Calculation,
+  badDebtAssessment,
   zakatWorkpaper,
+  type Article60Details,
+  type BadDebtDetails,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -44,6 +50,24 @@ const TABS: { key: TabKey; label: string; sub: string }[] = [
   { key: "zakat", label: "ورقة الزكاة", sub: "حساب واعتماد" },
   { key: "notes", label: "الإيضاحات المتممة", sub: "مسودة آلية" },
 ];
+
+function safeArticle60(details?: Article60Details) {
+  if (!details) return null;
+  try {
+    return article60Calculation(details);
+  } catch {
+    return null;
+  }
+}
+
+function safeBadDebt(details?: BadDebtDetails) {
+  if (!details) return null;
+  try {
+    return badDebtAssessment(details);
+  } catch {
+    return null;
+  }
+}
 
 export function QawaemDashboard() {
   const [accounts, setAccounts] = useState<Account[]>(DEFAULT_ACCOUNTS);
@@ -1039,6 +1063,45 @@ function ZakatTab({
   }
   const patch = (id: string, changes: Partial<ZakatWorkpaperRow>) =>
     onChange(rows.map((row) => (row.id === id ? { ...row, ...changes } : row)));
+  const selectProfitType = (
+    row: ZakatWorkpaperRow,
+    profitType: keyof typeof ZAKAT_PROFIT_ADJUSTMENTS,
+  ) => {
+    onChange(
+      rows.map((item) => {
+        if (item.id !== row.id) return item;
+        const { article60: _article60, badDebt: _badDebt, ...base } = item;
+        return {
+          ...base,
+          profitType,
+          amount:
+            profitType === "unreportedRevenue" || profitType === "badDebtDisallowance"
+              ? "0.00"
+              : ZAKAT_PROFIT_ADJUSTMENTS[profitType].sign === "positive" &&
+                  parseAmount(item.amount) < 0
+                ? "0.00"
+                : item.amount,
+          ...(profitType === "unreportedRevenue" ? { article60: { ...EMPTY_ARTICLE_60 } } : {}),
+          ...(profitType === "badDebtDisallowance" ? { badDebt: { ...EMPTY_BAD_DEBT } } : {}),
+          reviewed: false,
+        };
+      }),
+    );
+  };
+  const updateArticle60 = (row: ZakatWorkpaperRow, changes: Partial<Article60Details>) => {
+    const article60 = { ...(row.article60 ?? EMPTY_ARTICLE_60), ...changes };
+    let amount = row.amount;
+    try {
+      amount = article60Calculation(article60).adjustment.toFixed(2);
+    } catch {
+      /* يبقى الإدخال الخام ظاهراً حتى يكتمل رقماً صالحاً */
+    }
+    patch(row.id, { article60, amount, reviewed: false });
+  };
+  const updateBadDebt = (row: ZakatWorkpaperRow, changes: Partial<BadDebtDetails>) => {
+    const badDebt = { ...(row.badDebt ?? EMPTY_BAD_DEBT), ...changes };
+    patch(row.id, { badDebt, amount: badDebt.debtAmount, reviewed: false });
+  };
   return (
     <div className="space-y-4">
       <Card title="نطاق المكلف والفترة" badge="يحدد مسار القواعد">
@@ -1224,7 +1287,12 @@ function ZakatTab({
                       onChange(
                         rows.map((item) => {
                           if (item.id !== row.id) return item;
-                          const { profitType: _profitType, ...withoutProfitType } = item;
+                          const {
+                            profitType: _profitType,
+                            article60: _article60,
+                            badDebt: _badDebt,
+                            ...withoutProfitType
+                          } = item;
                           return {
                             ...withoutProfitType,
                             rule,
@@ -1251,15 +1319,7 @@ function ZakatTab({
                       onChange={(event) => {
                         const profitType = event.target
                           .value as keyof typeof ZAKAT_PROFIT_ADJUSTMENTS;
-                        patch(row.id, {
-                          profitType,
-                          amount:
-                            ZAKAT_PROFIT_ADJUSTMENTS[profitType].sign === "positive" &&
-                            parseAmount(row.amount) < 0
-                              ? "0.00"
-                              : row.amount,
-                          reviewed: false,
-                        });
+                        selectProfitType(row, profitType);
                       }}
                       className="mt-1 w-full rounded-lg border p-2"
                     >
@@ -1277,6 +1337,10 @@ function ZakatTab({
                     inputMode="decimal"
                     dir="ltr"
                     value={row.amount}
+                    readOnly={
+                      row.profitType === "unreportedRevenue" ||
+                      row.profitType === "badDebtDisallowance"
+                    }
                     onChange={(e) => {
                       try {
                         const amount = parseAmount(e.target.value);
@@ -1289,7 +1353,7 @@ function ZakatTab({
                         /* إدخال غير صالح */
                       }
                     }}
-                    className="mt-1 w-full rounded-lg border p-2"
+                    className="mt-1 w-full rounded-lg border p-2 read-only:bg-slate-100"
                   />
                 </label>
                 <label className="text-xs font-semibold">
@@ -1317,6 +1381,110 @@ function ZakatTab({
                   />
                 </label>
               </div>
+              {row.profitType === "unreportedRevenue" && (
+                <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-xs font-bold text-amber-900">
+                    حاسبة المادة 60 — يثبت المبلغ تلقائياً على الأعلى بين هامش مجمل الربح و15%
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                    {(
+                      [
+                        ["declaredRevenue", "الإيراد المصرح به"],
+                        ["verifiedRevenue", "الإيراد المثبت بالمعلومات"],
+                        ["declaredGrossProfit", "مجمل الربح المصرح به"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label key={key} className="text-xs font-semibold">
+                        {label} (ر.س)
+                        <input
+                          inputMode="decimal"
+                          dir="ltr"
+                          value={(row.article60 ?? EMPTY_ARTICLE_60)[key]}
+                          onChange={(event) => updateArticle60(row, { [key]: event.target.value })}
+                          className="mt-1 w-full rounded-lg border p-2"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  {safeArticle60(row.article60) ? (
+                    <p className="mt-2 text-xs text-amber-900">
+                      فرق الإيراد: {fmt(safeArticle60(row.article60)!.difference)} ر.س · بهامش مجمل
+                      الربح:{" "}
+                      {safeArticle60(row.article60)!.grossMarginAdjustment === null
+                        ? "غير قابل للاحتساب"
+                        : `${fmt(safeArticle60(row.article60)!.grossMarginAdjustment!)} ر.س`}{" "}
+                      · حد 15%: {fmt(safeArticle60(row.article60)!.minimumAdjustment)} ر.س ·
+                      المعتمد: {fmt(safeArticle60(row.article60)!.adjustment)} ر.س
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs text-red-700">أكمل القيم بصيغة رقمية صحيحة.</p>
+                  )}
+                </div>
+              )}
+              {row.profitType === "badDebtDisallowance" && (
+                <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3">
+                  <p className="text-xs font-bold text-rose-900">
+                    قائمة تحقق المادة 65 — يسجل البند إضافة فقط عند عدم استيفاء شروط القبول
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-semibold">
+                      قيمة الدين المعدوم (ر.س)
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={(row.badDebt ?? EMPTY_BAD_DEBT).debtAmount}
+                        onChange={(event) => updateBadDebt(row, { debtAmount: event.target.value })}
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      إيرادات السنة (ر.س)
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={(row.badDebt ?? EMPTY_BAD_DEBT).annualRevenue}
+                        onChange={(event) =>
+                          updateBadDebt(row, { annualRevenue: event.target.value })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {(
+                      [
+                        ["auditorCertificate", "شهادة محاسب قانوني تؤكد قرار صاحب الصلاحية"],
+                        ["revenueRecognized", "سبق الاعتراف بالإيراد في سنة استحقاقه"],
+                        ["businessRelated", "الدين ناتج عن ممارسة النشاط"],
+                        ["notRelatedParty", "المدين ليس جهة مرتبطة"],
+                        ["finalInsolvencyJudgment", "حكم نهائي بإفلاس المدين أو إعساره"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label
+                        key={key}
+                        className="flex items-start gap-2 rounded-lg border border-rose-100 bg-white p-2 text-xs"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={(row.badDebt ?? EMPTY_BAD_DEBT)[key]}
+                          onChange={(event) => updateBadDebt(row, { [key]: event.target.checked })}
+                          className="mt-0.5"
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {safeBadDebt(row.badDebt) && (
+                    <p className="mt-2 text-xs text-rose-900">
+                      حد 1%: {safeBadDebt(row.badDebt)!.withinOnePercent ? "متحقق" : "غير متحقق"} ·
+                      حالة شهادة المحاسب:{" "}
+                      {safeBadDebt(row.badDebt)!.certificateSatisfied ? "مستوفاة/معفاة" : "مطلوبة"}{" "}
+                      · النتيجة:{" "}
+                      {safeBadDebt(row.badDebt)!.accepted ? "مصروف مقبول" : "إضافة زكوية"}
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="mt-2 flex items-center justify-between text-xs">
                 <label className="inline-flex items-center gap-2">
                   <input

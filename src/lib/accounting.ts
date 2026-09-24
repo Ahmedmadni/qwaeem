@@ -4,6 +4,8 @@ import {
   DEFAULT_ZAKAT_PROFILE,
   ZAKAT_PROFILE_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
+  article60Calculation,
+  badDebtAssessment,
   zakatWorkpaper,
   type ZakatCertification,
   type ZakatProfile,
@@ -587,14 +589,28 @@ export function exportWorkbook(
     ["الوعاء بعد الحد الأدنى", r2(zakatPaper.baseLimits.afterMinimum)],
     ["الحد الأعلى للوعاء - المادة 28", r2(zakatPaper.baseLimits.upperLimit)],
     ["الوعاء الأولي بعد الحدين", r2(zakatPaper.baseLimits.preliminaryBase)],
-    ["رمز القاعدة", "الحساب", "المبلغ", "مرجع المستند", "راجعه المختص"],
-    ...zakatRows.map((row) => [
-      row.rule === "profit" ? ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].label : row.rule,
-      accounts.find((a) => a.id === row.accountId)?.name ?? "حساب غير معروف",
-      r2(parseAmount(row.amount)),
-      row.evidence,
-      row.reviewed ? "نعم" : "لا",
-    ]),
+    ["رمز القاعدة", "الحساب", "المبلغ", "مرجع المستند", "راجعه المختص", "تفاصيل الفحص"],
+    ...zakatRows.map((row) => {
+      let details = "";
+      if (row.profitType === "unreportedRevenue" && row.article60) {
+        const calculation = article60Calculation(row.article60);
+        details = `مصرح: ${r2(calculation.declaredRevenue)}؛ مثبت: ${r2(calculation.verifiedRevenue)}؛ فرق: ${r2(calculation.difference)}؛ طريقة: ${calculation.method === "grossMargin" ? "هامش مجمل الربح" : "15%"}`;
+      }
+      if (row.profitType === "badDebtDisallowance" && row.badDebt) {
+        const assessment = badDebtAssessment(row.badDebt);
+        details = `الدين: ${r2(assessment.debtAmount)}؛ الإيرادات: ${r2(assessment.annualRevenue)}؛ 1%: ${assessment.withinOnePercent ? "متحقق" : "غير متحقق"}؛ النتيجة: ${assessment.accepted ? "مقبول" : "غير مقبول"}`;
+      }
+      return [
+        row.rule === "profit"
+          ? ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].label
+          : row.rule,
+        accounts.find((a) => a.id === row.accountId)?.name ?? "حساب غير معروف",
+        r2(parseAmount(row.amount)),
+        row.evidence,
+        row.reviewed ? "نعم" : "لا",
+        details,
+      ];
+    }),
   ];
 
   const wb = XLSX.utils.book_new();
@@ -602,7 +618,7 @@ export function exportWorkbook(
   XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 16, 16]), "ميزان المراجعة");
   XLSX.utils.book_append_sheet(wb, sheetFrom(isRows, [42, 18]), "قائمة الدخل");
   XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 18]), "المركز المالي");
-  XLSX.utils.book_append_sheet(wb, sheetFrom(zkRows, [28, 38, 18, 48, 16]), "ورقة زكاة أولية");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(zkRows, [28, 38, 18, 48, 16, 72]), "ورقة زكاة أولية");
   if (notes.length) {
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),
