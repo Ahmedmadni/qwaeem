@@ -3,6 +3,7 @@ import {
   DEFAULT_ZAKAT_PROFILE,
   DEFAULT_ZAKAT_CERTIFICATION,
   ZAKAT_CERTIFICATION_LABELS,
+  ZAKAT_PROFIT_ADJUSTMENTS,
   zakatWorkpaper,
   ZAKAT_RULES,
   type ZakatProfile,
@@ -11,7 +12,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 5;
+  schemaVersion: 6;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -58,12 +59,15 @@ export function createProjectSnapshot(
   zakatCertification: ZakatCertification = DEFAULT_ZAKAT_CERTIFICATION,
 ): ProjectSnapshot {
   validateProject(company, accounts);
-  zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
+  const normalizedRows = zakatRows.map((row) =>
+    row.rule === "profit" && !row.profitType ? { ...row, profitType: "legacy" as const } : row,
+  );
+  zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 5,
+    schemaVersion: 6,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
-    zakatRows: zakatRows.map((row) => ({ ...row })),
+    zakatRows: normalizedRows.map((row) => ({ ...row })),
     zakatProfile: { ...zakatProfile },
     zakatCertification: { ...zakatCertification },
   };
@@ -73,7 +77,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4, 5, 6].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -115,10 +119,19 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
         typeof row["amount"] !== "string" ||
         typeof row["accountId"] !== "string" ||
         typeof row["evidence"] !== "string" ||
-        typeof row["reviewed"] !== "boolean",
+        typeof row["reviewed"] !== "boolean" ||
+        (row["profitType"] !== undefined &&
+          (typeof row["profitType"] !== "string" ||
+            !Object.hasOwn(ZAKAT_PROFIT_ADJUSTMENTS, row["profitType"]))) ||
+        (Number(value["schemaVersion"]) >= 6 &&
+          row["rule"] === "profit" &&
+          typeof row["profitType"] !== "string"),
     )
   )
     throw new Error("بيانات ورقة الزكاة في ملف المشروع غير صالحة");
+  const normalizedRows = (rows as ZakatWorkpaperRow[]).map((row) =>
+    row.rule === "profit" && !row.profitType ? { ...row, profitType: "legacy" as const } : row,
+  );
   const sourceProfile: unknown =
     Number(value["schemaVersion"]) >= 3 ? value["zakatProfile"] : DEFAULT_ZAKAT_PROFILE;
   const profile: unknown = record(sourceProfile)
@@ -150,7 +163,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   return createProjectSnapshot(
     snapshot.company,
     snapshot.accounts,
-    rows as ZakatWorkpaperRow[],
+    normalizedRows,
     profile as unknown as ZakatProfile,
     sourceCertification as unknown as ZakatCertification,
   );

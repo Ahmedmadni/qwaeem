@@ -3,6 +3,7 @@ import {
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
   ZAKAT_PROFILE_LABELS,
+  ZAKAT_PROFIT_ADJUSTMENTS,
   zakatWorkpaper,
   type ZakatCertification,
   type ZakatProfile,
@@ -588,7 +589,7 @@ export function exportWorkbook(
     ["الوعاء الأولي بعد الحدين", r2(zakatPaper.baseLimits.preliminaryBase)],
     ["رمز القاعدة", "الحساب", "المبلغ", "مرجع المستند", "راجعه المختص"],
     ...zakatRows.map((row) => [
-      row.rule,
+      row.rule === "profit" ? ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].label : row.rule,
       accounts.find((a) => a.id === row.accountId)?.name ?? "حساب غير معروف",
       r2(parseAmount(row.amount)),
       row.evidence,

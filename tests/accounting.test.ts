@@ -113,6 +113,7 @@ test("negative adjusted-profit difference remains signed, other deductions stay 
     {
       id: "profit",
       rule: "profit",
+      profitType: "revaluation",
       amount: "(125.25)",
       accountId: DEFAULT_ACCOUNTS[17]!.id,
       evidence: "تسوية الربح",
@@ -135,6 +136,7 @@ test("profit adjustments stay separate from balance-sheet additions", () => {
     {
       id: "profit-addback",
       rule: "profit",
+      profitType: "unsupportedExpense",
       amount: "1,500.25",
       accountId: DEFAULT_ACCOUNTS[16]!.id,
       evidence: "مصروف غير مؤيد - ورقة فحص 4",
@@ -154,6 +156,19 @@ test("profit adjustments stay separate from balance-sheet additions", () => {
   assert.equal(result.adjustedResult, 7_500.25);
   assert.equal(result.additions, 2_000.1);
   assert.equal(result.rawSubtotal, 411_500.35);
+});
+
+test("positive-only profit adjustments reject negative amounts", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "unsupported-expense",
+    rule: "profit",
+    profitType: "unsupportedExpense",
+    amount: "-1.00",
+    accountId: DEFAULT_ACCOUNTS[16]!.id,
+    evidence: "مستند فحص المصروف",
+    reviewed: true,
+  };
+  assert.throws(() => zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row]), /سالب/);
 });
 
 test("article 25 liability allocation caps additions against deductions", () => {
@@ -415,6 +430,47 @@ test("version three backups gain the default Gregorian rate basis", () => {
   delete profile["yearBasis"];
   old["zakatProfile"] = profile;
   assert.equal(parseProjectSnapshot(JSON.stringify(old)).zakatProfile.yearBasis, "gregorian");
+});
+
+test("version five profit adjustments migrate as legacy and require reclassification", () => {
+  const old: Record<string, unknown> = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [
+    {
+      id: "old-profit-adjustment",
+      rule: "profit",
+      profitType: "revaluation",
+      amount: "100.00",
+      accountId: DEFAULT_ACCOUNTS[16]!.id,
+      evidence: "ورقة قديمة",
+      reviewed: true,
+    },
+  ]);
+  old["schemaVersion"] = 5;
+  delete (old["zakatRows"] as Array<Record<string, unknown>>)[0]!["profitType"];
+  const restored = parseProjectSnapshot(JSON.stringify(old));
+  assert.equal(restored.zakatRows[0]!.profitType, "legacy");
+  const result = zakatWorkpaper(
+    restored.company,
+    restored.accounts,
+    restored.zakatRows,
+    restored.zakatProfile,
+    restored.zakatCertification,
+  );
+  assert.equal(result.readiness.ready, false);
+  assert.ok(result.issues.some((issue) => issue.includes("أعد تصنيف")));
+});
+
+test("version six rejects unknown profit adjustment classifications", () => {
+  const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  (snapshot.zakatRows as unknown[]).push({
+    id: "invalid-profit-adjustment",
+    rule: "profit",
+    profitType: "unknown",
+    amount: "100.00",
+    accountId: DEFAULT_ACCOUNTS[16]!.id,
+    evidence: "مرجع",
+    reviewed: true,
+  });
+  assert.throws(() => parseProjectSnapshot(JSON.stringify(snapshot)), /ورقة الزكاة/);
 });
 
 test("project backups preserve approvals and older versions reopen unapproved", () => {
