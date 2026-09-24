@@ -12,7 +12,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 6;
+  schemaVersion: 7;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -64,10 +64,14 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 6,
+    schemaVersion: 7,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
-    zakatRows: normalizedRows.map((row) => ({ ...row })),
+    zakatRows: normalizedRows.map((row) => ({
+      ...row,
+      ...(row.article60 ? { article60: { ...row.article60 } } : {}),
+      ...(row.badDebt ? { badDebt: { ...row.badDebt } } : {}),
+    })),
     zakatProfile: { ...zakatProfile },
     zakatCertification: { ...zakatCertification },
   };
@@ -77,7 +81,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4, 5, 6, 7].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -125,7 +129,21 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
             !Object.hasOwn(ZAKAT_PROFIT_ADJUSTMENTS, row["profitType"]))) ||
         (Number(value["schemaVersion"]) >= 6 &&
           row["rule"] === "profit" &&
-          typeof row["profitType"] !== "string"),
+          typeof row["profitType"] !== "string") ||
+        (row["article60"] !== undefined &&
+          (!record(row["article60"]) ||
+            typeof row["article60"]["declaredRevenue"] !== "string" ||
+            typeof row["article60"]["verifiedRevenue"] !== "string" ||
+            typeof row["article60"]["declaredGrossProfit"] !== "string")) ||
+        (row["badDebt"] !== undefined &&
+          (!record(row["badDebt"]) ||
+            typeof row["badDebt"]["debtAmount"] !== "string" ||
+            typeof row["badDebt"]["annualRevenue"] !== "string" ||
+            typeof row["badDebt"]["auditorCertificate"] !== "boolean" ||
+            typeof row["badDebt"]["revenueRecognized"] !== "boolean" ||
+            typeof row["badDebt"]["businessRelated"] !== "boolean" ||
+            typeof row["badDebt"]["notRelatedParty"] !== "boolean" ||
+            typeof row["badDebt"]["finalInsolvencyJudgment"] !== "boolean")),
     )
   )
     throw new Error("بيانات ورقة الزكاة في ملف المشروع غير صالحة");

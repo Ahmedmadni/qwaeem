@@ -14,6 +14,8 @@ import {
   ZAKAT_PROFILE_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
+  article60Calculation,
+  badDebtAssessment,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -257,6 +259,29 @@ export const StatementsPrint = forwardRef<
                 {accounts.find((a) => a.id === row.accountId)?.name || "حساب غير معروف"} ·{" "}
                 {row.amount} ر.س · {row.evidence || "لا يوجد مستند"} ·{" "}
                 {row.reviewed ? "مراجع" : "غير مراجع"}
+                {row.profitType === "unreportedRevenue" && row.article60 && (
+                  <>
+                    <br />
+                    المادة 60: المصرح {fmt(article60Calculation(row.article60).declaredRevenue)} ·
+                    المثبت {fmt(article60Calculation(row.article60).verifiedRevenue)} · الفرق{" "}
+                    {fmt(article60Calculation(row.article60).difference)} · الطريقة{" "}
+                    {article60Calculation(row.article60).method === "grossMargin"
+                      ? "هامش مجمل الربح"
+                      : "15%"}
+                  </>
+                )}
+                {row.profitType === "badDebtDisallowance" && row.badDebt && (
+                  <>
+                    <br />
+                    المادة 65: حد 1%{" "}
+                    {badDebtAssessment(row.badDebt).withinOnePercent ? "متحقق" : "غير متحقق"} ·
+                    الشهادة{" "}
+                    {badDebtAssessment(row.badDebt).certificateSatisfied
+                      ? "مستوفاة/معفاة"
+                      : "مطلوبة"}{" "}
+                    · النتيجة {badDebtAssessment(row.badDebt).accepted ? "مقبول" : "غير مقبول"}
+                  </>
+                )}
               </td>
             </tr>
           ))}
