@@ -16,6 +16,11 @@ export const ZAKAT_RULES = {
   liability: { label: "التزامات قابلة للنظر في الإضافة", kind: "addition", article: "23، 25، 29" },
   profit: { label: "تسوية صافي الربح/الخسارة المعدل", kind: "profit", article: "23، 60–65" },
   provision: { label: "مخصصات في حكم حقوق الملكية", kind: "addition", article: "24" },
+  equityEquivalent: {
+    label: "بنود أخرى في حكم حقوق الملكية",
+    kind: "addition",
+    article: "28، 30، 36",
+  },
   fixedAsset: { label: "أصول ثابتة قابلة للنظر في الحسم", kind: "deduction", article: "26، 49" },
   intangible: {
     label: "أصول غير ملموسة قابلة للنظر في الحسم",
@@ -137,6 +142,7 @@ export function zakatWorkpaper(
   let nonCurrentDeductionCents = 0;
   let liabilityAdditionCents = 0;
   let equityEquivalentLiabilityCents = 0;
+  let equityEquivalentAdditionCents = 0;
   const issues: string[] = [];
   const days = financialPeriodDays(company);
   const scope = zakatScope(profile, days);
@@ -164,12 +170,17 @@ export function zakatWorkpaper(
     else if (rule.kind === "addition") {
       additionCents += amount;
       if (row.rule === "liability") liabilityAdditionCents += amount;
+      if (row.rule === "provision" || row.rule === "equityEquivalent")
+        equityEquivalentAdditionCents += amount;
     } else deductionCents += amount;
     if (!row.accountId || !accountIds.has(row.accountId))
       issues.push(`البند ${index + 1}: اربطه بحساب موجود في ميزان المراجعة`);
     const account = accounts.find((a) => a.id === row.accountId);
     if (account) {
-      if ((row.rule === "liability" || row.rule === "provision") && !isLiabilityType(account.type))
+      if (
+        (row.rule === "liability" || row.rule === "provision" || row.rule === "equityEquivalent") &&
+        !isLiabilityType(account.type)
+      )
         issues.push(`البند ${index + 1}: حساب المصدر ليس التزاماً`);
       if (
         (row.rule === "fixedAsset" || row.rule === "intangible") &&
@@ -189,7 +200,10 @@ export function zakatWorkpaper(
         allocated.set(account.id, (allocated.get(account.id) ?? 0) + amount);
       if (rule.kind === "deduction" && account.type === "nonCurrentAsset")
         nonCurrentDeductionCents += amount;
-      if (row.rule === "provision" && account.type === "nonCurrentLiability")
+      if (
+        (row.rule === "provision" || row.rule === "equityEquivalent") &&
+        account.type === "nonCurrentLiability"
+      )
         equityEquivalentLiabilityCents += amount;
     }
     if (!row.evidence.trim()) issues.push(`البند ${index + 1}: اذكر مرجع المستند والتسوية`);
@@ -240,6 +254,32 @@ export function zakatWorkpaper(
     issues.push(
       "إضافات الالتزامات المدخلة تتجاوز الحد الأولي وفق تنسيب المادة 25؛ راجع التصنيف وقيم الأصول المحسومة",
     );
+  const allowedLiabilityAdditionCents = Math.min(
+    liabilityAdditionCents,
+    maximumLiabilityAdditionCents,
+  );
+  const regulatedAdditionCents =
+    additionCents - liabilityAdditionCents + allowedLiabilityAdditionCents;
+  const calculatedBaseCents =
+    equityCents + regulatedAdditionCents + profitAdjustmentCents - deductionCents;
+  const adjustedResultCents = bookResultCents + profitAdjustmentCents;
+  const totalAssetsCents = Math.round(assets.totalAssets * 100);
+  const nonDeductedAssetsCents = Math.max(
+    totalAssetsCents - Math.min(deductionCents, totalAssetsCents),
+    0,
+  );
+  const minimumAlternativeCents = nonDeductedAssetsCents + profitAdjustmentCents;
+  const minimumApplied = adjustedResultCents > 0 && calculatedBaseCents < adjustedResultCents;
+  const afterMinimumCents = Math.max(
+    minimumApplied ? Math.min(adjustedResultCents, minimumAlternativeCents) : calculatedBaseCents,
+    0,
+  );
+  const upperLimitCents = Math.max(
+    equityCents + equityEquivalentAdditionCents + profitAdjustmentCents,
+    0,
+  );
+  const preliminaryBaseCents = Math.min(afterMinimumCents, upperLimitCents);
+  const upperLimitApplied = preliminaryBaseCents < afterMinimumCents;
   if (
     ![
       equityCents,
@@ -249,7 +289,15 @@ export function zakatWorkpaper(
       profitAdjustmentCents,
       liabilityAdditionCents,
       maximumLiabilityAdditionCents,
-      bookResultCents + profitAdjustmentCents,
+      allowedLiabilityAdditionCents,
+      regulatedAdditionCents,
+      adjustedResultCents,
+      totalAssetsCents,
+      nonDeductedAssetsCents,
+      minimumAlternativeCents,
+      afterMinimumCents,
+      upperLimitCents,
+      preliminaryBaseCents,
       equityCents + additionCents + profitAdjustmentCents - deductionCents,
     ].every(Number.isSafeInteger)
   )
@@ -278,6 +326,17 @@ export function zakatWorkpaper(
       excludedLiabilities: excludedLiabilitiesCents / 100,
       maximumLiabilityAddition: maximumLiabilityAdditionCents / 100,
       enteredLiabilityAddition: liabilityAdditionCents / 100,
+      allowedLiabilityAddition: allowedLiabilityAdditionCents / 100,
+    },
+    baseLimits: {
+      calculatedBase: calculatedBaseCents / 100,
+      nonDeductedAssets: nonDeductedAssetsCents / 100,
+      minimumAlternative: minimumAlternativeCents / 100,
+      minimumApplied,
+      afterMinimum: afterMinimumCents / 100,
+      upperLimit: upperLimitCents / 100,
+      upperLimitApplied,
+      preliminaryBase: preliminaryBaseCents / 100,
     },
     reconciliations,
     issues,

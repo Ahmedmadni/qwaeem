@@ -565,6 +565,16 @@ export function exportWorkbook(
       r2(zakatPaper.liabilityAllocation.maximumLiabilityAddition),
     ],
     ["إضافات الالتزامات المدخلة", r2(zakatPaper.liabilityAllocation.enteredLiabilityAddition)],
+    [
+      "إضافات الالتزامات المقبولة في الحساب الأولي",
+      r2(zakatPaper.liabilityAllocation.allowedLiabilityAddition),
+    ],
+    ["الوعاء قبل الحدين", r2(zakatPaper.baseLimits.calculatedBase)],
+    ["الأصول غير المحسومة", r2(zakatPaper.baseLimits.nonDeductedAssets)],
+    ["الوعاء البديل للحد الأدنى - المادة 27", r2(zakatPaper.baseLimits.minimumAlternative)],
+    ["الوعاء بعد الحد الأدنى", r2(zakatPaper.baseLimits.afterMinimum)],
+    ["الحد الأعلى للوعاء - المادة 28", r2(zakatPaper.baseLimits.upperLimit)],
+    ["الوعاء الأولي بعد الحدين", r2(zakatPaper.baseLimits.preliminaryBase)],
     ["رمز القاعدة", "الحساب", "المبلغ", "مرجع المستند", "راجعه المختص"],
     ...zakatRows.map((row) => [
       row.rule,
