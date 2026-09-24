@@ -13,6 +13,7 @@ import {
 import {
   ZAKAT_PROFILE_LABELS,
   ZAKAT_RULES,
+  type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
 } from "@/lib/zakat-workpaper";
@@ -67,8 +68,13 @@ export const StatementsPrint = forwardRef<
     notes: FinancialNote[];
     zakatRows: ZakatWorkpaperRow[];
     zakatProfile: ZakatProfile;
+    zakatCertification: ZakatCertification;
+    zakatDue: number | null;
   }
->(function StatementsPrint({ accounts, company, notes, zakatRows, zakatProfile }, ref) {
+>(function StatementsPrint(
+  { accounts, company, notes, zakatRows, zakatProfile, zakatCertification, zakatDue },
+  ref,
+) {
   const tb = trialBalanceTotals(accounts);
   const is = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
@@ -217,12 +223,18 @@ export const StatementsPrint = forwardRef<
         </tbody>
       </table>
 
-      <h2 style={h2}>ورقة عمل زكوية — غير صالحة للإقرار</h2>
+      <h2 style={h2}>
+        ورقة عمل زكوية — {zakatDue === null ? "مسودة غير معتمدة" : "اعتماد داخلي مكتمل"}
+      </h2>
       <p style={{ fontSize: 11, color: "#475569" }}>
         {ZAKAT_PROFILE_LABELS[zakatProfile.method]} · {ZAKAT_PROFILE_LABELS[zakatProfile.activity]}{" "}
         · {ZAKAT_PROFILE_LABELS[zakatProfile.ownership]} ·{" "}
         {ZAKAT_PROFILE_LABELS[zakatProfile.filing]} · {ZAKAT_PROFILE_LABELS[zakatProfile.yearBasis]}{" "}
         · {ZAKAT_PROFILE_LABELS[zakatProfile.periodKind]}
+      </p>
+      <p style={{ fontSize: 11, color: "#475569" }}>
+        المراجع: {zakatCertification.reviewerName || "—"} · تاريخ المراجعة:{" "}
+        {zakatCertification.reviewedAt || "—"}
       </p>
       <table style={table}>
         <thead>
@@ -265,7 +277,9 @@ export const StatementsPrint = forwardRef<
           </tr>
           <tr>
             <td style={td}>الزكاة المستحقة</td>
-            <td style={td}>غير محتسبة؛ يتطلب الأمر استكمال المعالجات النظامية</td>
+            <td style={zakatDue === null ? td : strongTd}>
+              {zakatDue === null ? "غير معتمدة" : `${fmt(zakatDue)} ر.س`}
+            </td>
           </tr>
         </tbody>
       </table>
