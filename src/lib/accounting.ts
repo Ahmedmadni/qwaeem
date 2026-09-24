@@ -5,7 +5,9 @@ import {
   ZAKAT_PROFILE_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   article60Calculation,
+  article61Calculation,
   badDebtAssessment,
+  expenseAcceptanceAssessment,
   zakatWorkpaper,
   type ZakatCertification,
   type ZakatProfile,
@@ -595,6 +597,14 @@ export function exportWorkbook(
       if (row.profitType === "unreportedRevenue" && row.article60) {
         const calculation = article60Calculation(row.article60);
         details = `مصرح: ${r2(calculation.declaredRevenue)}؛ مثبت: ${r2(calculation.verifiedRevenue)}؛ فرق: ${r2(calculation.difference)}؛ طريقة: ${calculation.method === "grossMargin" ? "هامش مجمل الربح" : "15%"}`;
+      }
+      if (row.profitType === "overstatedExpense" && row.article61) {
+        const calculation = article61Calculation(row.article61);
+        details = `مصرح: ${r2(calculation.declaredExpense)}؛ مثبت: ${r2(calculation.verifiedExpense)}؛ الفرق المضاف: ${r2(calculation.adjustment)}`;
+      }
+      if (row.profitType === "unsupportedExpense" && row.expenseAcceptance) {
+        const assessment = expenseAcceptanceAssessment(row.expenseAcceptance);
+        details = `الفئة: ${assessment.categoryRule.label}؛ النتيجة: ${assessment.accepted ? "مقبول" : "غير مقبول"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
       }
       if (row.profitType === "badDebtDisallowance" && row.badDebt) {
         const assessment = badDebtAssessment(row.badDebt);

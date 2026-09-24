@@ -13,7 +13,9 @@ import {
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
   article60Calculation,
+  article61Calculation,
   badDebtAssessment,
+  expenseAcceptanceAssessment,
   financialPeriodDays,
   zakatRate,
   zakatScope,
@@ -235,6 +237,133 @@ test("article 60 workpaper amount must equal the calculator result", () => {
   );
   assert.equal(mismatch.zakatDue, null);
   assert.ok(mismatch.issues.some((issue) => issue.includes("لا يطابق ناتج الحاسبة")));
+});
+
+test("article 61 adds only the excess of declared over verified expenses", () => {
+  const overstated = article61Calculation({
+    declaredExpense: "1,200.50",
+    verifiedExpense: "900.25",
+  });
+  assert.equal(overstated.adjustment, 300.25);
+  assert.equal(
+    article61Calculation({
+      declaredExpense: "800.00",
+      verifiedExpense: "900.00",
+    }).adjustment,
+    0,
+  );
+});
+
+test("article 61 workpaper amount must equal the expense difference", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "article-61",
+    rule: "profit",
+    profitType: "overstatedExpense",
+    amount: "300.25",
+    accountId: DEFAULT_ACCOUNTS[16]!.id,
+    evidence: "مطابقة المصروفات مع معلومات الهيئة",
+    reviewed: true,
+    article61: {
+      declaredExpense: "1,200.50",
+      verifiedExpense: "900.25",
+    },
+  };
+  const valid = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [row],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(valid.profitAdjustment, 300.25);
+  assert.ok(!valid.issues.some((issue) => issue.includes("المادة 61")));
+  const mismatch = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [{ ...row, amount: "300.24" }],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(mismatch.zakatDue, null);
+  assert.ok(mismatch.issues.some((issue) => issue.includes("لا يطابق فرق المصروفات")));
+});
+
+test("articles 62 and 63 require core and category-specific expense conditions", () => {
+  const general = expenseAcceptanceAssessment({
+    expenseAmount: "500.00",
+    actual: true,
+    activityRelated: true,
+    documented: true,
+    category: "general",
+    categoryConditionsVerified: false,
+  });
+  assert.equal(general.accepted, true);
+
+  const undocumented = expenseAcceptanceAssessment({
+    expenseAmount: "500.00",
+    actual: true,
+    activityRelated: true,
+    documented: false,
+    category: "general",
+    categoryConditionsVerified: false,
+  });
+  assert.equal(undocumented.accepted, false);
+  assert.ok(undocumented.failedConditions.some((condition) => condition.includes("مستند")));
+
+  const donation = expenseAcceptanceAssessment({
+    expenseAmount: "500.00",
+    actual: true,
+    activityRelated: true,
+    documented: true,
+    category: "donation",
+    categoryConditionsVerified: false,
+  });
+  assert.equal(donation.accepted, false);
+  assert.ok(donation.failedConditions.some((condition) => condition.includes("تبرع")));
+});
+
+test("unsupported-expense add-back is blocked when acceptance conditions are satisfied", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "article-62",
+    rule: "profit",
+    profitType: "unsupportedExpense",
+    amount: "500.00",
+    accountId: DEFAULT_ACCOUNTS[16]!.id,
+    evidence: "ورقة فحص المصروف",
+    reviewed: true,
+    expenseAcceptance: {
+      expenseAmount: "500.00",
+      actual: true,
+      activityRelated: true,
+      documented: false,
+      category: "general",
+      categoryConditionsVerified: false,
+    },
+  };
+  const disallowed = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [row],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(disallowed.profitAdjustment, 500);
+  assert.ok(!disallowed.issues.some((issue) => issue.includes("المصروف مستوفٍ")));
+
+  const accepted = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [
+      {
+        ...row,
+        expenseAcceptance: { ...row.expenseAcceptance!, documented: true },
+      },
+    ],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(accepted.zakatDue, null);
+  assert.ok(accepted.issues.some((issue) => issue.includes("المصروف مستوفٍ")));
 });
 
 test("article 65 evaluates the one-percent and insolvency certificate exemptions", () => {
@@ -641,6 +770,50 @@ test("project backups preserve and validate article 60 audit inputs", () => {
   (invalid.zakatRows as unknown[]).push({
     ...row,
     article60: { declaredRevenue: 1_000 },
+  });
+  assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
+});
+
+test("project backups preserve and validate articles 61 to 63 audit inputs", () => {
+  const rows: ZakatWorkpaperRow[] = [
+    {
+      id: "article-61-backup",
+      rule: "profit",
+      profitType: "overstatedExpense",
+      amount: "300.00",
+      accountId: DEFAULT_ACCOUNTS[16]!.id,
+      evidence: "مطابقة المصروفات",
+      reviewed: true,
+      article61: { declaredExpense: "1,200.00", verifiedExpense: "900.00" },
+    },
+    {
+      id: "article-62-backup",
+      rule: "profit",
+      profitType: "unsupportedExpense",
+      amount: "500.00",
+      accountId: DEFAULT_ACCOUNTS[16]!.id,
+      evidence: "فحص المستندات",
+      reviewed: true,
+      expenseAcceptance: {
+        expenseAmount: "500.00",
+        actual: true,
+        activityRelated: true,
+        documented: false,
+        category: "donation",
+        categoryConditionsVerified: false,
+      },
+    },
+  ];
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows)),
+  );
+  assert.deepEqual(restored.zakatRows[0]!.article61, rows[0]!.article61);
+  assert.deepEqual(restored.zakatRows[1]!.expenseAcceptance, rows[1]!.expenseAcceptance);
+
+  const invalid = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  (invalid.zakatRows as unknown[]).push({
+    ...rows[1],
+    expenseAcceptance: { ...rows[1]!.expenseAcceptance, category: "unknown" },
   });
   assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
 });
