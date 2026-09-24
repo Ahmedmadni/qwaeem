@@ -28,6 +28,7 @@ import {
   DEFAULT_ZAKAT_PROFILE,
   EMPTY_ARTICLE_60,
   EMPTY_ARTICLE_61,
+  EMPTY_ARTICLE_64,
   EMPTY_BAD_DEBT,
   EMPTY_EXPENSE_ACCEPTANCE,
   EXPENSE_CATEGORIES,
@@ -36,11 +37,13 @@ import {
   ZAKAT_RULES,
   article60Calculation,
   article61Calculation,
+  article64Calculation,
   badDebtAssessment,
   expenseAcceptanceAssessment,
   zakatWorkpaper,
   type Article60Details,
   type Article61Details,
+  type Article64Details,
   type BadDebtDetails,
   type ExpenseAcceptanceDetails,
   type ZakatCertification,
@@ -89,6 +92,15 @@ function safeExpenseAcceptance(details?: ExpenseAcceptanceDetails) {
   if (!details) return null;
   try {
     return expenseAcceptanceAssessment(details);
+  } catch {
+    return null;
+  }
+}
+
+function safeArticle64(details?: Article64Details) {
+  if (!details) return null;
+  try {
+    return article64Calculation(details);
   } catch {
     return null;
   }
@@ -1099,6 +1111,7 @@ function ZakatTab({
           article60: _article60,
           article61: _article61,
           expenseAcceptance: _expenseAcceptance,
+          article64: _article64,
           badDebt: _badDebt,
           ...base
         } = item;
@@ -1109,6 +1122,7 @@ function ZakatTab({
             profitType === "unreportedRevenue" ||
             profitType === "overstatedExpense" ||
             profitType === "unsupportedExpense" ||
+            profitType === "revaluation" ||
             profitType === "badDebtDisallowance"
               ? "0.00"
               : item.amount,
@@ -1117,6 +1131,7 @@ function ZakatTab({
           ...(profitType === "unsupportedExpense"
             ? { expenseAcceptance: { ...EMPTY_EXPENSE_ACCEPTANCE } }
             : {}),
+          ...(profitType === "revaluation" ? { article64: { ...EMPTY_ARTICLE_64 } } : {}),
           ...(profitType === "badDebtDisallowance" ? { badDebt: { ...EMPTY_BAD_DEBT } } : {}),
           reviewed: false,
         };
@@ -1160,6 +1175,16 @@ function ZakatTab({
       amount: expenseAcceptance.expenseAmount,
       reviewed: false,
     });
+  };
+  const updateArticle64 = (row: ZakatWorkpaperRow, changes: Partial<Article64Details>) => {
+    const article64 = { ...(row.article64 ?? EMPTY_ARTICLE_64), ...changes };
+    let amount = row.amount;
+    try {
+      amount = article64Calculation(article64).adjustment.toFixed(2);
+    } catch {
+      /* يبقى الإدخال الخام ظاهراً حتى يكتمل رقماً صالحاً */
+    }
+    patch(row.id, { article64, amount, reviewed: false });
   };
   return (
     <div className="space-y-4">
@@ -1355,6 +1380,7 @@ function ZakatTab({
                             article60: _article60,
                             article61: _article61,
                             expenseAcceptance: _expenseAcceptance,
+                            article64: _article64,
                             badDebt: _badDebt,
                             ...withoutProfitType
                           } = item;
@@ -1406,6 +1432,7 @@ function ZakatTab({
                       row.profitType === "unreportedRevenue" ||
                       row.profitType === "overstatedExpense" ||
                       row.profitType === "unsupportedExpense" ||
+                      row.profitType === "revaluation" ||
                       row.profitType === "badDebtDisallowance"
                     }
                     onChange={(e) => {
@@ -1614,6 +1641,70 @@ function ZakatTab({
                         ? ` · غير مستوفى: ${safeExpenseAcceptance(row.expenseAcceptance)!.failedConditions.join("، ")}`
                         : ""}
                     </p>
+                  )}
+                </div>
+              )}
+              {row.profitType === "revaluation" && (
+                <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+                  <p className="text-xs font-bold text-indigo-900">
+                    حاسبة المادة 64 — تقارن القيمة المسجلة بالقيمة الحقيقية المثبتة
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                    <label className="text-xs font-semibold">
+                      نوع البند
+                      <select
+                        value={(row.article64 ?? EMPTY_ARTICLE_64).itemKind}
+                        onChange={(event) =>
+                          updateArticle64(row, {
+                            itemKind: event.target.value as Article64Details["itemKind"],
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      >
+                        <option value="revenue">إيراد</option>
+                        <option value="expense">مصروف</option>
+                      </select>
+                    </label>
+                    {(
+                      [
+                        ["recordedAmount", "القيمة المسجلة"],
+                        ["trueAmount", "القيمة الحقيقية"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label key={key} className="text-xs font-semibold">
+                        {label} (ر.س)
+                        <input
+                          inputMode="decimal"
+                          dir="ltr"
+                          value={(row.article64 ?? EMPTY_ARTICLE_64)[key]}
+                          onChange={(event) => updateArticle64(row, { [key]: event.target.value })}
+                          className="mt-1 w-full rounded-lg border p-2"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <label className="mt-2 block text-xs font-semibold">
+                    أساس تحديد القيمة الحقيقية والمستند المؤيد
+                    <input
+                      value={(row.article64 ?? EMPTY_ARTICLE_64).valuationBasis}
+                      onChange={(event) =>
+                        updateArticle64(row, { valuationBasis: event.target.value })
+                      }
+                      className="mt-1 w-full rounded-lg border p-2"
+                      placeholder="مثال: عقد، فاتورة، تقييم مستقل أو مطابقة خارجية"
+                    />
+                  </label>
+                  {safeArticle64(row.article64) ? (
+                    <p className="mt-2 text-xs text-indigo-900">
+                      فرق إعادة التقييم: {fmt(safeArticle64(row.article64)!.adjustment)} ر.س ·{" "}
+                      {safeArticle64(row.article64)!.adjustment > 0
+                        ? "زيادة في صافي الربح المعدل"
+                        : safeArticle64(row.article64)!.adjustment < 0
+                          ? "تخفيض في صافي الربح المعدل"
+                          : "لا توجد تسوية"}
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs text-red-700">أكمل القيم بصيغة رقمية صحيحة.</p>
                   )}
                 </div>
               )}

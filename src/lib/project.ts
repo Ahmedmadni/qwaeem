@@ -13,7 +13,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 8;
+  schemaVersion: 9;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -65,7 +65,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 8,
+    schemaVersion: 9,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -73,6 +73,7 @@ export function createProjectSnapshot(
       ...(row.article60 ? { article60: { ...row.article60 } } : {}),
       ...(row.article61 ? { article61: { ...row.article61 } } : {}),
       ...(row.expenseAcceptance ? { expenseAcceptance: { ...row.expenseAcceptance } } : {}),
+      ...(row.article64 ? { article64: { ...row.article64 } } : {}),
       ...(row.badDebt ? { badDebt: { ...row.badDebt } } : {}),
     })),
     zakatProfile: { ...zakatProfile },
@@ -84,7 +85,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -151,6 +152,12 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
             typeof row["expenseAcceptance"]["category"] !== "string" ||
             !Object.hasOwn(EXPENSE_CATEGORIES, row["expenseAcceptance"]["category"]) ||
             typeof row["expenseAcceptance"]["categoryConditionsVerified"] !== "boolean")) ||
+        (row["article64"] !== undefined &&
+          (!record(row["article64"]) ||
+            !["revenue", "expense"].includes(String(row["article64"]["itemKind"])) ||
+            typeof row["article64"]["recordedAmount"] !== "string" ||
+            typeof row["article64"]["trueAmount"] !== "string" ||
+            typeof row["article64"]["valuationBasis"] !== "string")) ||
         (row["badDebt"] !== undefined &&
           (!record(row["badDebt"]) ||
             typeof row["badDebt"]["debtAmount"] !== "string" ||
