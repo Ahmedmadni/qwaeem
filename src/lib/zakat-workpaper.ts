@@ -32,6 +32,11 @@ export const ZAKAT_RULES = {
     kind: "deduction",
     article: "26، 42–47، 77",
   },
+  receivable: {
+    label: "أرصدة مدينة قابلة للنظر في الحسم",
+    kind: "deduction",
+    article: "31–35",
+  },
 } as const;
 
 export type ZakatRule = keyof typeof ZAKAT_RULES;
@@ -272,6 +277,32 @@ export interface EquityEquivalentDetails {
   classificationBasis: string;
 }
 
+export const RECEIVABLE_CATEGORIES = {
+  partnerLoan: { label: "قرض شريك مدين أو تمويل مساند", article: "31" },
+  governmentOverdue: { label: "مستحق حكومي متأخر", article: "32" },
+  otherLoan: { label: "قرض مدين آخر", article: "33" },
+  financeLeaseAsset: { label: "أصل مؤجر تمويلياً", article: "35، 74" },
+} as const;
+
+export type ReceivableCategory = keyof typeof RECEIVABLE_CATEGORIES;
+
+export interface ReceivableDeductionDetails {
+  carryingAmount: string;
+  category: ReceivableCategory;
+  borrowerKind: "notApplicable" | "listed" | "unlisted" | "singleOwner";
+  borrowerFinancialStatements: boolean;
+  repaymentTermUnspecified: boolean;
+  returnNotMarketRate: boolean;
+  taxpayerFullControl: boolean;
+  borrowerRegistered: boolean;
+  borrowerSubjectToZakat: boolean;
+  governmentDelayProven: boolean;
+  entitlementDocuments: boolean;
+  classifiedCurrent: boolean;
+  financeLeaseBotProject: boolean;
+  noOffsetApplied: boolean;
+}
+
 export interface BadDebtDetails {
   debtAmount: string;
   annualRevenue: string;
@@ -375,6 +406,23 @@ export const EMPTY_EQUITY_EQUIVALENT: EquityEquivalentDetails = {
   authorityDistributionDecision: false,
   depositedDuringYear: false,
   classificationBasis: "",
+};
+
+export const EMPTY_RECEIVABLE_DEDUCTION: ReceivableDeductionDetails = {
+  carryingAmount: "0.00",
+  category: "partnerLoan",
+  borrowerKind: "notApplicable",
+  borrowerFinancialStatements: false,
+  repaymentTermUnspecified: false,
+  returnNotMarketRate: false,
+  taxpayerFullControl: false,
+  borrowerRegistered: false,
+  borrowerSubjectToZakat: false,
+  governmentDelayProven: false,
+  entitlementDocuments: false,
+  classifiedCurrent: false,
+  financeLeaseBotProject: false,
+  noOffsetApplied: false,
 };
 
 export const EMPTY_BAD_DEBT: BadDebtDetails = {
@@ -494,6 +542,7 @@ export interface ZakatWorkpaperRow {
   liabilityAddition?: LiabilityAdditionDetails;
   provisionAddition?: ProvisionAdditionDetails;
   equityEquivalent?: EquityEquivalentDetails;
+  receivableDeduction?: ReceivableDeductionDetails;
 }
 
 export function financialPeriodDays(company: CompanyProfile): number {
@@ -797,6 +846,53 @@ export function equityEquivalentAssessment(details: EquityEquivalentDetails) {
   };
 }
 
+export function receivableDeductionAssessment(details: ReceivableDeductionDetails) {
+  const carryingAmountCents = cents(details.carryingAmount);
+  const categoryRule = RECEIVABLE_CATEGORIES[details.category];
+  const failedConditions: string[] = [];
+  if (carryingAmountCents <= 0) failedConditions.push("القيمة الدفترية أكبر من صفر");
+  if (!details.noOffsetApplied)
+    failedConditions.push("عدم إجراء مقاصة مع رصيد دائن ولو كان الطرف نفسه");
+
+  if (details.category === "partnerLoan") {
+    if (!details.borrowerSubjectToZakat)
+      failedConditions.push("المدين خاضع لجباية الزكاة لدى الهيئة");
+    if (details.borrowerKind === "notApplicable") failedConditions.push("حدد نوع الجهة المدينة");
+    if (details.borrowerKind === "listed")
+      failedConditions.push("قروض الشركات المدرجة لا تحسم من الوعاء");
+    if (details.borrowerKind === "unlisted") {
+      if (!details.borrowerFinancialStatements)
+        failedConditions.push("وجود قوائم مالية للجهة الممنوحة");
+      if (!details.repaymentTermUnspecified)
+        failedConditions.push("مدة السداد غير محددة في عقد التمويل");
+      if (!details.returnNotMarketRate)
+        failedConditions.push("عائد التمويل غير متوافق مع سعر السوق");
+      if (!details.taxpayerFullControl)
+        failedConditions.push("الجهة الممنوحة تحت السيطرة التامة للمكلف");
+    }
+    if (details.borrowerKind === "singleOwner" && !details.borrowerRegistered)
+      failedConditions.push("المدين مسجل لدى الهيئة");
+  }
+  if (details.category === "governmentOverdue") {
+    if (!details.governmentDelayProven)
+      failedConditions.push("ثبوت أن سبب تأخر السداد يرجع إلى الجهة الحكومية");
+    if (!details.entitlementDocuments)
+      failedConditions.push("مستندات الاستحقاق وتأخر الجهة الحكومية في الصرف");
+    if (!details.classifiedCurrent) failedConditions.push("المستحق مصنف ضمن الأصول المتداولة");
+  }
+  if (details.category === "otherLoan")
+    failedConditions.push("القروض المدينة الأخرى لا تحسم وفق المادة 33");
+  if (details.category === "financeLeaseAsset" && !details.financeLeaseBotProject)
+    failedConditions.push("الأصل المؤجر تمويلياً لا يحسم إلا لمشروع بناء وتشغيل وتحويل مؤهل");
+
+  return {
+    carryingAmount: carryingAmountCents / 100,
+    categoryRule,
+    accepted: failedConditions.length === 0,
+    failedConditions,
+  };
+}
+
 export function badDebtAssessment(details: BadDebtDetails) {
   const debtCents = cents(details.debtAmount);
   const revenueCents = cents(details.annualRevenue);
@@ -844,7 +940,10 @@ export function zakatWorkpaper(
   let deductionCents = 0;
   let profitAdjustmentCents = 0;
   let nonCurrentDeductionCents = 0;
+  let currentDeductionCents = 0;
   let liabilityAdditionCents = 0;
+  let nonCurrentLiabilityAdditionCents = 0;
+  let currentStatutoryLiabilityAdditionCents = 0;
   let equityEquivalentLiabilityCents = 0;
   let equityEquivalentAdditionCents = 0;
   const issues: string[] = [];
@@ -972,6 +1071,19 @@ export function zakatWorkpaper(
           );
       }
     }
+    if (row.rule === "receivable") {
+      if (!row.receivableDeduction)
+        issues.push(`البند ${index + 1}: أكمل قائمة تحقق الرصيد المدين للمواد 31–35`);
+      else {
+        const assessment = receivableDeductionAssessment(row.receivableDeduction);
+        if (amount !== Math.round(assessment.carryingAmount * 100))
+          issues.push(`البند ${index + 1}: مبلغ الحسم لا يطابق القيمة الدفترية للرصيد المدين`);
+        if (!assessment.accepted)
+          issues.push(
+            `البند ${index + 1}: شروط حسم الرصيد المدين غير مكتملة: ${assessment.failedConditions.join("، ")}`,
+          );
+      }
+    }
     if (row.rule === "liability") {
       if (!row.liabilityAddition)
         issues.push(`البند ${index + 1}: أكمل قائمة تحقق إضافة الالتزام للمادتين 29 و30`);
@@ -1014,7 +1126,16 @@ export function zakatWorkpaper(
     if (rule.kind === "profit") profitAdjustmentCents += amount;
     else if (rule.kind === "addition") {
       additionCents += amount;
-      if (row.rule === "liability") liabilityAdditionCents += amount;
+      if (row.rule === "liability") {
+        liabilityAdditionCents += amount;
+        if (
+          row.liabilityAddition &&
+          liabilityAdditionAssessment(row.liabilityAddition).expectedAccountType ===
+            "currentLiability"
+        )
+          currentStatutoryLiabilityAdditionCents += amount;
+        else nonCurrentLiabilityAdditionCents += amount;
+      }
       if (row.rule === "provision" || row.rule === "equityEquivalent")
         equityEquivalentAdditionCents += amount;
     } else deductionCents += amount;
@@ -1043,6 +1164,14 @@ export function zakatWorkpaper(
         issues.push(`البند ${index + 1}: حساب الاستثمار ليس أصلاً`);
       if (row.rule === "investment" && account.type !== "nonCurrentAsset")
         issues.push(`البند ${index + 1}: الاستثمار المحسوم يجب أن يكون مصنفاً غير متداول`);
+      if (row.rule === "receivable" && !isAssetType(account.type))
+        issues.push(`البند ${index + 1}: حساب الرصيد المدين ليس أصلاً`);
+      if (
+        row.rule === "receivable" &&
+        row.receivableDeduction?.category === "governmentOverdue" &&
+        account.type !== "currentAsset"
+      )
+        issues.push(`البند ${index + 1}: المستحق الحكومي المتأخر يجب أن يصنف أصلاً متداولاً`);
       if (
         row.rule === "profit" &&
         (isAssetType(account.type) || isLiabilityType(account.type) || account.type === "equity")
@@ -1052,6 +1181,8 @@ export function zakatWorkpaper(
         allocated.set(account.id, (allocated.get(account.id) ?? 0) + amount);
       if (rule.kind === "deduction" && account.type === "nonCurrentAsset")
         nonCurrentDeductionCents += amount;
+      if (rule.kind === "deduction" && account.type === "currentAsset")
+        currentDeductionCents += amount;
       if (
         (row.rule === "provision" || row.rule === "equityEquivalent") &&
         account.type === "nonCurrentLiability"
@@ -1082,6 +1213,12 @@ export function zakatWorkpaper(
   const totalNonCurrentLiabilitiesCents = accounts
     .filter((account) => account.type === "nonCurrentLiability")
     .reduce((total, account) => total + Math.round(creditBalance(account) * 100), 0);
+  const totalCurrentAssetsCents = accounts
+    .filter((account) => account.type === "currentAsset")
+    .reduce((total, account) => total + Math.round(debitBalance(account) * 100), 0);
+  const totalCurrentLiabilitiesCents = accounts
+    .filter((account) => account.type === "currentLiability")
+    .reduce((total, account) => total + Math.round(creditBalance(account) * 100), 0);
   const eligibleNonCurrentDeductionsCents = Math.min(
     nonCurrentDeductionCents,
     totalNonCurrentAssetsCents,
@@ -1102,14 +1239,25 @@ export function zakatWorkpaper(
     Math.max(liabilityPoolCents - excludedLiabilitiesCents, 0),
     deductionCents,
   );
-  if (liabilityAdditionCents > maximumLiabilityAdditionCents)
+  if (nonCurrentLiabilityAdditionCents > maximumLiabilityAdditionCents)
     issues.push(
       "إضافات الالتزامات المدخلة تتجاوز الحد الأولي وفق تنسيب المادة 25؛ راجع التصنيف وقيم الأصول المحسومة",
     );
-  const allowedLiabilityAdditionCents = Math.min(
-    liabilityAdditionCents,
+  const allowedNonCurrentLiabilityAdditionCents = Math.min(
+    nonCurrentLiabilityAdditionCents,
     maximumLiabilityAdditionCents,
   );
+  const automaticCurrentLiabilityAdditionCents = Math.min(
+    prorateCents(totalCurrentLiabilitiesCents, currentDeductionCents, totalCurrentAssetsCents),
+    currentDeductionCents,
+  );
+  const potentialLiabilityAdditionCents =
+    allowedNonCurrentLiabilityAdditionCents +
+    currentStatutoryLiabilityAdditionCents +
+    automaticCurrentLiabilityAdditionCents;
+  const allowedLiabilityAdditionCents = Math.min(potentialLiabilityAdditionCents, deductionCents);
+  if (potentialLiabilityAdditionCents > deductionCents)
+    issues.push("مجموع إضافات الالتزامات يتجاوز مجموع عناصر الحسم وفق المادة 23");
   const regulatedAdditionCents =
     additionCents - liabilityAdditionCents + allowedLiabilityAdditionCents;
   const calculatedBaseCents =
@@ -1154,6 +1302,11 @@ export function zakatWorkpaper(
       deductionCents,
       profitAdjustmentCents,
       liabilityAdditionCents,
+      nonCurrentLiabilityAdditionCents,
+      currentStatutoryLiabilityAdditionCents,
+      currentDeductionCents,
+      automaticCurrentLiabilityAdditionCents,
+      potentialLiabilityAdditionCents,
       maximumLiabilityAdditionCents,
       allowedLiabilityAdditionCents,
       regulatedAdditionCents,
@@ -1193,6 +1346,12 @@ export function zakatWorkpaper(
       excludedLiabilities: excludedLiabilitiesCents / 100,
       maximumLiabilityAddition: maximumLiabilityAdditionCents / 100,
       enteredLiabilityAddition: liabilityAdditionCents / 100,
+      enteredNonCurrentLiabilityAddition: nonCurrentLiabilityAdditionCents / 100,
+      enteredCurrentStatutoryAddition: currentStatutoryLiabilityAdditionCents / 100,
+      currentAssets: totalCurrentAssetsCents / 100,
+      currentLiabilities: totalCurrentLiabilitiesCents / 100,
+      currentAssetDeductions: currentDeductionCents / 100,
+      automaticCurrentLiabilityAddition: automaticCurrentLiabilityAdditionCents / 100,
       allowedLiabilityAddition: allowedLiabilityAdditionCents / 100,
     },
     baseLimits: {

@@ -7,6 +7,7 @@ import {
   INVESTMENT_CATEGORIES,
   LIABILITY_CATEGORIES,
   PROVISION_CATEGORIES,
+  RECEIVABLE_CATEGORIES,
   EQUITY_EQUIVALENT_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
@@ -18,7 +19,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 12;
+  schemaVersion: 13;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -70,7 +71,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 12,
+    schemaVersion: 13,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -86,6 +87,7 @@ export function createProjectSnapshot(
       ...(row.liabilityAddition ? { liabilityAddition: { ...row.liabilityAddition } } : {}),
       ...(row.provisionAddition ? { provisionAddition: { ...row.provisionAddition } } : {}),
       ...(row.equityEquivalent ? { equityEquivalent: { ...row.equityEquivalent } } : {}),
+      ...(row.receivableDeduction ? { receivableDeduction: { ...row.receivableDeduction } } : {}),
     })),
     zakatProfile: { ...zakatProfile },
     zakatCertification: { ...zakatCertification },
@@ -96,7 +98,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -254,7 +256,26 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
             typeof row["equityEquivalent"]["notSoleControl"] !== "boolean" ||
             typeof row["equityEquivalent"]["authorityDistributionDecision"] !== "boolean" ||
             typeof row["equityEquivalent"]["depositedDuringYear"] !== "boolean" ||
-            typeof row["equityEquivalent"]["classificationBasis"] !== "string")),
+            typeof row["equityEquivalent"]["classificationBasis"] !== "string")) ||
+        (row["receivableDeduction"] !== undefined &&
+          (!record(row["receivableDeduction"]) ||
+            typeof row["receivableDeduction"]["carryingAmount"] !== "string" ||
+            typeof row["receivableDeduction"]["category"] !== "string" ||
+            !Object.hasOwn(RECEIVABLE_CATEGORIES, row["receivableDeduction"]["category"]) ||
+            !["notApplicable", "listed", "unlisted", "singleOwner"].includes(
+              String(row["receivableDeduction"]["borrowerKind"]),
+            ) ||
+            typeof row["receivableDeduction"]["borrowerFinancialStatements"] !== "boolean" ||
+            typeof row["receivableDeduction"]["repaymentTermUnspecified"] !== "boolean" ||
+            typeof row["receivableDeduction"]["returnNotMarketRate"] !== "boolean" ||
+            typeof row["receivableDeduction"]["taxpayerFullControl"] !== "boolean" ||
+            typeof row["receivableDeduction"]["borrowerRegistered"] !== "boolean" ||
+            typeof row["receivableDeduction"]["borrowerSubjectToZakat"] !== "boolean" ||
+            typeof row["receivableDeduction"]["governmentDelayProven"] !== "boolean" ||
+            typeof row["receivableDeduction"]["entitlementDocuments"] !== "boolean" ||
+            typeof row["receivableDeduction"]["classifiedCurrent"] !== "boolean" ||
+            typeof row["receivableDeduction"]["financeLeaseBotProject"] !== "boolean" ||
+            typeof row["receivableDeduction"]["noOffsetApplied"] !== "boolean")),
     )
   )
     throw new Error("بيانات ورقة الزكاة في ملف المشروع غير صالحة");

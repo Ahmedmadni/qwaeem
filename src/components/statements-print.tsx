@@ -25,6 +25,7 @@ import {
   liabilityAdditionAssessment,
   provisionAdditionAssessment,
   equityEquivalentAssessment,
+  receivableDeductionAssessment,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -391,6 +392,19 @@ export const StatementsPrint = forwardRef<
                     {equityEquivalentAssessment(row.equityEquivalent).categoryRule.label} · النتيجة{" "}
                     {equityEquivalentAssessment(row.equityEquivalent).accepted
                       ? "في حكم حقوق الملكية"
+                      : "غير مؤهل"}
+                  </>
+                )}
+                {row.rule === "receivable" && row.receivableDeduction && (
+                  <>
+                    <br />
+                    المواد 31–35:{" "}
+                    {receivableDeductionAssessment(row.receivableDeduction).categoryRule.label} ·
+                    القيمة الدفترية{" "}
+                    {fmt(receivableDeductionAssessment(row.receivableDeduction).carryingAmount)} ·
+                    النتيجة{" "}
+                    {receivableDeductionAssessment(row.receivableDeduction).accepted
+                      ? "حسم مؤهل"
                       : "غير مؤهل"}
                   </>
                 )}
