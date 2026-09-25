@@ -24,6 +24,7 @@ import {
   liabilityAdditionAssessment,
   provisionAdditionAssessment,
   equityEquivalentAssessment,
+  receivableDeductionAssessment,
   zakatRate,
   zakatScope,
   zakatWorkpaper,
@@ -1005,6 +1006,100 @@ test("liability addition requires the closing balance and matching statement cla
   assert.ok(wrongClassification.issues.some((issue) => issue.includes("غير المتداولة")));
 });
 
+function partnerReceivableDetails() {
+  return {
+    carryingAmount: "50,000.00",
+    category: "partnerLoan" as const,
+    borrowerKind: "unlisted" as const,
+    borrowerFinancialStatements: true,
+    repaymentTermUnspecified: true,
+    returnNotMarketRate: true,
+    taxpayerFullControl: true,
+    borrowerRegistered: false,
+    borrowerSubjectToZakat: true,
+    governmentDelayProven: false,
+    entitlementDocuments: false,
+    classifiedCurrent: false,
+    financeLeaseBotProject: false,
+    noOffsetApplied: true,
+  };
+}
+
+test("article 31 allows only qualifying partner receivables from zakat-subject borrowers", () => {
+  assert.equal(receivableDeductionAssessment(partnerReceivableDetails()).accepted, true);
+  assert.equal(
+    receivableDeductionAssessment({
+      ...partnerReceivableDetails(),
+      borrowerKind: "listed",
+    }).accepted,
+    false,
+  );
+  assert.equal(
+    receivableDeductionAssessment({
+      ...partnerReceivableDetails(),
+      borrowerSubjectToZakat: false,
+    }).accepted,
+    false,
+  );
+});
+
+test("articles 32 to 35 enforce government evidence, no offset, and the finance-lease exception", () => {
+  const government = receivableDeductionAssessment({
+    ...partnerReceivableDetails(),
+    category: "governmentOverdue",
+    governmentDelayProven: true,
+    entitlementDocuments: true,
+    classifiedCurrent: true,
+  });
+  assert.equal(government.accepted, true);
+  assert.equal(
+    receivableDeductionAssessment({
+      ...partnerReceivableDetails(),
+      category: "otherLoan",
+    }).accepted,
+    false,
+  );
+  assert.equal(
+    receivableDeductionAssessment({
+      ...partnerReceivableDetails(),
+      category: "financeLeaseAsset",
+      financeLeaseBotProject: false,
+    }).accepted,
+    false,
+  );
+  assert.equal(
+    receivableDeductionAssessment({
+      ...partnerReceivableDetails(),
+      noOffsetApplied: false,
+    }).accepted,
+    false,
+  );
+});
+
+test("article 25 automatically adds current liabilities when a current asset is deducted", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "government-receivable-32",
+    rule: "receivable",
+    amount: "50,000.00",
+    accountId: DEFAULT_ACCOUNTS[1]!.id,
+    evidence: "مطالبة حكومية وإثبات تأخر الصرف",
+    reviewed: true,
+    receivableDeduction: {
+      ...partnerReceivableDetails(),
+      category: "governmentOverdue",
+      governmentDelayProven: true,
+      entitlementDocuments: true,
+      classifiedCurrent: true,
+    },
+  };
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row]);
+  assert.equal(result.liabilityAllocation.currentAssets, 456_000);
+  assert.equal(result.liabilityAllocation.currentLiabilities, 198_000);
+  assert.equal(result.liabilityAllocation.currentAssetDeductions, 50_000);
+  assert.equal(result.liabilityAllocation.automaticCurrentLiabilityAddition, 21_710.53);
+  assert.ok(!result.issues.some((issue) => issue.includes("شروط حسم الرصيد المدين")));
+});
+
 test("reconciliation warns on excessive or wrongly classified balance-sheet items", () => {
   const id = DEFAULT_ACCOUNTS[3]!.id;
   const rows: ZakatWorkpaperRow[] = [
@@ -1440,6 +1535,29 @@ test("project backups preserve and validate liability and equity classification 
   (invalid.zakatRows as unknown[]).push({
     ...rows[0],
     liabilityAddition: { ...rows[0]!.liabilityAddition, category: "unknown" },
+  });
+  assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
+});
+
+test("project backups preserve and validate receivable deduction reviews", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "receivable-backup",
+    rule: "receivable",
+    amount: "50,000.00",
+    accountId: DEFAULT_ACCOUNTS[1]!.id,
+    evidence: "ملف قرض الشريك",
+    reviewed: true,
+    receivableDeduction: partnerReceivableDetails(),
+  };
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
+  );
+  assert.deepEqual(restored.zakatRows[0]!.receivableDeduction, row.receivableDeduction);
+
+  const invalid = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  (invalid.zakatRows as unknown[]).push({
+    ...row,
+    receivableDeduction: { ...row.receivableDeduction, category: "unknown" },
   });
   assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
 });

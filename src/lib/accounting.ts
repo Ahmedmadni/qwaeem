@@ -15,6 +15,7 @@ import {
   liabilityAdditionAssessment,
   provisionAdditionAssessment,
   equityEquivalentAssessment,
+  receivableDeductionAssessment,
   zakatWorkpaper,
   type ZakatCertification,
   type ZakatProfile,
@@ -588,6 +589,11 @@ export function exportWorkbook(
       r2(zakatPaper.liabilityAllocation.maximumLiabilityAddition),
     ],
     ["إضافات الالتزامات المدخلة", r2(zakatPaper.liabilityAllocation.enteredLiabilityAddition)],
+    ["حسميات الأصول المتداولة", r2(zakatPaper.liabilityAllocation.currentAssetDeductions)],
+    [
+      "إضافة الالتزامات المتداولة التلقائية",
+      r2(zakatPaper.liabilityAllocation.automaticCurrentLiabilityAddition),
+    ],
     [
       "إضافات الالتزامات المقبولة في الحساب الأولي",
       r2(zakatPaper.liabilityAllocation.allowedLiabilityAddition),
@@ -644,6 +650,10 @@ export function exportWorkbook(
       if (row.rule === "equityEquivalent" && row.equityEquivalent) {
         const assessment = equityEquivalentAssessment(row.equityEquivalent);
         details = `الفئة: ${assessment.categoryRule.label}؛ رصيد آخر المدة: ${r2(assessment.closingBalance)}؛ النتيجة: ${assessment.accepted ? "في حكم حقوق الملكية" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
+      }
+      if (row.rule === "receivable" && row.receivableDeduction) {
+        const assessment = receivableDeductionAssessment(row.receivableDeduction);
+        details = `الفئة: ${assessment.categoryRule.label}؛ القيمة الدفترية: ${r2(assessment.carryingAmount)}؛ النتيجة: ${assessment.accepted ? "مؤهل" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
       }
       return [
         row.rule === "profit"
