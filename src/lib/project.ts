@@ -4,6 +4,7 @@ import {
   DEFAULT_ZAKAT_CERTIFICATION,
   EXPENSE_CATEGORIES,
   FIXED_ASSET_CATEGORIES,
+  INVESTMENT_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   zakatWorkpaper,
@@ -14,7 +15,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 10;
+  schemaVersion: 11;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -66,7 +67,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 10,
+    schemaVersion: 11,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -78,6 +79,7 @@ export function createProjectSnapshot(
       ...(row.badDebt ? { badDebt: { ...row.badDebt } } : {}),
       ...(row.fixedAssetDeduction ? { fixedAssetDeduction: { ...row.fixedAssetDeduction } } : {}),
       ...(row.intangibleDeduction ? { intangibleDeduction: { ...row.intangibleDeduction } } : {}),
+      ...(row.investmentDeduction ? { investmentDeduction: { ...row.investmentDeduction } } : {}),
     })),
     zakatProfile: { ...zakatProfile },
     zakatCertification: { ...zakatCertification },
@@ -88,7 +90,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -190,7 +192,26 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
           (!record(row["intangibleDeduction"]) ||
             typeof row["intangibleDeduction"]["netBookValue"] !== "string" ||
             typeof row["intangibleDeduction"]["listedInStatements"] !== "boolean" ||
-            typeof row["intangibleDeduction"]["heldForNonTrading"] !== "boolean")),
+            typeof row["intangibleDeduction"]["heldForNonTrading"] !== "boolean")) ||
+        (row["investmentDeduction"] !== undefined &&
+          (!record(row["investmentDeduction"]) ||
+            typeof row["investmentDeduction"]["carryingAmount"] !== "string" ||
+            typeof row["investmentDeduction"]["category"] !== "string" ||
+            !Object.hasOwn(INVESTMENT_CATEGORIES, row["investmentDeduction"]["category"]) ||
+            typeof row["investmentDeduction"]["classifiedNonCurrent"] !== "boolean" ||
+            typeof row["investmentDeduction"]["heldForNonTrading"] !== "boolean" ||
+            typeof row["investmentDeduction"]["investeeRegistered"] !== "boolean" ||
+            typeof row["investmentDeduction"]["investeeSubjectToZakat"] !== "boolean" ||
+            typeof row["investmentDeduction"]["zakatPaidSeparately"] !== "boolean" ||
+            typeof row["investmentDeduction"]["auditorCertified"] !== "boolean" ||
+            typeof row["investmentDeduction"]["minimumBaseApplied"] !== "boolean" ||
+            typeof row["investmentDeduction"]["fundOwnerZakatIncluded"] !== "boolean" ||
+            typeof row["investmentDeduction"]["whollyOwnedByZakatTaxpayers"] !== "boolean" ||
+            typeof row["investmentDeduction"]["article46Alternative"] !== "boolean" ||
+            typeof row["investmentDeduction"]["ownershipPercent"] !== "string" ||
+            typeof row["investmentDeduction"]["unableCalculateZakat"] !== "boolean" ||
+            typeof row["investmentDeduction"]["unableAccessDetails"] !== "boolean" ||
+            typeof row["investmentDeduction"]["unableProvideAuditor"] !== "boolean")),
     )
   )
     throw new Error("بيانات ورقة الزكاة في ملف المشروع غير صالحة");

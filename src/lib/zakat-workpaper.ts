@@ -27,7 +27,11 @@ export const ZAKAT_RULES = {
     kind: "deduction",
     article: "26، 50",
   },
-  investment: { label: "استثمارات قابلة للنظر في الحسم", kind: "deduction", article: "26، 43–45" },
+  investment: {
+    label: "استثمارات قابلة للنظر في الحسم",
+    kind: "deduction",
+    article: "26، 42–47، 77",
+  },
 } as const;
 
 export type ZakatRule = keyof typeof ZAKAT_RULES;
@@ -166,6 +170,39 @@ export interface IntangibleDeductionDetails {
   heldForNonTrading: boolean;
 }
 
+export const INVESTMENT_CATEGORIES = {
+  localEntity: { label: "استثمار في منشأة داخل المملكة", article: "43" },
+  foreignEntity: { label: "استثمار في منشأة خارج المملكة", article: "44، 46" },
+  domesticFund: { label: "وحدات في صندوق استثمار داخل المملكة", article: "45، 77" },
+  financeFund: { label: "وحدات في صندوق تمويل", article: "42، 45" },
+  nonSubjectEntity: { label: "استثمار في منشأة غير خاضعة للزكاة", article: "47" },
+  foreignWhollyZakatOwned: {
+    label: "منشأة أجنبية مملوكة بالكامل لمكلفين خاضعين للزكاة",
+    article: "43، 47",
+  },
+} as const;
+
+export type InvestmentCategory = keyof typeof INVESTMENT_CATEGORIES;
+
+export interface InvestmentDeductionDetails {
+  carryingAmount: string;
+  category: InvestmentCategory;
+  classifiedNonCurrent: boolean;
+  heldForNonTrading: boolean;
+  investeeRegistered: boolean;
+  investeeSubjectToZakat: boolean;
+  zakatPaidSeparately: boolean;
+  auditorCertified: boolean;
+  minimumBaseApplied: boolean;
+  fundOwnerZakatIncluded: boolean;
+  whollyOwnedByZakatTaxpayers: boolean;
+  article46Alternative: boolean;
+  ownershipPercent: string;
+  unableCalculateZakat: boolean;
+  unableAccessDetails: boolean;
+  unableProvideAuditor: boolean;
+}
+
 export interface BadDebtDetails {
   debtAmount: string;
   annualRevenue: string;
@@ -217,6 +254,25 @@ export const EMPTY_INTANGIBLE_DEDUCTION: IntangibleDeductionDetails = {
   netBookValue: "0.00",
   listedInStatements: false,
   heldForNonTrading: false,
+};
+
+export const EMPTY_INVESTMENT_DEDUCTION: InvestmentDeductionDetails = {
+  carryingAmount: "0.00",
+  category: "localEntity",
+  classifiedNonCurrent: false,
+  heldForNonTrading: false,
+  investeeRegistered: false,
+  investeeSubjectToZakat: false,
+  zakatPaidSeparately: false,
+  auditorCertified: false,
+  minimumBaseApplied: false,
+  fundOwnerZakatIncluded: false,
+  whollyOwnedByZakatTaxpayers: false,
+  article46Alternative: false,
+  ownershipPercent: "0.00",
+  unableCalculateZakat: false,
+  unableAccessDetails: false,
+  unableProvideAuditor: false,
 };
 
 export const EMPTY_BAD_DEBT: BadDebtDetails = {
@@ -332,6 +388,7 @@ export interface ZakatWorkpaperRow {
   badDebt?: BadDebtDetails;
   fixedAssetDeduction?: FixedAssetDeductionDetails;
   intangibleDeduction?: IntangibleDeductionDetails;
+  investmentDeduction?: InvestmentDeductionDetails;
 }
 
 export function financialPeriodDays(company: CompanyProfile): number {
@@ -472,6 +529,71 @@ export function intangibleDeductionAssessment(details: IntangibleDeductionDetail
   if (!details.heldForNonTrading) failedConditions.push("الأصل محتفظ به لغير غرض المتاجرة");
   return {
     netBookValue: netBookValueCents / 100,
+    accepted: failedConditions.length === 0,
+    failedConditions,
+  };
+}
+
+export function investmentDeductionAssessment(details: InvestmentDeductionDetails) {
+  const carryingAmountCents = cents(details.carryingAmount);
+  const categoryRule = INVESTMENT_CATEGORIES[details.category];
+  const failedConditions: string[] = [];
+  if (carryingAmountCents <= 0) failedConditions.push("القيمة الدفترية أكبر من صفر");
+  if (!details.classifiedNonCurrent)
+    failedConditions.push("الاستثمار مصنف أصلاً غير متداول في القوائم المالية");
+  if (!details.heldForNonTrading)
+    failedConditions.push("الاستثمار محتفظ به لغير غرض المتاجرة وفق مؤشرات المادة 42");
+
+  if (details.category === "localEntity") {
+    if (!details.investeeRegistered)
+      failedConditions.push("المنشأة المستثمر فيها مسجلة لدى الهيئة");
+    if (!details.investeeSubjectToZakat)
+      failedConditions.push("المنشأة المستثمر فيها خاضعة لجباية الزكاة");
+  }
+  if (details.category === "foreignEntity") {
+    if (details.article46Alternative) {
+      const ownershipPercent = parseAmount(details.ownershipPercent);
+      if (ownershipPercent < 0 || ownershipPercent >= 50)
+        failedConditions.push("نسبة الملكية أقل من 50% للمسار البديل في المادة 46");
+      if (!details.unableCalculateZakat)
+        failedConditions.push("تعذر حساب الزكاة وفق أحكام اللائحة");
+      if (!details.unableAccessDetails)
+        failedConditions.push("تعذر الوصول إلى البيانات التفصيلية للمنشأة المستثمر فيها");
+      if (!details.unableProvideAuditor)
+        failedConditions.push("تعذر تزويد المحاسب القانوني بالبيانات التفصيلية");
+    } else {
+      if (!details.zakatPaidSeparately)
+        failedConditions.push("حُسبت وسُددت زكاة الاستثمار الأجنبي بشكل مستقل");
+      if (!details.auditorCertified)
+        failedConditions.push("احتساب الاستثمار الأجنبي معتمد من محاسب قانوني مرخص");
+      if (!details.minimumBaseApplied)
+        failedConditions.push("رُوعي الحد الأدنى للوعاء وفق المادة 27");
+    }
+  }
+  if (details.category === "domesticFund") {
+    if (!details.zakatPaidSeparately)
+      failedConditions.push("حُسبت وسُددت زكاة مالك الوحدة عن استثمار الصندوق");
+    if (!details.auditorCertified)
+      failedConditions.push("القوائم أو الشهادة معتمدة من محاسب قانوني مرخص");
+    if (!details.fundOwnerZakatIncluded)
+      failedConditions.push("القوائم أو الشهادة تتضمن احتساب زكاة مالك الوحدة");
+  }
+  if (details.category === "nonSubjectEntity") {
+    if (!details.zakatPaidSeparately)
+      failedConditions.push("حُسبت وسُددت زكاة الاستثمار بشكل مستقل");
+    if (!details.auditorCertified) failedConditions.push("الاحتساب معتمد من محاسب قانوني مرخص");
+    if (!details.minimumBaseApplied)
+      failedConditions.push("رُوعي الحد الأدنى للوعاء وفق المادة 27");
+  }
+  if (details.category === "foreignWhollyZakatOwned") {
+    if (!details.whollyOwnedByZakatTaxpayers)
+      failedConditions.push("المنشأة الأجنبية مملوكة بالكامل لمكلفين خاضعين للزكاة");
+    if (!details.investeeSubjectToZakat)
+      failedConditions.push("تحققت معاملة الاستثمار المحلي وشروط الخضوع الزكوي للمستثمر فيها");
+  }
+  return {
+    carryingAmount: carryingAmountCents / 100,
+    categoryRule,
     accepted: failedConditions.length === 0,
     failedConditions,
   };
@@ -636,6 +758,19 @@ export function zakatWorkpaper(
         if (!assessment.accepted)
           issues.push(
             `البند ${index + 1}: شروط حسم الأصل غير الملموس غير مكتملة: ${assessment.failedConditions.join("، ")}`,
+          );
+      }
+    }
+    if (row.rule === "investment") {
+      if (!row.investmentDeduction)
+        issues.push(`البند ${index + 1}: أكمل قائمة تحقق حسم الاستثمار للمواد 42–47`);
+      else {
+        const assessment = investmentDeductionAssessment(row.investmentDeduction);
+        if (amount !== Math.round(assessment.carryingAmount * 100))
+          issues.push(`البند ${index + 1}: مبلغ الحسم لا يطابق القيمة الدفترية للاستثمار`);
+        if (!assessment.accepted)
+          issues.push(
+            `البند ${index + 1}: شروط حسم الاستثمار غير مكتملة: ${assessment.failedConditions.join("، ")}`,
           );
       }
     }

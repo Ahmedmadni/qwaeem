@@ -33,8 +33,10 @@ import {
   EMPTY_EXPENSE_ACCEPTANCE,
   EMPTY_FIXED_ASSET_DEDUCTION,
   EMPTY_INTANGIBLE_DEDUCTION,
+  EMPTY_INVESTMENT_DEDUCTION,
   EXPENSE_CATEGORIES,
   FIXED_ASSET_CATEGORIES,
+  INVESTMENT_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
@@ -45,6 +47,7 @@ import {
   expenseAcceptanceAssessment,
   fixedAssetDeductionAssessment,
   intangibleDeductionAssessment,
+  investmentDeductionAssessment,
   zakatWorkpaper,
   type Article60Details,
   type Article61Details,
@@ -53,6 +56,7 @@ import {
   type ExpenseAcceptanceDetails,
   type FixedAssetDeductionDetails,
   type IntangibleDeductionDetails,
+  type InvestmentDeductionDetails,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -126,6 +130,15 @@ function safeIntangibleDeduction(details?: IntangibleDeductionDetails) {
   if (!details) return null;
   try {
     return intangibleDeductionAssessment(details);
+  } catch {
+    return null;
+  }
+}
+
+function safeInvestmentDeduction(details?: InvestmentDeductionDetails) {
+  if (!details) return null;
+  try {
+    return investmentDeductionAssessment(details);
   } catch {
     return null;
   }
@@ -1068,6 +1081,47 @@ function BalanceTab({ bs }: { bs: ReturnType<typeof balanceSheet> }) {
 
 /* ---------- الإقرار الزكوي ---------- */
 
+type InvestmentBooleanKey =
+  | "investeeRegistered"
+  | "investeeSubjectToZakat"
+  | "zakatPaidSeparately"
+  | "auditorCertified"
+  | "minimumBaseApplied"
+  | "fundOwnerZakatIncluded"
+  | "whollyOwnedByZakatTaxpayers"
+  | "unableCalculateZakat"
+  | "unableAccessDetails"
+  | "unableProvideAuditor";
+
+function InvestmentChecks({
+  details,
+  checks,
+  onChange,
+}: {
+  details: InvestmentDeductionDetails;
+  checks: readonly (readonly [InvestmentBooleanKey, string])[];
+  onChange: (changes: Partial<InvestmentDeductionDetails>) => void;
+}) {
+  return (
+    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      {checks.map(([key, label]) => (
+        <label
+          key={key}
+          className="flex items-start gap-2 rounded-lg border border-violet-100 bg-white p-2 text-xs"
+        >
+          <input
+            type="checkbox"
+            checked={details[key]}
+            onChange={(event) => onChange({ [key]: event.target.checked })}
+            className="mt-0.5"
+          />
+          <span>{label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function ProfileSelect({
   label,
   value,
@@ -1140,6 +1194,7 @@ function ZakatTab({
           badDebt: _badDebt,
           fixedAssetDeduction: _fixedAssetDeduction,
           intangibleDeduction: _intangibleDeduction,
+          investmentDeduction: _investmentDeduction,
           ...base
         } = item;
         return {
@@ -1238,6 +1293,20 @@ function ZakatTab({
     patch(row.id, {
       intangibleDeduction,
       amount: intangibleDeduction.netBookValue,
+      reviewed: false,
+    });
+  };
+  const updateInvestmentDeduction = (
+    row: ZakatWorkpaperRow,
+    changes: Partial<InvestmentDeductionDetails>,
+  ) => {
+    const investmentDeduction = {
+      ...(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION),
+      ...changes,
+    };
+    patch(row.id, {
+      investmentDeduction,
+      amount: investmentDeduction.carryingAmount,
       reviewed: false,
     });
   };
@@ -1427,6 +1496,7 @@ function ZakatTab({
                             badDebt: _badDebt,
                             fixedAssetDeduction: _fixedAssetDeduction,
                             intangibleDeduction: _intangibleDeduction,
+                            investmentDeduction: _investmentDeduction,
                             ...base
                           } = item;
                           const next = {
@@ -1458,6 +1528,14 @@ function ZakatTab({
                               intangibleDeduction: {
                                 ...EMPTY_INTANGIBLE_DEDUCTION,
                                 netBookValue: positiveAmount,
+                              },
+                            };
+                          if (rule === "investment")
+                            return {
+                              ...next,
+                              investmentDeduction: {
+                                ...EMPTY_INVESTMENT_DEDUCTION,
+                                carryingAmount: positiveAmount,
                               },
                             };
                           return next;
@@ -1502,6 +1580,7 @@ function ZakatTab({
                     readOnly={
                       row.rule === "fixedAsset" ||
                       row.rule === "intangible" ||
+                      row.rule === "investment" ||
                       row.profitType === "unreportedRevenue" ||
                       row.profitType === "overstatedExpense" ||
                       row.profitType === "unsupportedExpense" ||
@@ -2012,6 +2091,190 @@ function ZakatTab({
                       {safeIntangibleDeduction(row.intangibleDeduction)!.accepted
                         ? "حسم مؤهل"
                         : `غير مؤهل: ${safeIntangibleDeduction(row.intangibleDeduction)!.failedConditions.join("، ")}`}
+                    </p>
+                  )}
+                </div>
+              )}
+              {row.rule === "investment" && (
+                <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3">
+                  <p className="text-xs font-bold text-violet-900">
+                    فحص حسم الاستثمار — المواد 42–47 و77
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-semibold">
+                      القيمة الدفترية الظاهرة في القوائم (ر.س)
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={
+                          (row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).carryingAmount
+                        }
+                        onChange={(event) =>
+                          updateInvestmentDeduction(row, { carryingAmount: event.target.value })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      نوع الاستثمار
+                      <select
+                        value={(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category}
+                        onChange={(event) =>
+                          updateInvestmentDeduction(row, {
+                            category: event.target.value as InvestmentDeductionDetails["category"],
+                            article46Alternative: false,
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      >
+                        {Object.entries(INVESTMENT_CATEGORIES).map(([key, category]) => (
+                          <option key={key} value={key}>
+                            {category.label} (مادة {category.article})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {(
+                      [
+                        ["classifiedNonCurrent", "مصنف أصلاً غير متداول في القوائم المالية"],
+                        ["heldForNonTrading", "محتفظ به لغير غرض المتاجرة وفق مؤشرات المادة 42"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label
+                        key={key}
+                        className="flex items-start gap-2 rounded-lg border border-violet-100 bg-white p-2 text-xs"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)[key]}
+                          onChange={(event) =>
+                            updateInvestmentDeduction(row, { [key]: event.target.checked })
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
+                    "localEntity" && (
+                    <InvestmentChecks
+                      details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
+                      checks={[
+                        ["investeeRegistered", "المنشأة المستثمر فيها مسجلة لدى الهيئة"],
+                        ["investeeSubjectToZakat", "المنشأة المستثمر فيها خاضعة لجباية الزكاة"],
+                      ]}
+                      onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                    />
+                  )}
+                  {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
+                    "foreignEntity" && (
+                    <>
+                      <label className="mt-2 flex items-start gap-2 rounded-lg border border-violet-100 bg-white p-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={
+                            (row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)
+                              .article46Alternative
+                          }
+                          onChange={(event) =>
+                            updateInvestmentDeduction(row, {
+                              article46Alternative: event.target.checked,
+                            })
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>تطبيق المسار البديل للمادة 46 لتعذر الاحتساب التفصيلي</span>
+                      </label>
+                      {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)
+                        .article46Alternative ? (
+                        <>
+                          <label className="mt-2 block text-xs font-semibold">
+                            نسبة الملكية (%)
+                            <input
+                              inputMode="decimal"
+                              dir="ltr"
+                              value={
+                                (row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)
+                                  .ownershipPercent
+                              }
+                              onChange={(event) =>
+                                updateInvestmentDeduction(row, {
+                                  ownershipPercent: event.target.value,
+                                })
+                              }
+                              className="mt-1 w-full rounded-lg border p-2"
+                            />
+                          </label>
+                          <InvestmentChecks
+                            details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
+                            checks={[
+                              ["unableCalculateZakat", "تعذر حساب الزكاة وفق أحكام اللائحة"],
+                              [
+                                "unableAccessDetails",
+                                "تعذر الوصول للبيانات التفصيلية للمستثمر فيها",
+                              ],
+                              ["unableProvideAuditor", "تعذر تزويد المحاسب القانوني بالبيانات"],
+                            ]}
+                            onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                          />
+                        </>
+                      ) : (
+                        <InvestmentChecks
+                          details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
+                          checks={[
+                            ["zakatPaidSeparately", "حُسبت وسُددت الزكاة عن الاستثمار مستقلاً"],
+                            ["auditorCertified", "الاحتساب معتمد من محاسب قانوني مرخص"],
+                            ["minimumBaseApplied", "رُوعي الحد الأدنى للوعاء وفق المادة 27"],
+                          ]}
+                          onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                        />
+                      )}
+                    </>
+                  )}
+                  {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
+                    "domesticFund" && (
+                    <InvestmentChecks
+                      details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
+                      checks={[
+                        ["zakatPaidSeparately", "حُسبت وسُددت زكاة مالك الوحدة عن الاستثمار"],
+                        ["auditorCertified", "القوائم أو الشهادة معتمدة من محاسب قانوني"],
+                        ["fundOwnerZakatIncluded", "تتضمن القوائم أو الشهادة احتساب زكاة المالك"],
+                      ]}
+                      onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                    />
+                  )}
+                  {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
+                    "nonSubjectEntity" && (
+                    <InvestmentChecks
+                      details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
+                      checks={[
+                        ["zakatPaidSeparately", "حُسبت وسُددت زكاة الاستثمار مستقلاً"],
+                        ["auditorCertified", "الاحتساب معتمد من محاسب قانوني مرخص"],
+                        ["minimumBaseApplied", "رُوعي الحد الأدنى للوعاء وفق المادة 27"],
+                      ]}
+                      onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                    />
+                  )}
+                  {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
+                    "foreignWhollyZakatOwned" && (
+                    <InvestmentChecks
+                      details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
+                      checks={[
+                        ["whollyOwnedByZakatTaxpayers", "مملوكة بالكامل لمكلفين خاضعين للزكاة"],
+                        ["investeeSubjectToZakat", "تحققت معاملة الاستثمار المحلي وشروط الخضوع"],
+                      ]}
+                      onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                    />
+                  )}
+                  {safeInvestmentDeduction(row.investmentDeduction) && (
+                    <p className="mt-2 text-xs text-violet-900">
+                      النتيجة:{" "}
+                      {safeInvestmentDeduction(row.investmentDeduction)!.accepted
+                        ? "حسم مؤهل"
+                        : `غير مؤهل: ${safeInvestmentDeduction(row.investmentDeduction)!.failedConditions.join("، ")}`}
                     </p>
                   )}
                 </div>

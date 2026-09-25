@@ -21,6 +21,7 @@ import {
   expenseAcceptanceAssessment,
   fixedAssetDeductionAssessment,
   intangibleDeductionAssessment,
+  investmentDeductionAssessment,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -339,6 +340,19 @@ export const StatementsPrint = forwardRef<
                     {fmt(intangibleDeductionAssessment(row.intangibleDeduction).netBookValue)} ·
                     النتيجة{" "}
                     {intangibleDeductionAssessment(row.intangibleDeduction).accepted
+                      ? "حسم مؤهل"
+                      : "غير مؤهل"}
+                  </>
+                )}
+                {row.rule === "investment" && row.investmentDeduction && (
+                  <>
+                    <br />
+                    المواد 42–47:{" "}
+                    {investmentDeductionAssessment(row.investmentDeduction).categoryRule.label} ·
+                    القيمة الدفترية{" "}
+                    {fmt(investmentDeductionAssessment(row.investmentDeduction).carryingAmount)} ·
+                    النتيجة{" "}
+                    {investmentDeductionAssessment(row.investmentDeduction).accepted
                       ? "حسم مؤهل"
                       : "غير مؤهل"}
                   </>

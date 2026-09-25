@@ -11,6 +11,7 @@ import {
   expenseAcceptanceAssessment,
   fixedAssetDeductionAssessment,
   intangibleDeductionAssessment,
+  investmentDeductionAssessment,
   zakatWorkpaper,
   type ZakatCertification,
   type ZakatProfile,
@@ -624,6 +625,10 @@ export function exportWorkbook(
       if (row.rule === "intangible" && row.intangibleDeduction) {
         const assessment = intangibleDeductionAssessment(row.intangibleDeduction);
         details = `صافي القيمة: ${r2(assessment.netBookValue)}؛ النتيجة: ${assessment.accepted ? "مؤهل" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
+      }
+      if (row.rule === "investment" && row.investmentDeduction) {
+        const assessment = investmentDeductionAssessment(row.investmentDeduction);
+        details = `الفئة: ${assessment.categoryRule.label}؛ القيمة الدفترية: ${r2(assessment.carryingAmount)}؛ النتيجة: ${assessment.accepted ? "مؤهل" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
       }
       return [
         row.rule === "profit"
