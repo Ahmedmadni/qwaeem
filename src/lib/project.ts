@@ -3,6 +3,7 @@ import {
   DEFAULT_ZAKAT_PROFILE,
   DEFAULT_ZAKAT_CERTIFICATION,
   EXPENSE_CATEGORIES,
+  FIXED_ASSET_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   zakatWorkpaper,
@@ -13,7 +14,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 9;
+  schemaVersion: 10;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -65,7 +66,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 9,
+    schemaVersion: 10,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -75,6 +76,8 @@ export function createProjectSnapshot(
       ...(row.expenseAcceptance ? { expenseAcceptance: { ...row.expenseAcceptance } } : {}),
       ...(row.article64 ? { article64: { ...row.article64 } } : {}),
       ...(row.badDebt ? { badDebt: { ...row.badDebt } } : {}),
+      ...(row.fixedAssetDeduction ? { fixedAssetDeduction: { ...row.fixedAssetDeduction } } : {}),
+      ...(row.intangibleDeduction ? { intangibleDeduction: { ...row.intangibleDeduction } } : {}),
     })),
     zakatProfile: { ...zakatProfile },
     zakatCertification: { ...zakatCertification },
@@ -85,7 +88,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -166,7 +169,28 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
             typeof row["badDebt"]["revenueRecognized"] !== "boolean" ||
             typeof row["badDebt"]["businessRelated"] !== "boolean" ||
             typeof row["badDebt"]["notRelatedParty"] !== "boolean" ||
-            typeof row["badDebt"]["finalInsolvencyJudgment"] !== "boolean")),
+            typeof row["badDebt"]["finalInsolvencyJudgment"] !== "boolean")) ||
+        (row["fixedAssetDeduction"] !== undefined &&
+          (!record(row["fixedAssetDeduction"]) ||
+            typeof row["fixedAssetDeduction"]["netBookValue"] !== "string" ||
+            typeof row["fixedAssetDeduction"]["category"] !== "string" ||
+            !Object.hasOwn(FIXED_ASSET_CATEGORIES, row["fixedAssetDeduction"]["category"]) ||
+            typeof row["fixedAssetDeduction"]["listedInStatements"] !== "boolean" ||
+            typeof row["fixedAssetDeduction"]["heldForUse"] !== "boolean" ||
+            typeof row["fixedAssetDeduction"]["registeredToTaxpayer"] !== "boolean" ||
+            ![
+              "none",
+              "transferObstacle",
+              "businessUse",
+              "capitalContribution",
+              "recognizedIncomeExpense",
+            ].includes(String(row["fixedAssetDeduction"]["unregisteredException"])) ||
+            typeof row["fixedAssetDeduction"]["categoryConditionsVerified"] !== "boolean")) ||
+        (row["intangibleDeduction"] !== undefined &&
+          (!record(row["intangibleDeduction"]) ||
+            typeof row["intangibleDeduction"]["netBookValue"] !== "string" ||
+            typeof row["intangibleDeduction"]["listedInStatements"] !== "boolean" ||
+            typeof row["intangibleDeduction"]["heldForNonTrading"] !== "boolean")),
     )
   )
     throw new Error("بيانات ورقة الزكاة في ملف المشروع غير صالحة");

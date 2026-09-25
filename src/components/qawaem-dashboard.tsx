@@ -31,7 +31,10 @@ import {
   EMPTY_ARTICLE_64,
   EMPTY_BAD_DEBT,
   EMPTY_EXPENSE_ACCEPTANCE,
+  EMPTY_FIXED_ASSET_DEDUCTION,
+  EMPTY_INTANGIBLE_DEDUCTION,
   EXPENSE_CATEGORIES,
+  FIXED_ASSET_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
@@ -40,12 +43,16 @@ import {
   article64Calculation,
   badDebtAssessment,
   expenseAcceptanceAssessment,
+  fixedAssetDeductionAssessment,
+  intangibleDeductionAssessment,
   zakatWorkpaper,
   type Article60Details,
   type Article61Details,
   type Article64Details,
   type BadDebtDetails,
   type ExpenseAcceptanceDetails,
+  type FixedAssetDeductionDetails,
+  type IntangibleDeductionDetails,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -101,6 +108,24 @@ function safeArticle64(details?: Article64Details) {
   if (!details) return null;
   try {
     return article64Calculation(details);
+  } catch {
+    return null;
+  }
+}
+
+function safeFixedAssetDeduction(details?: FixedAssetDeductionDetails) {
+  if (!details) return null;
+  try {
+    return fixedAssetDeductionAssessment(details);
+  } catch {
+    return null;
+  }
+}
+
+function safeIntangibleDeduction(details?: IntangibleDeductionDetails) {
+  if (!details) return null;
+  try {
+    return intangibleDeductionAssessment(details);
   } catch {
     return null;
   }
@@ -1113,6 +1138,8 @@ function ZakatTab({
           expenseAcceptance: _expenseAcceptance,
           article64: _article64,
           badDebt: _badDebt,
+          fixedAssetDeduction: _fixedAssetDeduction,
+          intangibleDeduction: _intangibleDeduction,
           ...base
         } = item;
         return {
@@ -1185,6 +1212,34 @@ function ZakatTab({
       /* يبقى الإدخال الخام ظاهراً حتى يكتمل رقماً صالحاً */
     }
     patch(row.id, { article64, amount, reviewed: false });
+  };
+  const updateFixedAssetDeduction = (
+    row: ZakatWorkpaperRow,
+    changes: Partial<FixedAssetDeductionDetails>,
+  ) => {
+    const fixedAssetDeduction = {
+      ...(row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION),
+      ...changes,
+    };
+    patch(row.id, {
+      fixedAssetDeduction,
+      amount: fixedAssetDeduction.netBookValue,
+      reviewed: false,
+    });
+  };
+  const updateIntangibleDeduction = (
+    row: ZakatWorkpaperRow,
+    changes: Partial<IntangibleDeductionDetails>,
+  ) => {
+    const intangibleDeduction = {
+      ...(row.intangibleDeduction ?? EMPTY_INTANGIBLE_DEDUCTION),
+      ...changes,
+    };
+    patch(row.id, {
+      intangibleDeduction,
+      amount: intangibleDeduction.netBookValue,
+      reviewed: false,
+    });
   };
   return (
     <div className="space-y-4">
@@ -1359,19 +1414,7 @@ function ZakatTab({
                     value={row.rule}
                     onChange={(e) => {
                       const rule = e.target.value as ZakatWorkpaperRow["rule"];
-                      if (rule === "profit") {
-                        patch(row.id, {
-                          rule,
-                          profitType: "unsupportedExpense",
-                          expenseAcceptance: {
-                            ...EMPTY_EXPENSE_ACCEPTANCE,
-                            expenseAmount: parseAmount(row.amount) < 0 ? "0.00" : row.amount,
-                          },
-                          amount: parseAmount(row.amount) < 0 ? "0.00" : row.amount,
-                          reviewed: false,
-                        });
-                        return;
-                      }
+                      const positiveAmount = parseAmount(row.amount) < 0 ? "0.00" : row.amount;
                       onChange(
                         rows.map((item) => {
                           if (item.id !== row.id) return item;
@@ -1382,14 +1425,42 @@ function ZakatTab({
                             expenseAcceptance: _expenseAcceptance,
                             article64: _article64,
                             badDebt: _badDebt,
-                            ...withoutProfitType
+                            fixedAssetDeduction: _fixedAssetDeduction,
+                            intangibleDeduction: _intangibleDeduction,
+                            ...base
                           } = item;
-                          return {
-                            ...withoutProfitType,
+                          const next = {
+                            ...base,
                             rule,
-                            amount: parseAmount(item.amount) < 0 ? "0.00" : item.amount,
+                            amount: positiveAmount,
                             reviewed: false,
                           };
+                          if (rule === "profit")
+                            return {
+                              ...next,
+                              profitType: "unsupportedExpense" as const,
+                              expenseAcceptance: {
+                                ...EMPTY_EXPENSE_ACCEPTANCE,
+                                expenseAmount: positiveAmount,
+                              },
+                            };
+                          if (rule === "fixedAsset")
+                            return {
+                              ...next,
+                              fixedAssetDeduction: {
+                                ...EMPTY_FIXED_ASSET_DEDUCTION,
+                                netBookValue: positiveAmount,
+                              },
+                            };
+                          if (rule === "intangible")
+                            return {
+                              ...next,
+                              intangibleDeduction: {
+                                ...EMPTY_INTANGIBLE_DEDUCTION,
+                                netBookValue: positiveAmount,
+                              },
+                            };
+                          return next;
                         }),
                       );
                     }}
@@ -1429,6 +1500,8 @@ function ZakatTab({
                     dir="ltr"
                     value={row.amount}
                     readOnly={
+                      row.rule === "fixedAsset" ||
+                      row.rule === "intangible" ||
                       row.profitType === "unreportedRevenue" ||
                       row.profitType === "overstatedExpense" ||
                       row.profitType === "unsupportedExpense" ||
@@ -1768,6 +1841,177 @@ function ZakatTab({
                       {safeBadDebt(row.badDebt)!.certificateSatisfied ? "مستوفاة/معفاة" : "مطلوبة"}{" "}
                       · النتيجة:{" "}
                       {safeBadDebt(row.badDebt)!.accepted ? "مصروف مقبول" : "إضافة زكوية"}
+                    </p>
+                  )}
+                </div>
+              )}
+              {row.rule === "fixedAsset" && (
+                <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                  <p className="text-xs font-bold text-emerald-900">
+                    فحص حسم الأصل غير المتداول — المواد 48 و49
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-semibold">
+                      صافي القيمة الظاهرة في القوائم (ر.س)
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={
+                          (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION).netBookValue
+                        }
+                        onChange={(event) =>
+                          updateFixedAssetDeduction(row, { netBookValue: event.target.value })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      فئة الأصل
+                      <select
+                        value={(row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION).category}
+                        onChange={(event) =>
+                          updateFixedAssetDeduction(row, {
+                            category: event.target.value as FixedAssetDeductionDetails["category"],
+                            categoryConditionsVerified: false,
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      >
+                        {Object.entries(FIXED_ASSET_CATEGORIES).map(([key, category]) => (
+                          <option key={key} value={key}>
+                            {category.label} (مادة {category.article})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {(
+                      [
+                        ["listedInStatements", "الأصل مدرج في القوائم المالية"],
+                        ["heldForUse", "مقتنى للاستخدام وليس لإعادة البيع"],
+                        ["registeredToTaxpayer", "الأصل مسجل باسم المكلف"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label
+                        key={key}
+                        className="flex items-start gap-2 rounded-lg border border-emerald-100 bg-white p-2 text-xs"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={(row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)[key]}
+                          onChange={(event) =>
+                            updateFixedAssetDeduction(row, { [key]: event.target.checked })
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                    {FIXED_ASSET_CATEGORIES[
+                      (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION).category
+                    ].special && (
+                      <label className="flex items-start gap-2 rounded-lg border border-emerald-100 bg-white p-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={
+                            (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)
+                              .categoryConditionsVerified
+                          }
+                          onChange={(event) =>
+                            updateFixedAssetDeduction(row, {
+                              categoryConditionsVerified: event.target.checked,
+                            })
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>تحققت الشروط الخاصة بهذه الفئة ومستنداتها</span>
+                      </label>
+                    )}
+                  </div>
+                  {!(row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)
+                    .registeredToTaxpayer && (
+                    <label className="mt-2 block text-xs font-semibold">
+                      حالة السماح للأصل غير المسجل باسم المكلف
+                      <select
+                        value={
+                          (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)
+                            .unregisteredException
+                        }
+                        onChange={(event) =>
+                          updateFixedAssetDeduction(row, {
+                            unregisteredException: event.target
+                              .value as FixedAssetDeductionDetails["unregisteredException"],
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      >
+                        <option value="none">لا توجد حالة مثبتة</option>
+                        <option value="transferObstacle">يوجد مانع حال دون نقل الملكية</option>
+                        <option value="businessUse">الأصل مستخدم في نشاط الشركة</option>
+                        <option value="capitalContribution">الأصل حصة عينية في رأس المال</option>
+                        <option value="recognizedIncomeExpense">
+                          إيرادات الأصل أو مصروفاته معترف بها في القوائم
+                        </option>
+                      </select>
+                    </label>
+                  )}
+                  {safeFixedAssetDeduction(row.fixedAssetDeduction) && (
+                    <p className="mt-2 text-xs text-emerald-900">
+                      النتيجة:{" "}
+                      {safeFixedAssetDeduction(row.fixedAssetDeduction)!.accepted
+                        ? "حسم مؤهل"
+                        : `غير مؤهل: ${safeFixedAssetDeduction(row.fixedAssetDeduction)!.failedConditions.join("، ")}`}
+                    </p>
+                  )}
+                </div>
+              )}
+              {row.rule === "intangible" && (
+                <div className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3">
+                  <p className="text-xs font-bold text-cyan-900">
+                    فحص حسم الأصل غير الملموس — المادة 50
+                  </p>
+                  <label className="mt-2 block text-xs font-semibold">
+                    صافي القيمة الظاهرة في القوائم (ر.س)
+                    <input
+                      inputMode="decimal"
+                      dir="ltr"
+                      value={(row.intangibleDeduction ?? EMPTY_INTANGIBLE_DEDUCTION).netBookValue}
+                      onChange={(event) =>
+                        updateIntangibleDeduction(row, { netBookValue: event.target.value })
+                      }
+                      className="mt-1 w-full rounded-lg border p-2"
+                    />
+                  </label>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {(
+                      [
+                        ["listedInStatements", "الأصل مدرج في القوائم المالية"],
+                        ["heldForNonTrading", "محتفظ به لغير غرض المتاجرة"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label
+                        key={key}
+                        className="flex items-start gap-2 rounded-lg border border-cyan-100 bg-white p-2 text-xs"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={(row.intangibleDeduction ?? EMPTY_INTANGIBLE_DEDUCTION)[key]}
+                          onChange={(event) =>
+                            updateIntangibleDeduction(row, { [key]: event.target.checked })
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {safeIntangibleDeduction(row.intangibleDeduction) && (
+                    <p className="mt-2 text-xs text-cyan-900">
+                      النتيجة:{" "}
+                      {safeIntangibleDeduction(row.intangibleDeduction)!.accepted
+                        ? "حسم مؤهل"
+                        : `غير مؤهل: ${safeIntangibleDeduction(row.intangibleDeduction)!.failedConditions.join("، ")}`}
                     </p>
                   )}
                 </div>

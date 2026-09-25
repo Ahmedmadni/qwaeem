@@ -17,7 +17,9 @@ import {
   article64Calculation,
   badDebtAssessment,
   expenseAcceptanceAssessment,
+  fixedAssetDeductionAssessment,
   financialPeriodDays,
+  intangibleDeductionAssessment,
   zakatRate,
   zakatScope,
   zakatWorkpaper,
@@ -517,6 +519,121 @@ test("article 65 accepts add-back only when the bad debt fails acceptance condit
   assert.ok(accepted.issues.some((issue) => issue.includes("الدين مستوفٍ")));
 });
 
+test("articles 48 and 49 require use, net book value and ownership support", () => {
+  const accepted = fixedAssetDeductionAssessment({
+    netBookValue: "100,000.00",
+    category: "netFixedAssets",
+    listedInStatements: true,
+    heldForUse: true,
+    registeredToTaxpayer: true,
+    unregisteredException: "none",
+    categoryConditionsVerified: false,
+  });
+  assert.equal(accepted.accepted, true);
+
+  const unregistered = fixedAssetDeductionAssessment({
+    netBookValue: "100,000.00",
+    category: "netFixedAssets",
+    listedInStatements: true,
+    heldForUse: true,
+    registeredToTaxpayer: false,
+    unregisteredException: "businessUse",
+    categoryConditionsVerified: false,
+  });
+  assert.equal(unregistered.accepted, true);
+
+  const resale = fixedAssetDeductionAssessment({
+    netBookValue: "100,000.00",
+    category: "netFixedAssets",
+    listedInStatements: true,
+    heldForUse: false,
+    registeredToTaxpayer: true,
+    unregisteredException: "none",
+    categoryConditionsVerified: false,
+  });
+  assert.equal(resale.accepted, false);
+  assert.ok(resale.failedConditions.some((condition) => condition.includes("إعادة البيع")));
+});
+
+test("fixed-asset deduction is approved only at the verified net book value", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "fixed-asset-48",
+    rule: "fixedAsset",
+    amount: "100,000.00",
+    accountId: DEFAULT_ACCOUNTS[3]!.id,
+    evidence: "سجل الأصول ومطابقة دفتر الأستاذ",
+    reviewed: true,
+    fixedAssetDeduction: {
+      netBookValue: "100,000.00",
+      category: "netFixedAssets",
+      listedInStatements: true,
+      heldForUse: true,
+      registeredToTaxpayer: true,
+      unregisteredException: "none",
+      categoryConditionsVerified: false,
+    },
+  };
+  const valid = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [row],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.ok(!valid.issues.some((issue) => issue.includes("شروط حسم الأصل")));
+  assert.notEqual(valid.zakatDue, null);
+
+  const mismatch = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [{ ...row, amount: "99,999.99" }],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(mismatch.zakatDue, null);
+  assert.ok(mismatch.issues.some((issue) => issue.includes("صافي القيمة الدفترية")));
+});
+
+test("article 50 permits intangible deduction only when held for non-trading", () => {
+  const accepted = intangibleDeductionAssessment({
+    netBookValue: "10,000.00",
+    listedInStatements: true,
+    heldForNonTrading: true,
+  });
+  assert.equal(accepted.accepted, true);
+  assert.equal(
+    intangibleDeductionAssessment({
+      netBookValue: "10,000.00",
+      listedInStatements: true,
+      heldForNonTrading: false,
+    }).accepted,
+    false,
+  );
+
+  const row: ZakatWorkpaperRow = {
+    id: "intangible-50",
+    rule: "intangible",
+    amount: "10,000.00",
+    accountId: DEFAULT_ACCOUNTS[4]!.id,
+    evidence: "سجل الأصول غير الملموسة",
+    reviewed: true,
+    intangibleDeduction: {
+      netBookValue: "10,000.00",
+      listedInStatements: true,
+      heldForNonTrading: true,
+    },
+  };
+  const valid = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [row],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.ok(!valid.issues.some((issue) => issue.includes("غير الملموس غير مكتملة")));
+  assert.notEqual(valid.zakatDue, null);
+});
+
 test("article 25 liability allocation caps additions against deductions", () => {
   const rows: ZakatWorkpaperRow[] = [
     {
@@ -916,6 +1033,53 @@ test("project backups preserve and validate article 64 revaluation inputs", () =
   (invalid.zakatRows as unknown[]).push({
     ...row,
     article64: { ...row.article64, itemKind: "asset" },
+  });
+  assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
+});
+
+test("project backups preserve and validate asset deduction reviews", () => {
+  const rows: ZakatWorkpaperRow[] = [
+    {
+      id: "fixed-asset-backup",
+      rule: "fixedAsset",
+      amount: "100,000.00",
+      accountId: DEFAULT_ACCOUNTS[3]!.id,
+      evidence: "سجل الأصول",
+      reviewed: true,
+      fixedAssetDeduction: {
+        netBookValue: "100,000.00",
+        category: "netFixedAssets",
+        listedInStatements: true,
+        heldForUse: true,
+        registeredToTaxpayer: true,
+        unregisteredException: "none",
+        categoryConditionsVerified: false,
+      },
+    },
+    {
+      id: "intangible-backup",
+      rule: "intangible",
+      amount: "10,000.00",
+      accountId: DEFAULT_ACCOUNTS[4]!.id,
+      evidence: "سجل الأصول غير الملموسة",
+      reviewed: true,
+      intangibleDeduction: {
+        netBookValue: "10,000.00",
+        listedInStatements: true,
+        heldForNonTrading: true,
+      },
+    },
+  ];
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows)),
+  );
+  assert.deepEqual(restored.zakatRows[0]!.fixedAssetDeduction, rows[0]!.fixedAssetDeduction);
+  assert.deepEqual(restored.zakatRows[1]!.intangibleDeduction, rows[1]!.intangibleDeduction);
+
+  const invalid = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  (invalid.zakatRows as unknown[]).push({
+    ...rows[0],
+    fixedAssetDeduction: { ...rows[0]!.fixedAssetDeduction, category: "unknown" },
   });
   assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
 });

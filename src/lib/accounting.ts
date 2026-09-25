@@ -9,6 +9,8 @@ import {
   article64Calculation,
   badDebtAssessment,
   expenseAcceptanceAssessment,
+  fixedAssetDeductionAssessment,
+  intangibleDeductionAssessment,
   zakatWorkpaper,
   type ZakatCertification,
   type ZakatProfile,
@@ -614,6 +616,14 @@ export function exportWorkbook(
       if (row.profitType === "badDebtDisallowance" && row.badDebt) {
         const assessment = badDebtAssessment(row.badDebt);
         details = `الدين: ${r2(assessment.debtAmount)}؛ الإيرادات: ${r2(assessment.annualRevenue)}؛ 1%: ${assessment.withinOnePercent ? "متحقق" : "غير متحقق"}؛ النتيجة: ${assessment.accepted ? "مقبول" : "غير مقبول"}`;
+      }
+      if (row.rule === "fixedAsset" && row.fixedAssetDeduction) {
+        const assessment = fixedAssetDeductionAssessment(row.fixedAssetDeduction);
+        details = `الفئة: ${assessment.categoryRule.label}؛ صافي القيمة: ${r2(assessment.netBookValue)}؛ الملكية: ${assessment.ownershipSatisfied ? "مستوفاة" : "غير مستوفاة"}؛ النتيجة: ${assessment.accepted ? "مؤهل" : "غير مؤهل"}`;
+      }
+      if (row.rule === "intangible" && row.intangibleDeduction) {
+        const assessment = intangibleDeductionAssessment(row.intangibleDeduction);
+        details = `صافي القيمة: ${r2(assessment.netBookValue)}؛ النتيجة: ${assessment.accepted ? "مؤهل" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
       }
       return [
         row.rule === "profit"

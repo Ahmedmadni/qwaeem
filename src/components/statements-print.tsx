@@ -19,6 +19,8 @@ import {
   article64Calculation,
   badDebtAssessment,
   expenseAcceptanceAssessment,
+  fixedAssetDeductionAssessment,
+  intangibleDeductionAssessment,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -315,6 +317,30 @@ export const StatementsPrint = forwardRef<
                       ? "مستوفاة/معفاة"
                       : "مطلوبة"}{" "}
                     · النتيجة {badDebtAssessment(row.badDebt).accepted ? "مقبول" : "غير مقبول"}
+                  </>
+                )}
+                {row.rule === "fixedAsset" && row.fixedAssetDeduction && (
+                  <>
+                    <br />
+                    المادتان 48 و49:{" "}
+                    {fixedAssetDeductionAssessment(row.fixedAssetDeduction).categoryRule.label} ·
+                    صافي القيمة{" "}
+                    {fmt(fixedAssetDeductionAssessment(row.fixedAssetDeduction).netBookValue)} ·
+                    النتيجة{" "}
+                    {fixedAssetDeductionAssessment(row.fixedAssetDeduction).accepted
+                      ? "حسم مؤهل"
+                      : "غير مؤهل"}
+                  </>
+                )}
+                {row.rule === "intangible" && row.intangibleDeduction && (
+                  <>
+                    <br />
+                    المادة 50: صافي القيمة{" "}
+                    {fmt(intangibleDeductionAssessment(row.intangibleDeduction).netBookValue)} ·
+                    النتيجة{" "}
+                    {intangibleDeductionAssessment(row.intangibleDeduction).accepted
+                      ? "حسم مؤهل"
+                      : "غير مؤهل"}
                   </>
                 )}
               </td>

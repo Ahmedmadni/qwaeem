@@ -118,6 +118,54 @@ export interface Article64Details {
   valuationBasis: string;
 }
 
+export const FIXED_ASSET_CATEGORIES = {
+  netFixedAssets: { label: "صافي الأصول الثابتة", article: "49", special: false },
+  assetPurchaseAdvances: { label: "دفعات شراء أصول ثابتة", article: "49", special: false },
+  spareParts: { label: "مواد غير معدة للبيع كقطع الغيار", article: "49، 52", special: false },
+  financeLeaseBot: {
+    label: "أصل ممول بعقد تأجير تمويلي لمشروع BOT ونحوه",
+    article: "49، 74",
+    special: true,
+  },
+  constructionInProgress: {
+    label: "إنشاءات رأسمالية أو مشروع تحت الإنشاء للاستخدام",
+    article: "49",
+    special: false,
+  },
+  rightOfUse: { label: "أصل حق استخدام غير متداول", article: "49", special: false },
+  contractCosts: { label: "تكاليف عقد غير متداولة", article: "49", special: false },
+  investmentProperty: {
+    label: "عقار استثماري غير متداول وغير معد للبيع",
+    article: "49",
+    special: false,
+  },
+  rawLand: { label: "أرض خام مستخدمة في النشاط وغير معدة للبيع", article: "49", special: false },
+  employeeHousing: {
+    label: "برنامج تملك مساكن الموظفين",
+    article: "49، 53، 54",
+    special: true,
+  },
+} as const;
+
+export type FixedAssetCategory = keyof typeof FIXED_ASSET_CATEGORIES;
+
+export interface FixedAssetDeductionDetails {
+  netBookValue: string;
+  category: FixedAssetCategory;
+  listedInStatements: boolean;
+  heldForUse: boolean;
+  registeredToTaxpayer: boolean;
+  unregisteredException:
+    "none" | "transferObstacle" | "businessUse" | "capitalContribution" | "recognizedIncomeExpense";
+  categoryConditionsVerified: boolean;
+}
+
+export interface IntangibleDeductionDetails {
+  netBookValue: string;
+  listedInStatements: boolean;
+  heldForNonTrading: boolean;
+}
+
 export interface BadDebtDetails {
   debtAmount: string;
   annualRevenue: string;
@@ -153,6 +201,22 @@ export const EMPTY_ARTICLE_64: Article64Details = {
   recordedAmount: "0.00",
   trueAmount: "0.00",
   valuationBasis: "",
+};
+
+export const EMPTY_FIXED_ASSET_DEDUCTION: FixedAssetDeductionDetails = {
+  netBookValue: "0.00",
+  category: "netFixedAssets",
+  listedInStatements: false,
+  heldForUse: false,
+  registeredToTaxpayer: true,
+  unregisteredException: "none",
+  categoryConditionsVerified: false,
+};
+
+export const EMPTY_INTANGIBLE_DEDUCTION: IntangibleDeductionDetails = {
+  netBookValue: "0.00",
+  listedInStatements: false,
+  heldForNonTrading: false,
 };
 
 export const EMPTY_BAD_DEBT: BadDebtDetails = {
@@ -266,6 +330,8 @@ export interface ZakatWorkpaperRow {
   expenseAcceptance?: ExpenseAcceptanceDetails;
   article64?: Article64Details;
   badDebt?: BadDebtDetails;
+  fixedAssetDeduction?: FixedAssetDeductionDetails;
+  intangibleDeduction?: IntangibleDeductionDetails;
 }
 
 export function financialPeriodDays(company: CompanyProfile): number {
@@ -373,6 +439,41 @@ export function article64Calculation(details: Article64Details) {
     recordedAmount: recordedCents / 100,
     trueAmount: trueCents / 100,
     adjustment: adjustmentCents / 100,
+  };
+}
+
+export function fixedAssetDeductionAssessment(details: FixedAssetDeductionDetails) {
+  const netBookValueCents = cents(details.netBookValue);
+  const categoryRule = FIXED_ASSET_CATEGORIES[details.category];
+  const ownershipSatisfied =
+    details.registeredToTaxpayer || details.unregisteredException !== "none";
+  const failedConditions: string[] = [];
+  if (netBookValueCents <= 0) failedConditions.push("صافي القيمة الدفترية أكبر من صفر");
+  if (!details.listedInStatements) failedConditions.push("الأصل مدرج في القوائم المالية");
+  if (!details.heldForUse) failedConditions.push("الأصل مقتنى للاستخدام وليس لإعادة البيع");
+  if (!ownershipSatisfied)
+    failedConditions.push("الأصل مسجل باسم المكلف أو تتحقق إحدى حالات الأصل غير المسجل");
+  if (categoryRule.special && !details.categoryConditionsVerified)
+    failedConditions.push(`الشروط الخاصة بفئة «${categoryRule.label}»`);
+  return {
+    netBookValue: netBookValueCents / 100,
+    categoryRule,
+    ownershipSatisfied,
+    accepted: failedConditions.length === 0,
+    failedConditions,
+  };
+}
+
+export function intangibleDeductionAssessment(details: IntangibleDeductionDetails) {
+  const netBookValueCents = cents(details.netBookValue);
+  const failedConditions: string[] = [];
+  if (netBookValueCents <= 0) failedConditions.push("صافي القيمة الدفترية أكبر من صفر");
+  if (!details.listedInStatements) failedConditions.push("الأصل مدرج في القوائم المالية");
+  if (!details.heldForNonTrading) failedConditions.push("الأصل محتفظ به لغير غرض المتاجرة");
+  return {
+    netBookValue: netBookValueCents / 100,
+    accepted: failedConditions.length === 0,
+    failedConditions,
   };
 }
 
@@ -509,6 +610,32 @@ export function zakatWorkpaper(
         if (assessment.accepted)
           issues.push(
             `البند ${index + 1}: الدين مستوفٍ لشروط القبول؛ لا يسجل ضمن الديون المعدومة غير المقبولة`,
+          );
+      }
+    }
+    if (row.rule === "fixedAsset") {
+      if (!row.fixedAssetDeduction)
+        issues.push(`البند ${index + 1}: أكمل قائمة تحقق حسم الأصل للمواد 48 و49`);
+      else {
+        const assessment = fixedAssetDeductionAssessment(row.fixedAssetDeduction);
+        if (amount !== Math.round(assessment.netBookValue * 100))
+          issues.push(`البند ${index + 1}: مبلغ الحسم لا يطابق صافي القيمة الدفترية للأصل`);
+        if (!assessment.accepted)
+          issues.push(
+            `البند ${index + 1}: شروط حسم الأصل غير مكتملة: ${assessment.failedConditions.join("، ")}`,
+          );
+      }
+    }
+    if (row.rule === "intangible") {
+      if (!row.intangibleDeduction)
+        issues.push(`البند ${index + 1}: أكمل قائمة تحقق حسم الأصل غير الملموس للمادة 50`);
+      else {
+        const assessment = intangibleDeductionAssessment(row.intangibleDeduction);
+        if (amount !== Math.round(assessment.netBookValue * 100))
+          issues.push(`البند ${index + 1}: مبلغ الحسم لا يطابق صافي قيمة الأصل غير الملموس`);
+        if (!assessment.accepted)
+          issues.push(
+            `البند ${index + 1}: شروط حسم الأصل غير الملموس غير مكتملة: ${assessment.failedConditions.join("، ")}`,
           );
       }
     }
