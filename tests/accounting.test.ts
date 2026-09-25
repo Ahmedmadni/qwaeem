@@ -25,6 +25,7 @@ import {
   provisionAdditionAssessment,
   equityEquivalentAssessment,
   receivableDeductionAssessment,
+  specialAssetDeductionAssessment,
   zakatRate,
   zakatScope,
   zakatWorkpaper,
@@ -1100,6 +1101,124 @@ test("article 25 automatically adds current liabilities when a current asset is 
   assert.ok(!result.issues.some((issue) => issue.includes("شروط حسم الرصيد المدين")));
 });
 
+function specialAssetDetails() {
+  return {
+    carryingAmount: "20,000.00",
+    category: "deferredTaxAsset" as const,
+    listedInStatements: true,
+    classifiedNonCurrent: false,
+    heldForSale: false,
+    notForSale: false,
+    notPartOfFinalProduct: false,
+    employeeHousingPurpose: false,
+    interestFreeOrDeferredSale: false,
+    noFinancialProfitOrExtraFees: false,
+    unitPriceNotAboveCost: false,
+    noEarlyTerminationExtras: false,
+    heldForNonTrading: false,
+    issuerTreatsAsCapital: false,
+    issuerDeclaration: false,
+    legallyRequiredDeposit: false,
+    noReturn: false,
+  };
+}
+
+test("articles 51 and 52 distinguish deductible biological assets and materials from inventory", () => {
+  assert.equal(
+    specialAssetDeductionAssessment({
+      ...specialAssetDetails(),
+      category: "biologicalAsset",
+      classifiedNonCurrent: true,
+    }).accepted,
+    true,
+  );
+  assert.equal(
+    specialAssetDeductionAssessment({
+      ...specialAssetDetails(),
+      category: "biologicalAsset",
+      classifiedNonCurrent: true,
+      heldForSale: true,
+    }).accepted,
+    false,
+  );
+  assert.equal(
+    specialAssetDeductionAssessment({
+      ...specialAssetDetails(),
+      category: "rawMaterials",
+      notForSale: true,
+      notPartOfFinalProduct: true,
+    }).accepted,
+    true,
+  );
+  assert.equal(
+    fixedAssetDeductionAssessment({
+      netBookValue: "20,000.00",
+      category: "spareParts",
+      listedInStatements: true,
+      heldForUse: true,
+      registeredToTaxpayer: true,
+      unregisteredException: "none",
+      categoryConditionsVerified: false,
+    }).accepted,
+    false,
+  );
+});
+
+test("articles 53 to 56 enforce employee-housing, capital-instrument and deposit conditions", () => {
+  assert.equal(
+    specialAssetDeductionAssessment({
+      ...specialAssetDetails(),
+      category: "employeeHousingLoan",
+      interestFreeOrDeferredSale: true,
+      noFinancialProfitOrExtraFees: true,
+      unitPriceNotAboveCost: true,
+      noEarlyTerminationExtras: true,
+    }).accepted,
+    true,
+  );
+  assert.equal(
+    specialAssetDeductionAssessment({
+      ...specialAssetDetails(),
+      category: "sukukBond",
+      heldForNonTrading: true,
+      issuerTreatsAsCapital: true,
+      issuerDeclaration: true,
+    }).accepted,
+    true,
+  );
+  assert.equal(
+    specialAssetDeductionAssessment({
+      ...specialAssetDetails(),
+      category: "statutoryDeposit",
+      legallyRequiredDeposit: true,
+      noReturn: false,
+    }).accepted,
+    false,
+  );
+  assert.equal(specialAssetDeductionAssessment(specialAssetDetails()).accepted, true);
+});
+
+test("current raw-material deduction triggers the article 25 current-liability addition", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "raw-material-52",
+    rule: "specialAsset",
+    amount: "20,000.00",
+    accountId: DEFAULT_ACCOUNTS[2]!.id,
+    evidence: "كشف المواد الخام واستخداماتها",
+    reviewed: true,
+    specialAssetDeduction: {
+      ...specialAssetDetails(),
+      category: "rawMaterials",
+      notForSale: true,
+      notPartOfFinalProduct: true,
+    },
+  };
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row]);
+  assert.equal(result.liabilityAllocation.currentAssetDeductions, 20_000);
+  assert.equal(result.liabilityAllocation.automaticCurrentLiabilityAddition, 8_684.21);
+  assert.ok(!result.issues.some((issue) => issue.includes("شروط حسم الأصل الخاص")));
+});
+
 test("reconciliation warns on excessive or wrongly classified balance-sheet items", () => {
   const id = DEFAULT_ACCOUNTS[3]!.id;
   const rows: ZakatWorkpaperRow[] = [
@@ -1558,6 +1677,29 @@ test("project backups preserve and validate receivable deduction reviews", () =>
   (invalid.zakatRows as unknown[]).push({
     ...row,
     receivableDeduction: { ...row.receivableDeduction, category: "unknown" },
+  });
+  assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
+});
+
+test("project backups preserve and validate special-asset deduction reviews", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "special-asset-backup",
+    rule: "specialAsset",
+    amount: "20,000.00",
+    accountId: DEFAULT_ACCOUNTS[4]!.id,
+    evidence: "كشف الأصل الضريبي المؤجل",
+    reviewed: true,
+    specialAssetDeduction: specialAssetDetails(),
+  };
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
+  );
+  assert.deepEqual(restored.zakatRows[0]!.specialAssetDeduction, row.specialAssetDeduction);
+
+  const invalid = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  (invalid.zakatRows as unknown[]).push({
+    ...row,
+    specialAssetDeduction: { ...row.specialAssetDeduction, category: "unknown" },
   });
   assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
 });
