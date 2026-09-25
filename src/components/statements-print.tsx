@@ -22,6 +22,9 @@ import {
   fixedAssetDeductionAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
+  liabilityAdditionAssessment,
+  provisionAdditionAssessment,
+  equityEquivalentAssessment,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -354,6 +357,40 @@ export const StatementsPrint = forwardRef<
                     النتيجة{" "}
                     {investmentDeductionAssessment(row.investmentDeduction).accepted
                       ? "حسم مؤهل"
+                      : "غير مؤهل"}
+                  </>
+                )}
+                {row.rule === "liability" && row.liabilityAddition && (
+                  <>
+                    <br />
+                    المادتان 29 و30:{" "}
+                    {liabilityAdditionAssessment(row.liabilityAddition).categoryRule.label} · رصيد
+                    آخر المدة{" "}
+                    {fmt(liabilityAdditionAssessment(row.liabilityAddition).closingBalance)} ·
+                    النتيجة{" "}
+                    {liabilityAdditionAssessment(row.liabilityAddition).accepted
+                      ? "مؤهل قبل التنسيب"
+                      : "غير مؤهل"}
+                  </>
+                )}
+                {row.rule === "provision" && row.provisionAddition && (
+                  <>
+                    <br />
+                    المادة 24:{" "}
+                    {provisionAdditionAssessment(row.provisionAddition).categoryRule.label} ·
+                    النتيجة{" "}
+                    {provisionAdditionAssessment(row.provisionAddition).accepted
+                      ? "في حكم حقوق الملكية"
+                      : "يعامل كالتزام"}
+                  </>
+                )}
+                {row.rule === "equityEquivalent" && row.equityEquivalent && (
+                  <>
+                    <br />
+                    المواد 28 و30 و36:{" "}
+                    {equityEquivalentAssessment(row.equityEquivalent).categoryRule.label} · النتيجة{" "}
+                    {equityEquivalentAssessment(row.equityEquivalent).accepted
+                      ? "في حكم حقوق الملكية"
                       : "غير مؤهل"}
                   </>
                 )}

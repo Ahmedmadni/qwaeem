@@ -5,6 +5,9 @@ import {
   EXPENSE_CATEGORIES,
   FIXED_ASSET_CATEGORIES,
   INVESTMENT_CATEGORIES,
+  LIABILITY_CATEGORIES,
+  PROVISION_CATEGORIES,
+  EQUITY_EQUIVALENT_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   zakatWorkpaper,
@@ -15,7 +18,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 11;
+  schemaVersion: 12;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -67,7 +70,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 11,
+    schemaVersion: 12,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -80,6 +83,9 @@ export function createProjectSnapshot(
       ...(row.fixedAssetDeduction ? { fixedAssetDeduction: { ...row.fixedAssetDeduction } } : {}),
       ...(row.intangibleDeduction ? { intangibleDeduction: { ...row.intangibleDeduction } } : {}),
       ...(row.investmentDeduction ? { investmentDeduction: { ...row.investmentDeduction } } : {}),
+      ...(row.liabilityAddition ? { liabilityAddition: { ...row.liabilityAddition } } : {}),
+      ...(row.provisionAddition ? { provisionAddition: { ...row.provisionAddition } } : {}),
+      ...(row.equityEquivalent ? { equityEquivalent: { ...row.equityEquivalent } } : {}),
     })),
     zakatProfile: { ...zakatProfile },
     zakatCertification: { ...zakatCertification },
@@ -90,7 +96,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -211,7 +217,44 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
             typeof row["investmentDeduction"]["ownershipPercent"] !== "string" ||
             typeof row["investmentDeduction"]["unableCalculateZakat"] !== "boolean" ||
             typeof row["investmentDeduction"]["unableAccessDetails"] !== "boolean" ||
-            typeof row["investmentDeduction"]["unableProvideAuditor"] !== "boolean")),
+            typeof row["investmentDeduction"]["unableProvideAuditor"] !== "boolean")) ||
+        (row["liabilityAddition"] !== undefined &&
+          (!record(row["liabilityAddition"]) ||
+            typeof row["liabilityAddition"]["closingBalance"] !== "string" ||
+            typeof row["liabilityAddition"]["category"] !== "string" ||
+            !Object.hasOwn(LIABILITY_CATEGORIES, row["liabilityAddition"]["category"]) ||
+            typeof row["liabilityAddition"]["currentAssets"] !== "string" ||
+            typeof row["liabilityAddition"]["currentLiabilities"] !== "string" ||
+            typeof row["liabilityAddition"]["renewedSameCreditorPurpose"] !== "boolean" ||
+            !["notApplicable", "listed", "unlisted", "singleOwner"].includes(
+              String(row["liabilityAddition"]["companyKind"]),
+            ) ||
+            typeof row["liabilityAddition"]["auditedStatements"] !== "boolean" ||
+            typeof row["liabilityAddition"]["classifiedAsLiability"] !== "boolean" ||
+            typeof row["liabilityAddition"]["fixedRepaymentTerm"] !== "boolean" ||
+            typeof row["liabilityAddition"]["marketRateReturn"] !== "boolean" ||
+            typeof row["liabilityAddition"]["notSoleControl"] !== "boolean")) ||
+        (row["provisionAddition"] !== undefined &&
+          (!record(row["provisionAddition"]) ||
+            typeof row["provisionAddition"]["closingBalance"] !== "string" ||
+            typeof row["provisionAddition"]["category"] !== "string" ||
+            !Object.hasOwn(PROVISION_CATEGORIES, row["provisionAddition"]["category"]))) ||
+        (row["equityEquivalent"] !== undefined &&
+          (!record(row["equityEquivalent"]) ||
+            typeof row["equityEquivalent"]["closingBalance"] !== "string" ||
+            typeof row["equityEquivalent"]["category"] !== "string" ||
+            !Object.hasOwn(EQUITY_EQUIVALENT_CATEGORIES, row["equityEquivalent"]["category"]) ||
+            !["listed", "unlisted", "singleOwner"].includes(
+              String(row["equityEquivalent"]["companyKind"]),
+            ) ||
+            typeof row["equityEquivalent"]["auditedStatements"] !== "boolean" ||
+            typeof row["equityEquivalent"]["classifiedAsLiability"] !== "boolean" ||
+            typeof row["equityEquivalent"]["fixedRepaymentTerm"] !== "boolean" ||
+            typeof row["equityEquivalent"]["marketRateReturn"] !== "boolean" ||
+            typeof row["equityEquivalent"]["notSoleControl"] !== "boolean" ||
+            typeof row["equityEquivalent"]["authorityDistributionDecision"] !== "boolean" ||
+            typeof row["equityEquivalent"]["depositedDuringYear"] !== "boolean" ||
+            typeof row["equityEquivalent"]["classificationBasis"] !== "string")),
     )
   )
     throw new Error("بيانات ورقة الزكاة في ملف المشروع غير صالحة");

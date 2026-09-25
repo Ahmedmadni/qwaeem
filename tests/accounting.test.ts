@@ -21,6 +21,9 @@ import {
   financialPeriodDays,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
+  liabilityAdditionAssessment,
+  provisionAdditionAssessment,
+  equityEquivalentAssessment,
   zakatRate,
   zakatScope,
   zakatWorkpaper,
@@ -842,6 +845,166 @@ test("article 28 upper limit includes items treated as equity", () => {
   assert.equal(result.baseLimits.preliminaryBase, 428_000);
 });
 
+function acceptedLiabilityDetails() {
+  return {
+    closingBalance: "20,000.00",
+    category: "nonCurrentDebt" as const,
+    currentAssets: "0.00",
+    currentLiabilities: "0.00",
+    renewedSameCreditorPurpose: false,
+    companyKind: "notApplicable" as const,
+    auditedStatements: false,
+    classifiedAsLiability: false,
+    fixedRepaymentTerm: false,
+    marketRateReturn: false,
+    notSoleControl: false,
+  };
+}
+
+test("article 29 distinguishes non-current liabilities from the two current exceptions", () => {
+  assert.equal(liabilityAdditionAssessment(acceptedLiabilityDetails()).accepted, true);
+
+  const excess = liabilityAdditionAssessment({
+    ...acceptedLiabilityDetails(),
+    category: "currentLiabilityExcess",
+    closingBalance: "30,000.00",
+    currentAssets: "70,000.00",
+    currentLiabilities: "100,000.00",
+  });
+  assert.equal(excess.accepted, true);
+  assert.equal(excess.expectedAccountType, "currentLiability");
+  assert.equal(
+    liabilityAdditionAssessment({
+      ...acceptedLiabilityDetails(),
+      category: "currentLiabilityExcess",
+      closingBalance: "29,999.99",
+      currentAssets: "70,000.00",
+      currentLiabilities: "100,000.00",
+    }).accepted,
+    false,
+  );
+  assert.equal(
+    liabilityAdditionAssessment({
+      ...acceptedLiabilityDetails(),
+      category: "renewedCurrentDebt",
+      renewedSameCreditorPurpose: false,
+    }).accepted,
+    false,
+  );
+});
+
+test("article 30 classifies partner loans from the company and financing conditions", () => {
+  const liability = liabilityAdditionAssessment({
+    ...acceptedLiabilityDetails(),
+    category: "partnerLoan",
+    companyKind: "unlisted",
+    auditedStatements: true,
+    classifiedAsLiability: true,
+    fixedRepaymentTerm: true,
+    marketRateReturn: true,
+    notSoleControl: true,
+  });
+  assert.equal(liability.accepted, true);
+
+  const equity = equityEquivalentAssessment({
+    closingBalance: "20,000.00",
+    category: "partnerLoan",
+    companyKind: "unlisted",
+    auditedStatements: true,
+    classifiedAsLiability: true,
+    fixedRepaymentTerm: false,
+    marketRateReturn: true,
+    notSoleControl: true,
+    authorityDistributionDecision: false,
+    depositedDuringYear: false,
+    classificationBasis: "",
+  });
+  assert.equal(equity.accepted, true);
+  assert.equal(
+    equityEquivalentAssessment({
+      ...equityDetails(),
+      auditedStatements: true,
+      classifiedAsLiability: true,
+      fixedRepaymentTerm: true,
+      marketRateReturn: true,
+      notSoleControl: true,
+    }).accepted,
+    false,
+  );
+});
+
+function equityDetails() {
+  return {
+    closingBalance: "20,000.00",
+    category: "partnerLoan" as const,
+    companyKind: "unlisted" as const,
+    auditedStatements: false,
+    classifiedAsLiability: false,
+    fixedRepaymentTerm: false,
+    marketRateReturn: false,
+    notSoleControl: false,
+    authorityDistributionDecision: false,
+    depositedDuringYear: false,
+    classificationBasis: "",
+  };
+}
+
+test("articles 24 and 36 separate equity-like provisions and undistributed declared profits", () => {
+  assert.equal(
+    provisionAdditionAssessment({ closingBalance: "15,000.00", category: "general" }).accepted,
+    true,
+  );
+  assert.equal(
+    provisionAdditionAssessment({
+      closingBalance: "15,000.00",
+      category: "endOfService",
+    }).accepted,
+    false,
+  );
+  assert.equal(
+    equityEquivalentAssessment({
+      ...equityDetails(),
+      category: "pendingDistribution",
+      authorityDistributionDecision: true,
+      depositedDuringYear: false,
+    }).accepted,
+    true,
+  );
+  assert.equal(
+    equityEquivalentAssessment({
+      ...equityDetails(),
+      category: "pendingDistribution",
+      authorityDistributionDecision: true,
+      depositedDuringYear: true,
+    }).accepted,
+    false,
+  );
+});
+
+test("liability addition requires the closing balance and matching statement classification", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "liability-29",
+    rule: "liability",
+    amount: "20,000.00",
+    accountId: DEFAULT_ACCOUNTS[8]!.id,
+    evidence: "عقد التمويل وكشف الرصيد",
+    reviewed: true,
+    liabilityAddition: acceptedLiabilityDetails(),
+  };
+  const valid = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row]);
+  assert.ok(!valid.issues.some((issue) => issue.includes("شروط إضافة الالتزام")));
+
+  const mismatch = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [
+    { ...row, amount: "19,999.99" },
+  ]);
+  assert.ok(mismatch.issues.some((issue) => issue.includes("رصيد آخر المدة")));
+
+  const wrongClassification = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [
+    { ...row, accountId: DEFAULT_ACCOUNTS[5]!.id },
+  ]);
+  assert.ok(wrongClassification.issues.some((issue) => issue.includes("غير المتداولة")));
+});
+
 test("reconciliation warns on excessive or wrongly classified balance-sheet items", () => {
   const id = DEFAULT_ACCOUNTS[3]!.id;
   const rows: ZakatWorkpaperRow[] = [
@@ -1232,6 +1395,51 @@ test("project backups preserve and validate investment deduction reviews", () =>
   (invalid.zakatRows as unknown[]).push({
     ...row,
     investmentDeduction: { ...row.investmentDeduction, category: "unknown" },
+  });
+  assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
+});
+
+test("project backups preserve and validate liability and equity classification reviews", () => {
+  const rows: ZakatWorkpaperRow[] = [
+    {
+      id: "liability-backup",
+      rule: "liability",
+      amount: "20,000.00",
+      accountId: DEFAULT_ACCOUNTS[8]!.id,
+      evidence: "عقد تمويل",
+      reviewed: true,
+      liabilityAddition: acceptedLiabilityDetails(),
+    },
+    {
+      id: "equity-equivalent-backup",
+      rule: "equityEquivalent",
+      amount: "20,000.00",
+      accountId: DEFAULT_ACCOUNTS[8]!.id,
+      evidence: "قرض شريك",
+      reviewed: true,
+      equityEquivalent: equityDetails(),
+    },
+    {
+      id: "provision-backup",
+      rule: "provision",
+      amount: "15,000.00",
+      accountId: DEFAULT_ACCOUNTS[8]!.id,
+      evidence: "كشف المخصص",
+      reviewed: true,
+      provisionAddition: { closingBalance: "15,000.00", category: "general" },
+    },
+  ];
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows)),
+  );
+  assert.deepEqual(restored.zakatRows[0]!.liabilityAddition, rows[0]!.liabilityAddition);
+  assert.deepEqual(restored.zakatRows[1]!.equityEquivalent, rows[1]!.equityEquivalent);
+  assert.deepEqual(restored.zakatRows[2]!.provisionAddition, rows[2]!.provisionAddition);
+
+  const invalid = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  (invalid.zakatRows as unknown[]).push({
+    ...rows[0],
+    liabilityAddition: { ...rows[0]!.liabilityAddition, category: "unknown" },
   });
   assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
 });

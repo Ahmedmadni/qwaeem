@@ -203,6 +203,75 @@ export interface InvestmentDeductionDetails {
   unableProvideAuditor: boolean;
 }
 
+export const LIABILITY_CATEGORIES = {
+  nonCurrentDebt: { label: "دين غير متداول", article: "29" },
+  customerAdvance: { label: "دفعة مقدمة من عميل مصنفة غير متداولة", article: "29" },
+  endOfServiceProvision: { label: "مخصص مكافأة نهاية الخدمة", article: "24، 29" },
+  statutoryLeaveProvision: { label: "مخصص الإجازات النظامية وما في حكمه", article: "24، 29" },
+  deferredTax: { label: "التزام ضريبي مؤجل", article: "29" },
+  contractLiability: { label: "التزام عقد", article: "29" },
+  leaseLiability: { label: "التزام عقد إيجار", article: "29" },
+  negativeDerivative: { label: "أداة مالية مشتقة سالبة", article: "29" },
+  partnerLoan: { label: "قرض شريك مستوفٍ لشروط اعتباره التزاماً", article: "30" },
+  currentLiabilityExcess: {
+    label: "زيادة الالتزامات المتداولة على الأصول المتداولة",
+    article: "29",
+  },
+  renewedCurrentDebt: { label: "دين متداول مجدد أو معاد جدولته", article: "29" },
+} as const;
+
+export type LiabilityCategory = keyof typeof LIABILITY_CATEGORIES;
+
+export interface LiabilityAdditionDetails {
+  closingBalance: string;
+  category: LiabilityCategory;
+  currentAssets: string;
+  currentLiabilities: string;
+  renewedSameCreditorPurpose: boolean;
+  companyKind: "notApplicable" | "listed" | "unlisted" | "singleOwner";
+  auditedStatements: boolean;
+  classifiedAsLiability: boolean;
+  fixedRepaymentTerm: boolean;
+  marketRateReturn: boolean;
+  notSoleControl: boolean;
+}
+
+export const PROVISION_CATEGORIES = {
+  general: { label: "مخصص عام في حكم حقوق الملكية", article: "24" },
+  endOfService: { label: "مخصص مكافأة نهاية الخدمة", article: "24، 29" },
+  statutoryLeave: { label: "مخصص الإجازات النظامية وما في حكمه", article: "24، 29" },
+  independentThirdPartyDebt: { label: "مخصص يمثل ديناً مستقراً لغير المالك", article: "24، 29" },
+} as const;
+
+export type ProvisionCategory = keyof typeof PROVISION_CATEGORIES;
+
+export interface ProvisionAdditionDetails {
+  closingBalance: string;
+  category: ProvisionCategory;
+}
+
+export const EQUITY_EQUIVALENT_CATEGORIES = {
+  partnerLoan: { label: "قرض شريك يعامل كحقوق ملكية", article: "28، 30" },
+  pendingDistribution: { label: "أرباح تحت التوزيع لم تودع خلال العام", article: "28، 36" },
+  otherReclassified: { label: "بند آخر أعيد تصنيفه في حكم حقوق الملكية", article: "28" },
+} as const;
+
+export type EquityEquivalentCategory = keyof typeof EQUITY_EQUIVALENT_CATEGORIES;
+
+export interface EquityEquivalentDetails {
+  closingBalance: string;
+  category: EquityEquivalentCategory;
+  companyKind: "listed" | "unlisted" | "singleOwner";
+  auditedStatements: boolean;
+  classifiedAsLiability: boolean;
+  fixedRepaymentTerm: boolean;
+  marketRateReturn: boolean;
+  notSoleControl: boolean;
+  authorityDistributionDecision: boolean;
+  depositedDuringYear: boolean;
+  classificationBasis: string;
+}
+
 export interface BadDebtDetails {
   debtAmount: string;
   annualRevenue: string;
@@ -273,6 +342,39 @@ export const EMPTY_INVESTMENT_DEDUCTION: InvestmentDeductionDetails = {
   unableCalculateZakat: false,
   unableAccessDetails: false,
   unableProvideAuditor: false,
+};
+
+export const EMPTY_LIABILITY_ADDITION: LiabilityAdditionDetails = {
+  closingBalance: "0.00",
+  category: "nonCurrentDebt",
+  currentAssets: "0.00",
+  currentLiabilities: "0.00",
+  renewedSameCreditorPurpose: false,
+  companyKind: "notApplicable",
+  auditedStatements: false,
+  classifiedAsLiability: false,
+  fixedRepaymentTerm: false,
+  marketRateReturn: false,
+  notSoleControl: false,
+};
+
+export const EMPTY_PROVISION_ADDITION: ProvisionAdditionDetails = {
+  closingBalance: "0.00",
+  category: "general",
+};
+
+export const EMPTY_EQUITY_EQUIVALENT: EquityEquivalentDetails = {
+  closingBalance: "0.00",
+  category: "partnerLoan",
+  companyKind: "unlisted",
+  auditedStatements: false,
+  classifiedAsLiability: false,
+  fixedRepaymentTerm: false,
+  marketRateReturn: false,
+  notSoleControl: false,
+  authorityDistributionDecision: false,
+  depositedDuringYear: false,
+  classificationBasis: "",
 };
 
 export const EMPTY_BAD_DEBT: BadDebtDetails = {
@@ -389,6 +491,9 @@ export interface ZakatWorkpaperRow {
   fixedAssetDeduction?: FixedAssetDeductionDetails;
   intangibleDeduction?: IntangibleDeductionDetails;
   investmentDeduction?: InvestmentDeductionDetails;
+  liabilityAddition?: LiabilityAdditionDetails;
+  provisionAddition?: ProvisionAdditionDetails;
+  equityEquivalent?: EquityEquivalentDetails;
 }
 
 export function financialPeriodDays(company: CompanyProfile): number {
@@ -599,6 +704,99 @@ export function investmentDeductionAssessment(details: InvestmentDeductionDetail
   };
 }
 
+export function liabilityAdditionAssessment(details: LiabilityAdditionDetails) {
+  const closingBalanceCents = cents(details.closingBalance);
+  const categoryRule = LIABILITY_CATEGORIES[details.category];
+  const failedConditions: string[] = [];
+  let expectedAccountType: "currentLiability" | "nonCurrentLiability" =
+    details.category === "currentLiabilityExcess" || details.category === "renewedCurrentDebt"
+      ? "currentLiability"
+      : "nonCurrentLiability";
+  if (closingBalanceCents <= 0) failedConditions.push("رصيد آخر المدة أكبر من صفر");
+
+  if (details.category === "currentLiabilityExcess") {
+    const currentAssetsCents = cents(details.currentAssets);
+    const currentLiabilitiesCents = cents(details.currentLiabilities);
+    const excessCents = Math.max(currentLiabilitiesCents - currentAssetsCents, 0);
+    if (closingBalanceCents !== excessCents)
+      failedConditions.push("المبلغ يساوي فرق زيادة الالتزامات المتداولة على الأصول المتداولة");
+  }
+  if (details.category === "renewedCurrentDebt" && !details.renewedSameCreditorPurpose)
+    failedConditions.push("تجديد أو إعادة جدولة الدين مع الدائن نفسه وللغرض ذاته");
+  if (details.category === "partnerLoan") {
+    if (details.companyKind === "singleOwner")
+      failedConditions.push("قرض المالك في شركة الشخص الواحد يعامل كحقوق ملكية");
+    if (details.companyKind === "notApplicable")
+      failedConditions.push("حدد نوع الشركة لقرض الشريك");
+    if (details.companyKind === "unlisted") {
+      if (!details.auditedStatements) failedConditions.push("قوائم مالية معتمدة من محاسب قانوني");
+      if (!details.classifiedAsLiability) failedConditions.push("القرض مصنف ضمن الالتزامات");
+      if (!details.fixedRepaymentTerm) failedConditions.push("مدة السداد محددة في عقد التمويل");
+      if (!details.marketRateReturn) failedConditions.push("عائد التمويل متوافق مع سعر السوق");
+      if (!details.notSoleControl)
+        failedConditions.push("المنشأة ليست تحت سيطرة تامة من جهة واحدة");
+    }
+    if (details.companyKind === "listed" && !details.classifiedAsLiability)
+      failedConditions.push("تصنيف القرض كالتزام في قوائم الشركة المدرجة");
+    expectedAccountType = "nonCurrentLiability";
+  }
+  return {
+    closingBalance: closingBalanceCents / 100,
+    categoryRule,
+    expectedAccountType,
+    accepted: failedConditions.length === 0,
+    failedConditions,
+  };
+}
+
+export function provisionAdditionAssessment(details: ProvisionAdditionDetails) {
+  const closingBalanceCents = cents(details.closingBalance);
+  const categoryRule = PROVISION_CATEGORIES[details.category];
+  const failedConditions: string[] = [];
+  if (closingBalanceCents <= 0) failedConditions.push("رصيد آخر المدة أكبر من صفر");
+  if (details.category !== "general")
+    failedConditions.push("هذا المخصص يعامل كالتزام غير متداول ولا كحقوق ملكية");
+  return {
+    closingBalance: closingBalanceCents / 100,
+    categoryRule,
+    accepted: failedConditions.length === 0,
+    failedConditions,
+  };
+}
+
+export function equityEquivalentAssessment(details: EquityEquivalentDetails) {
+  const closingBalanceCents = cents(details.closingBalance);
+  const categoryRule = EQUITY_EQUIVALENT_CATEGORIES[details.category];
+  const failedConditions: string[] = [];
+  if (closingBalanceCents <= 0) failedConditions.push("رصيد آخر المدة أكبر من صفر");
+  if (details.category === "partnerLoan") {
+    if (details.companyKind === "listed")
+      failedConditions.push("قرض الشركة المدرجة يتبع تصنيفه في القوائم المالية");
+    const liabilityConditionsSatisfied =
+      details.auditedStatements &&
+      details.classifiedAsLiability &&
+      details.fixedRepaymentTerm &&
+      details.marketRateReturn &&
+      details.notSoleControl;
+    if (details.companyKind === "unlisted" && liabilityConditionsSatisfied)
+      failedConditions.push("قرض الشريك مستوفٍ لشروط معاملته كالتزام وليس كحقوق ملكية");
+  }
+  if (details.category === "pendingDistribution") {
+    if (!details.authorityDistributionDecision)
+      failedConditions.push("صدر قرار صاحب الصلاحية بتوزيع الأرباح");
+    if (details.depositedDuringYear)
+      failedConditions.push("الأرباح المودعة في حسابات المساهمين خلال العام لا تعامل كحقوق ملكية");
+  }
+  if (details.category === "otherReclassified" && !details.classificationBasis.trim())
+    failedConditions.push("أساس إعادة التصنيف إلى ما في حكم حقوق الملكية");
+  return {
+    closingBalance: closingBalanceCents / 100,
+    categoryRule,
+    accepted: failedConditions.length === 0,
+    failedConditions,
+  };
+}
+
 export function badDebtAssessment(details: BadDebtDetails) {
   const debtCents = cents(details.debtAmount);
   const revenueCents = cents(details.annualRevenue);
@@ -774,6 +972,45 @@ export function zakatWorkpaper(
           );
       }
     }
+    if (row.rule === "liability") {
+      if (!row.liabilityAddition)
+        issues.push(`البند ${index + 1}: أكمل قائمة تحقق إضافة الالتزام للمادتين 29 و30`);
+      else {
+        const assessment = liabilityAdditionAssessment(row.liabilityAddition);
+        if (amount !== Math.round(assessment.closingBalance * 100))
+          issues.push(`البند ${index + 1}: مبلغ إضافة الالتزام لا يطابق رصيد آخر المدة`);
+        if (!assessment.accepted)
+          issues.push(
+            `البند ${index + 1}: شروط إضافة الالتزام غير مكتملة: ${assessment.failedConditions.join("، ")}`,
+          );
+      }
+    }
+    if (row.rule === "provision") {
+      if (!row.provisionAddition)
+        issues.push(`البند ${index + 1}: أكمل قائمة تحقق المخصص للمادة 24`);
+      else {
+        const assessment = provisionAdditionAssessment(row.provisionAddition);
+        if (amount !== Math.round(assessment.closingBalance * 100))
+          issues.push(`البند ${index + 1}: مبلغ إضافة المخصص لا يطابق رصيد آخر المدة`);
+        if (!assessment.accepted)
+          issues.push(
+            `البند ${index + 1}: المخصص غير مؤهل للمعاملة كحقوق ملكية: ${assessment.failedConditions.join("، ")}`,
+          );
+      }
+    }
+    if (row.rule === "equityEquivalent") {
+      if (!row.equityEquivalent)
+        issues.push(`البند ${index + 1}: أكمل قائمة تحقق البند في حكم حقوق الملكية`);
+      else {
+        const assessment = equityEquivalentAssessment(row.equityEquivalent);
+        if (amount !== Math.round(assessment.closingBalance * 100))
+          issues.push(`البند ${index + 1}: مبلغ البند لا يطابق رصيد آخر المدة`);
+        if (!assessment.accepted)
+          issues.push(
+            `البند ${index + 1}: شروط المعاملة كحقوق ملكية غير مكتملة: ${assessment.failedConditions.join("، ")}`,
+          );
+      }
+    }
     if (rule.kind === "profit") profitAdjustmentCents += amount;
     else if (rule.kind === "addition") {
       additionCents += amount;
@@ -790,6 +1027,13 @@ export function zakatWorkpaper(
         !isLiabilityType(account.type)
       )
         issues.push(`البند ${index + 1}: حساب المصدر ليس التزاماً`);
+      if (row.rule === "liability" && row.liabilityAddition) {
+        const expectedType = liabilityAdditionAssessment(row.liabilityAddition).expectedAccountType;
+        if (account.type !== expectedType)
+          issues.push(
+            `البند ${index + 1}: تصنيف حساب الالتزام لا يطابق ${expectedType === "currentLiability" ? "الحالة المتداولة" : "الحالة غير المتداولة"} المختارة`,
+          );
+      }
       if (
         (row.rule === "fixedAsset" || row.rule === "intangible") &&
         account.type !== "nonCurrentAsset"

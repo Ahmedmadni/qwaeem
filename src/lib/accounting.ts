@@ -12,6 +12,9 @@ import {
   fixedAssetDeductionAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
+  liabilityAdditionAssessment,
+  provisionAdditionAssessment,
+  equityEquivalentAssessment,
   zakatWorkpaper,
   type ZakatCertification,
   type ZakatProfile,
@@ -629,6 +632,18 @@ export function exportWorkbook(
       if (row.rule === "investment" && row.investmentDeduction) {
         const assessment = investmentDeductionAssessment(row.investmentDeduction);
         details = `الفئة: ${assessment.categoryRule.label}؛ القيمة الدفترية: ${r2(assessment.carryingAmount)}؛ النتيجة: ${assessment.accepted ? "مؤهل" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
+      }
+      if (row.rule === "liability" && row.liabilityAddition) {
+        const assessment = liabilityAdditionAssessment(row.liabilityAddition);
+        details = `الفئة: ${assessment.categoryRule.label}؛ رصيد آخر المدة: ${r2(assessment.closingBalance)}؛ النتيجة: ${assessment.accepted ? "مؤهل قبل التنسيب" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
+      }
+      if (row.rule === "provision" && row.provisionAddition) {
+        const assessment = provisionAdditionAssessment(row.provisionAddition);
+        details = `الفئة: ${assessment.categoryRule.label}؛ رصيد آخر المدة: ${r2(assessment.closingBalance)}؛ النتيجة: ${assessment.accepted ? "في حكم حقوق الملكية" : "يعامل كالتزام"}`;
+      }
+      if (row.rule === "equityEquivalent" && row.equityEquivalent) {
+        const assessment = equityEquivalentAssessment(row.equityEquivalent);
+        details = `الفئة: ${assessment.categoryRule.label}؛ رصيد آخر المدة: ${r2(assessment.closingBalance)}؛ النتيجة: ${assessment.accepted ? "في حكم حقوق الملكية" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
       }
       return [
         row.rule === "profit"
