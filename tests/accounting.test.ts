@@ -20,6 +20,7 @@ import {
   fixedAssetDeductionAssessment,
   financialPeriodDays,
   intangibleDeductionAssessment,
+  investmentDeductionAssessment,
   zakatRate,
   zakatScope,
   zakatWorkpaper,
@@ -634,6 +635,134 @@ test("article 50 permits intangible deduction only when held for non-trading", (
   assert.notEqual(valid.zakatDue, null);
 });
 
+test("articles 42 and 43 require a non-trading local investment in a registered zakat entity", () => {
+  const accepted = investmentDeductionAssessment({
+    carryingAmount: "10,000.00",
+    category: "localEntity",
+    classifiedNonCurrent: true,
+    heldForNonTrading: true,
+    investeeRegistered: true,
+    investeeSubjectToZakat: true,
+    zakatPaidSeparately: false,
+    auditorCertified: false,
+    minimumBaseApplied: false,
+    fundOwnerZakatIncluded: false,
+    whollyOwnedByZakatTaxpayers: false,
+    article46Alternative: false,
+    ownershipPercent: "0.00",
+    unableCalculateZakat: false,
+    unableAccessDetails: false,
+    unableProvideAuditor: false,
+  });
+  assert.equal(accepted.accepted, true);
+  assert.equal(
+    investmentDeductionAssessment({
+      ...acceptedDetails(),
+      investeeRegistered: false,
+    }).accepted,
+    false,
+  );
+});
+
+function acceptedDetails() {
+  return {
+    carryingAmount: "10,000.00",
+    category: "localEntity" as const,
+    classifiedNonCurrent: true,
+    heldForNonTrading: true,
+    investeeRegistered: true,
+    investeeSubjectToZakat: true,
+    zakatPaidSeparately: false,
+    auditorCertified: false,
+    minimumBaseApplied: false,
+    fundOwnerZakatIncluded: false,
+    whollyOwnedByZakatTaxpayers: false,
+    article46Alternative: false,
+    ownershipPercent: "0.00",
+    unableCalculateZakat: false,
+    unableAccessDetails: false,
+    unableProvideAuditor: false,
+  };
+}
+
+test("articles 44 and 46 enforce foreign-investment certification or the narrow alternative", () => {
+  const normal = investmentDeductionAssessment({
+    ...acceptedDetails(),
+    category: "foreignEntity",
+    zakatPaidSeparately: true,
+    auditorCertified: true,
+    minimumBaseApplied: true,
+  });
+  assert.equal(normal.accepted, true);
+
+  const alternative = {
+    ...acceptedDetails(),
+    category: "foreignEntity" as const,
+    article46Alternative: true,
+    ownershipPercent: "49.99",
+    unableCalculateZakat: true,
+    unableAccessDetails: true,
+    unableProvideAuditor: true,
+  };
+  assert.equal(investmentDeductionAssessment(alternative).accepted, true);
+  assert.equal(
+    investmentDeductionAssessment({ ...alternative, ownershipPercent: "50.00" }).accepted,
+    false,
+  );
+});
+
+test("articles 45 and 77 require audited owner-zakat support for domestic funds", () => {
+  const accepted = investmentDeductionAssessment({
+    ...acceptedDetails(),
+    category: "domesticFund",
+    zakatPaidSeparately: true,
+    auditorCertified: true,
+    fundOwnerZakatIncluded: true,
+  });
+  assert.equal(accepted.accepted, true);
+  assert.equal(
+    investmentDeductionAssessment({
+      ...acceptedDetails(),
+      category: "domesticFund",
+      zakatPaidSeparately: true,
+      auditorCertified: true,
+      fundOwnerZakatIncluded: false,
+    }).accepted,
+    false,
+  );
+});
+
+test("investment deduction is approved only at its verified carrying amount", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "investment-43",
+    rule: "investment",
+    amount: "10,000.00",
+    accountId: DEFAULT_ACCOUNTS[4]!.id,
+    evidence: "قوائم المستثمر فيها وشهادة التسجيل",
+    reviewed: true,
+    investmentDeduction: acceptedDetails(),
+  };
+  const valid = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [row],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.ok(!valid.issues.some((issue) => issue.includes("شروط حسم الاستثمار")));
+  assert.notEqual(valid.zakatDue, null);
+
+  const mismatch = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [{ ...row, amount: "9,999.99" }],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(mismatch.zakatDue, null);
+  assert.ok(mismatch.issues.some((issue) => issue.includes("القيمة الدفترية للاستثمار")));
+});
+
 test("article 25 liability allocation caps additions against deductions", () => {
   const rows: ZakatWorkpaperRow[] = [
     {
@@ -1080,6 +1209,29 @@ test("project backups preserve and validate asset deduction reviews", () => {
   (invalid.zakatRows as unknown[]).push({
     ...rows[0],
     fixedAssetDeduction: { ...rows[0]!.fixedAssetDeduction, category: "unknown" },
+  });
+  assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
+});
+
+test("project backups preserve and validate investment deduction reviews", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "investment-backup",
+    rule: "investment",
+    amount: "10,000.00",
+    accountId: DEFAULT_ACCOUNTS[4]!.id,
+    evidence: "قوائم المستثمر فيها",
+    reviewed: true,
+    investmentDeduction: acceptedDetails(),
+  };
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
+  );
+  assert.deepEqual(restored.zakatRows[0]!.investmentDeduction, row.investmentDeduction);
+
+  const invalid = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  (invalid.zakatRows as unknown[]).push({
+    ...row,
+    investmentDeduction: { ...row.investmentDeduction, category: "unknown" },
   });
   assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /ورقة الزكاة/);
 });
