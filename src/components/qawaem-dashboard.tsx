@@ -34,9 +34,15 @@ import {
   EMPTY_FIXED_ASSET_DEDUCTION,
   EMPTY_INTANGIBLE_DEDUCTION,
   EMPTY_INVESTMENT_DEDUCTION,
+  EMPTY_LIABILITY_ADDITION,
+  EMPTY_PROVISION_ADDITION,
+  EMPTY_EQUITY_EQUIVALENT,
   EXPENSE_CATEGORIES,
   FIXED_ASSET_CATEGORIES,
   INVESTMENT_CATEGORIES,
+  LIABILITY_CATEGORIES,
+  PROVISION_CATEGORIES,
+  EQUITY_EQUIVALENT_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
@@ -48,6 +54,9 @@ import {
   fixedAssetDeductionAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
+  liabilityAdditionAssessment,
+  provisionAdditionAssessment,
+  equityEquivalentAssessment,
   zakatWorkpaper,
   type Article60Details,
   type Article61Details,
@@ -57,6 +66,9 @@ import {
   type FixedAssetDeductionDetails,
   type IntangibleDeductionDetails,
   type InvestmentDeductionDetails,
+  type LiabilityAdditionDetails,
+  type ProvisionAdditionDetails,
+  type EquityEquivalentDetails,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -139,6 +151,33 @@ function safeInvestmentDeduction(details?: InvestmentDeductionDetails) {
   if (!details) return null;
   try {
     return investmentDeductionAssessment(details);
+  } catch {
+    return null;
+  }
+}
+
+function safeLiabilityAddition(details?: LiabilityAdditionDetails) {
+  if (!details) return null;
+  try {
+    return liabilityAdditionAssessment(details);
+  } catch {
+    return null;
+  }
+}
+
+function safeProvisionAddition(details?: ProvisionAdditionDetails) {
+  if (!details) return null;
+  try {
+    return provisionAdditionAssessment(details);
+  } catch {
+    return null;
+  }
+}
+
+function safeEquityEquivalent(details?: EquityEquivalentDetails) {
+  if (!details) return null;
+  try {
+    return equityEquivalentAssessment(details);
   } catch {
     return null;
   }
@@ -1122,6 +1161,70 @@ function InvestmentChecks({
   );
 }
 
+type PartnerLoanDetails = Pick<
+  LiabilityAdditionDetails,
+  | "companyKind"
+  | "auditedStatements"
+  | "classifiedAsLiability"
+  | "fixedRepaymentTerm"
+  | "marketRateReturn"
+  | "notSoleControl"
+>;
+
+function PartnerLoanFields({
+  details,
+  includeNotApplicable = false,
+  onChange,
+}: {
+  details: PartnerLoanDetails;
+  includeNotApplicable?: boolean;
+  onChange: (changes: Partial<PartnerLoanDetails>) => void;
+}) {
+  return (
+    <div className="mt-2">
+      <label className="block text-xs font-semibold">
+        نوع الشركة
+        <select
+          value={details.companyKind}
+          onChange={(event) =>
+            onChange({ companyKind: event.target.value as PartnerLoanDetails["companyKind"] })
+          }
+          className="mt-1 w-full rounded-lg border p-2"
+        >
+          {includeNotApplicable && <option value="notApplicable">غير محدد</option>}
+          <option value="listed">شركة مدرجة في السوق المالية</option>
+          <option value="unlisted">شركة أموال غير مدرجة أو شركة أشخاص</option>
+          <option value="singleOwner">شركة شخص واحد أو مؤسسة فردية</option>
+        </select>
+      </label>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {(
+          [
+            ["auditedStatements", "قوائم مالية معتمدة من محاسب قانوني في المملكة"],
+            ["classifiedAsLiability", "القرض مصنف ضمن الالتزامات"],
+            ["fixedRepaymentTerm", "مدة السداد محددة في عقد التمويل"],
+            ["marketRateReturn", "عائد التمويل متوافق مع سعر السوق"],
+            ["notSoleControl", "المنشأة ليست تحت سيطرة تامة من جهة واحدة"],
+          ] as const
+        ).map(([key, label]) => (
+          <label
+            key={key}
+            className="flex items-start gap-2 rounded-lg border border-purple-100 bg-white p-2 text-xs"
+          >
+            <input
+              type="checkbox"
+              checked={details[key]}
+              onChange={(event) => onChange({ [key]: event.target.checked })}
+              className="mt-0.5"
+            />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ProfileSelect({
   label,
   value,
@@ -1195,6 +1298,9 @@ function ZakatTab({
           fixedAssetDeduction: _fixedAssetDeduction,
           intangibleDeduction: _intangibleDeduction,
           investmentDeduction: _investmentDeduction,
+          liabilityAddition: _liabilityAddition,
+          provisionAddition: _provisionAddition,
+          equityEquivalent: _equityEquivalent,
           ...base
         } = item;
         return {
@@ -1307,6 +1413,48 @@ function ZakatTab({
     patch(row.id, {
       investmentDeduction,
       amount: investmentDeduction.carryingAmount,
+      reviewed: false,
+    });
+  };
+  const updateLiabilityAddition = (
+    row: ZakatWorkpaperRow,
+    changes: Partial<LiabilityAdditionDetails>,
+  ) => {
+    const liabilityAddition = {
+      ...(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION),
+      ...changes,
+    };
+    patch(row.id, {
+      liabilityAddition,
+      amount: liabilityAddition.closingBalance,
+      reviewed: false,
+    });
+  };
+  const updateProvisionAddition = (
+    row: ZakatWorkpaperRow,
+    changes: Partial<ProvisionAdditionDetails>,
+  ) => {
+    const provisionAddition = {
+      ...(row.provisionAddition ?? EMPTY_PROVISION_ADDITION),
+      ...changes,
+    };
+    patch(row.id, {
+      provisionAddition,
+      amount: provisionAddition.closingBalance,
+      reviewed: false,
+    });
+  };
+  const updateEquityEquivalent = (
+    row: ZakatWorkpaperRow,
+    changes: Partial<EquityEquivalentDetails>,
+  ) => {
+    const equityEquivalent = {
+      ...(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT),
+      ...changes,
+    };
+    patch(row.id, {
+      equityEquivalent,
+      amount: equityEquivalent.closingBalance,
       reviewed: false,
     });
   };
@@ -1497,6 +1645,9 @@ function ZakatTab({
                             fixedAssetDeduction: _fixedAssetDeduction,
                             intangibleDeduction: _intangibleDeduction,
                             investmentDeduction: _investmentDeduction,
+                            liabilityAddition: _liabilityAddition,
+                            provisionAddition: _provisionAddition,
+                            equityEquivalent: _equityEquivalent,
                             ...base
                           } = item;
                           const next = {
@@ -1536,6 +1687,30 @@ function ZakatTab({
                               investmentDeduction: {
                                 ...EMPTY_INVESTMENT_DEDUCTION,
                                 carryingAmount: positiveAmount,
+                              },
+                            };
+                          if (rule === "liability")
+                            return {
+                              ...next,
+                              liabilityAddition: {
+                                ...EMPTY_LIABILITY_ADDITION,
+                                closingBalance: positiveAmount,
+                              },
+                            };
+                          if (rule === "provision")
+                            return {
+                              ...next,
+                              provisionAddition: {
+                                ...EMPTY_PROVISION_ADDITION,
+                                closingBalance: positiveAmount,
+                              },
+                            };
+                          if (rule === "equityEquivalent")
+                            return {
+                              ...next,
+                              equityEquivalent: {
+                                ...EMPTY_EQUITY_EQUIVALENT,
+                                closingBalance: positiveAmount,
                               },
                             };
                           return next;
@@ -1581,6 +1756,9 @@ function ZakatTab({
                       row.rule === "fixedAsset" ||
                       row.rule === "intangible" ||
                       row.rule === "investment" ||
+                      row.rule === "liability" ||
+                      row.rule === "provision" ||
+                      row.rule === "equityEquivalent" ||
                       row.profitType === "unreportedRevenue" ||
                       row.profitType === "overstatedExpense" ||
                       row.profitType === "unsupportedExpense" ||
@@ -1920,6 +2098,248 @@ function ZakatTab({
                       {safeBadDebt(row.badDebt)!.certificateSatisfied ? "مستوفاة/معفاة" : "مطلوبة"}{" "}
                       · النتيجة:{" "}
                       {safeBadDebt(row.badDebt)!.accepted ? "مصروف مقبول" : "إضافة زكوية"}
+                    </p>
+                  )}
+                </div>
+              )}
+              {row.rule === "liability" && (
+                <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-xs font-bold text-amber-900">
+                    فحص إضافة الالتزام — المادتان 29 و30
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-semibold">
+                      رصيد آخر المدة (ر.س)
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).closingBalance}
+                        onChange={(event) =>
+                          updateLiabilityAddition(row, { closingBalance: event.target.value })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      نوع الالتزام
+                      <select
+                        value={(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category}
+                        onChange={(event) =>
+                          updateLiabilityAddition(row, {
+                            category: event.target.value as LiabilityAdditionDetails["category"],
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      >
+                        {Object.entries(LIABILITY_CATEGORIES).map(([key, category]) => (
+                          <option key={key} value={key}>
+                            {category.label} (مادة {category.article})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  {(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category ===
+                    "currentLiabilityExcess" && (
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {(
+                        [
+                          ["currentAssets", "إجمالي الأصول المتداولة"],
+                          ["currentLiabilities", "إجمالي الالتزامات المتداولة"],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <label key={key} className="text-xs font-semibold">
+                          {label} (ر.س)
+                          <input
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION)[key]}
+                            onChange={(event) =>
+                              updateLiabilityAddition(row, { [key]: event.target.value })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  {(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category ===
+                    "renewedCurrentDebt" && (
+                    <label className="mt-2 flex items-start gap-2 rounded-lg border border-amber-100 bg-white p-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={
+                          (row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION)
+                            .renewedSameCreditorPurpose
+                        }
+                        onChange={(event) =>
+                          updateLiabilityAddition(row, {
+                            renewedSameCreditorPurpose: event.target.checked,
+                          })
+                        }
+                        className="mt-0.5"
+                      />
+                      <span>جُدد أو أعيدت جدولته مع الدائن نفسه وللغرض ذاته</span>
+                    </label>
+                  )}
+                  {(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category ===
+                    "partnerLoan" && (
+                    <PartnerLoanFields
+                      details={row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION}
+                      includeNotApplicable
+                      onChange={(changes) => updateLiabilityAddition(row, changes)}
+                    />
+                  )}
+                  {safeLiabilityAddition(row.liabilityAddition) && (
+                    <p className="mt-2 text-xs text-amber-900">
+                      النتيجة:{" "}
+                      {safeLiabilityAddition(row.liabilityAddition)!.accepted
+                        ? "إضافة مؤهلة قبل تنسيب المادة 25"
+                        : `غير مؤهلة: ${safeLiabilityAddition(row.liabilityAddition)!.failedConditions.join("، ")}`}
+                    </p>
+                  )}
+                </div>
+              )}
+              {row.rule === "provision" && (
+                <div className="mt-3 rounded-lg border border-fuchsia-200 bg-fuchsia-50 p-3">
+                  <p className="text-xs font-bold text-fuchsia-900">
+                    فحص معاملة المخصص كحقوق ملكية — المادة 24
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-semibold">
+                      رصيد آخر المدة (ر.س)
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={(row.provisionAddition ?? EMPTY_PROVISION_ADDITION).closingBalance}
+                        onChange={(event) =>
+                          updateProvisionAddition(row, { closingBalance: event.target.value })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      نوع المخصص
+                      <select
+                        value={(row.provisionAddition ?? EMPTY_PROVISION_ADDITION).category}
+                        onChange={(event) =>
+                          updateProvisionAddition(row, {
+                            category: event.target.value as ProvisionAdditionDetails["category"],
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      >
+                        {Object.entries(PROVISION_CATEGORIES).map(([key, category]) => (
+                          <option key={key} value={key}>
+                            {category.label} (مادة {category.article})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  {safeProvisionAddition(row.provisionAddition) && (
+                    <p className="mt-2 text-xs text-fuchsia-900">
+                      النتيجة:{" "}
+                      {safeProvisionAddition(row.provisionAddition)!.accepted
+                        ? "يعامل كحقوق ملكية"
+                        : `يعامل كالتزام غير متداول: ${safeProvisionAddition(row.provisionAddition)!.failedConditions.join("، ")}`}
+                    </p>
+                  )}
+                </div>
+              )}
+              {row.rule === "equityEquivalent" && (
+                <div className="mt-3 rounded-lg border border-purple-200 bg-purple-50 p-3">
+                  <p className="text-xs font-bold text-purple-900">
+                    فحص البند في حكم حقوق الملكية — المواد 28 و30 و36
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-semibold">
+                      رصيد آخر المدة (ر.س)
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).closingBalance}
+                        onChange={(event) =>
+                          updateEquityEquivalent(row, { closingBalance: event.target.value })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      نوع البند
+                      <select
+                        value={(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category}
+                        onChange={(event) =>
+                          updateEquityEquivalent(row, {
+                            category: event.target.value as EquityEquivalentDetails["category"],
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      >
+                        {Object.entries(EQUITY_EQUIVALENT_CATEGORIES).map(([key, category]) => (
+                          <option key={key} value={key}>
+                            {category.label} (مادة {category.article})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  {(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category === "partnerLoan" && (
+                    <PartnerLoanFields
+                      details={row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT}
+                      onChange={(changes) =>
+                        updateEquityEquivalent(row, changes as Partial<EquityEquivalentDetails>)
+                      }
+                    />
+                  )}
+                  {(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category ===
+                    "pendingDistribution" && (
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {(
+                        [
+                          ["authorityDistributionDecision", "صدر قرار صاحب الصلاحية بالتوزيع"],
+                          ["depositedDuringYear", "أودعت الأرباح في حسابات المساهمين خلال العام"],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <label
+                          key={key}
+                          className="flex items-start gap-2 rounded-lg border border-purple-100 bg-white p-2 text-xs"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT)[key]}
+                            onChange={(event) =>
+                              updateEquityEquivalent(row, { [key]: event.target.checked })
+                            }
+                            className="mt-0.5"
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  {(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category ===
+                    "otherReclassified" && (
+                    <label className="mt-2 block text-xs font-semibold">
+                      أساس إعادة التصنيف
+                      <input
+                        value={
+                          (row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).classificationBasis
+                        }
+                        onChange={(event) =>
+                          updateEquityEquivalent(row, { classificationBasis: event.target.value })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                        placeholder="طبيعة البند والمعيار أو المستند المؤيد"
+                      />
+                    </label>
+                  )}
+                  {safeEquityEquivalent(row.equityEquivalent) && (
+                    <p className="mt-2 text-xs text-purple-900">
+                      النتيجة:{" "}
+                      {safeEquityEquivalent(row.equityEquivalent)!.accepted
+                        ? "يعامل كحقوق ملكية"
+                        : `غير مؤهل: ${safeEquityEquivalent(row.equityEquivalent)!.failedConditions.join("، ")}`}
                     </p>
                   )}
                 </div>
@@ -2311,6 +2731,7 @@ function ZakatTab({
                 accountId: "",
                 evidence: "",
                 reviewed: false,
+                liabilityAddition: { ...EMPTY_LIABILITY_ADDITION },
               },
             ])
           }
