@@ -38,6 +38,7 @@ import {
   EMPTY_PROVISION_ADDITION,
   EMPTY_EQUITY_EQUIVALENT,
   EMPTY_RECEIVABLE_DEDUCTION,
+  EMPTY_SPECIAL_ASSET_DEDUCTION,
   EXPENSE_CATEGORIES,
   FIXED_ASSET_CATEGORIES,
   INVESTMENT_CATEGORIES,
@@ -45,6 +46,7 @@ import {
   PROVISION_CATEGORIES,
   EQUITY_EQUIVALENT_CATEGORIES,
   RECEIVABLE_CATEGORIES,
+  SPECIAL_ASSET_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
@@ -60,6 +62,7 @@ import {
   provisionAdditionAssessment,
   equityEquivalentAssessment,
   receivableDeductionAssessment,
+  specialAssetDeductionAssessment,
   zakatWorkpaper,
   type Article60Details,
   type Article61Details,
@@ -73,6 +76,7 @@ import {
   type ProvisionAdditionDetails,
   type EquityEquivalentDetails,
   type ReceivableDeductionDetails,
+  type SpecialAssetDeductionDetails,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -191,6 +195,15 @@ function safeReceivableDeduction(details?: ReceivableDeductionDetails) {
   if (!details) return null;
   try {
     return receivableDeductionAssessment(details);
+  } catch {
+    return null;
+  }
+}
+
+function safeSpecialAssetDeduction(details?: SpecialAssetDeductionDetails) {
+  if (!details) return null;
+  try {
+    return specialAssetDeductionAssessment(details);
   } catch {
     return null;
   }
@@ -1174,6 +1187,81 @@ function InvestmentChecks({
   );
 }
 
+type SpecialAssetBooleanKey = Exclude<
+  keyof SpecialAssetDeductionDetails,
+  "carryingAmount" | "category"
+>;
+
+function specialAssetChecks(
+  category: SpecialAssetDeductionDetails["category"],
+): readonly (readonly [SpecialAssetBooleanKey, string])[] {
+  const common = [["listedInStatements", "الأصل ظاهر في القوائم المالية"]] as const;
+  const specific: Record<
+    SpecialAssetDeductionDetails["category"],
+    readonly (readonly [SpecialAssetBooleanKey, string])[]
+  > = {
+    biologicalAsset: [
+      ["classifiedNonCurrent", "مصنف ضمن الأصول غير المتداولة"],
+      ["heldForSale", "الأصل معد للبيع — يمنع الحسم عند التحديد"],
+    ],
+    spareParts: [["notForSale", "المواد أو قطع الغيار غير معدة للبيع"]],
+    rawMaterials: [
+      ["notForSale", "المواد الخام غير معدة للبيع بذاتها"],
+      ["notPartOfFinalProduct", "ليست جزءاً من المنتج النهائي"],
+    ],
+    employeeHousing: [
+      ["classifiedNonCurrent", "المساكن مصنفة أصلاً غير متداول"],
+      ["employeeHousingPurpose", "الغرض منها توفير السكن للموظفين"],
+    ],
+    employeeHousingLoan: [
+      ["interestFreeOrDeferredSale", "التمويل قرض حسن أو بيع آجل ضمن برنامج المساكن"],
+      ["noFinancialProfitOrExtraFees", "دون أرباح مالية أو رسوم زائدة"],
+      ["unitPriceNotAboveCost", "سعر الوحدة لا يتجاوز التكلفة الفعلية"],
+      ["noEarlyTerminationExtras", "لا مبالغ إضافية بما فيها الإنهاء المبكر"],
+    ],
+    sukukBond: [
+      ["heldForNonTrading", "الصك أو السند محتفظ به لغير المتاجرة"],
+      ["issuerTreatsAsCapital", "المصدر يعامله كرأس مال زكوياً"],
+      ["issuerDeclaration", "يوجد تصريح من المصدر بمستند تقبله الهيئة"],
+    ],
+    statutoryDeposit: [
+      ["legallyRequiredDeposit", "الإيداع إلزامي لدى الجهة المختصة نظاماً"],
+      ["noReturn", "لا يستحق المكلف أي عائد عليها"],
+    ],
+    deferredTaxAsset: [],
+  };
+  return [...common, ...specific[category]];
+}
+
+function SpecialAssetChecks({
+  details,
+  checks,
+  onChange,
+}: {
+  details: SpecialAssetDeductionDetails;
+  checks: readonly (readonly [SpecialAssetBooleanKey, string])[];
+  onChange: (changes: Partial<SpecialAssetDeductionDetails>) => void;
+}) {
+  return (
+    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      {checks.map(([key, label]) => (
+        <label
+          key={key}
+          className="flex items-start gap-2 rounded-lg border border-teal-100 bg-white p-2 text-xs"
+        >
+          <input
+            type="checkbox"
+            checked={details[key]}
+            onChange={(event) => onChange({ [key]: event.target.checked })}
+            className="mt-0.5"
+          />
+          <span>{label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 type PartnerLoanDetails = Pick<
   LiabilityAdditionDetails,
   | "companyKind"
@@ -1315,6 +1403,7 @@ function ZakatTab({
           provisionAddition: _provisionAddition,
           equityEquivalent: _equityEquivalent,
           receivableDeduction: _receivableDeduction,
+          specialAssetDeduction: _specialAssetDeduction,
           ...base
         } = item;
         return {
@@ -1483,6 +1572,20 @@ function ZakatTab({
     patch(row.id, {
       receivableDeduction,
       amount: receivableDeduction.carryingAmount,
+      reviewed: false,
+    });
+  };
+  const updateSpecialAssetDeduction = (
+    row: ZakatWorkpaperRow,
+    changes: Partial<SpecialAssetDeductionDetails>,
+  ) => {
+    const specialAssetDeduction = {
+      ...(row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION),
+      ...changes,
+    };
+    patch(row.id, {
+      specialAssetDeduction,
+      amount: specialAssetDeduction.carryingAmount,
       reviewed: false,
     });
   };
@@ -1677,6 +1780,7 @@ function ZakatTab({
                             provisionAddition: _provisionAddition,
                             equityEquivalent: _equityEquivalent,
                             receivableDeduction: _receivableDeduction,
+                            specialAssetDeduction: _specialAssetDeduction,
                             ...base
                           } = item;
                           const next = {
@@ -1750,6 +1854,14 @@ function ZakatTab({
                                 carryingAmount: positiveAmount,
                               },
                             };
+                          if (rule === "specialAsset")
+                            return {
+                              ...next,
+                              specialAssetDeduction: {
+                                ...EMPTY_SPECIAL_ASSET_DEDUCTION,
+                                carryingAmount: positiveAmount,
+                              },
+                            };
                           return next;
                         }),
                       );
@@ -1797,6 +1909,7 @@ function ZakatTab({
                       row.rule === "provision" ||
                       row.rule === "equityEquivalent" ||
                       row.rule === "receivable" ||
+                      row.rule === "specialAsset" ||
                       row.profitType === "unreportedRevenue" ||
                       row.profitType === "overstatedExpense" ||
                       row.profitType === "unsupportedExpense" ||
@@ -2542,6 +2655,66 @@ function ZakatTab({
                   )}
                 </div>
               )}
+              {row.rule === "specialAsset" && (
+                <div className="mt-3 rounded-lg border border-teal-200 bg-teal-50 p-3">
+                  <p className="text-xs font-bold text-teal-900">
+                    فحص حسم الأصول الخاصة — المواد 26 و51–56
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-semibold">
+                      القيمة الدفترية (ر.س)
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={
+                          (row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION)
+                            .carryingAmount
+                        }
+                        onChange={(event) =>
+                          updateSpecialAssetDeduction(row, { carryingAmount: event.target.value })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      فئة الأصل
+                      <select
+                        value={
+                          (row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION).category
+                        }
+                        onChange={(event) =>
+                          updateSpecialAssetDeduction(row, {
+                            category: event.target
+                              .value as SpecialAssetDeductionDetails["category"],
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      >
+                        {Object.entries(SPECIAL_ASSET_CATEGORIES).map(([key, category]) => (
+                          <option key={key} value={key}>
+                            {category.label} (مادة {category.article})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <SpecialAssetChecks
+                    details={row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION}
+                    checks={specialAssetChecks(
+                      (row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION).category,
+                    )}
+                    onChange={(changes) => updateSpecialAssetDeduction(row, changes)}
+                  />
+                  {safeSpecialAssetDeduction(row.specialAssetDeduction) && (
+                    <p className="mt-2 text-xs text-teal-900">
+                      النتيجة:{" "}
+                      {safeSpecialAssetDeduction(row.specialAssetDeduction)!.accepted
+                        ? "حسم مؤهل"
+                        : `غير مؤهل: ${safeSpecialAssetDeduction(row.specialAssetDeduction)!.failedConditions.join("، ")}`}
+                    </p>
+                  )}
+                </div>
+              )}
               {row.rule === "fixedAsset" && (
                 <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
                   <p className="text-xs font-bold text-emerald-900">
@@ -2575,8 +2748,15 @@ function ZakatTab({
                         className="mt-1 w-full rounded-lg border p-2"
                       >
                         {Object.entries(FIXED_ASSET_CATEGORIES).map(([key, category]) => (
-                          <option key={key} value={key}>
+                          <option
+                            key={key}
+                            value={key}
+                            disabled={key === "spareParts" || key === "employeeHousing"}
+                          >
                             {category.label} (مادة {category.article})
+                            {key === "spareParts" || key === "employeeHousing"
+                              ? " — استخدم مسار الأصول الخاصة"
+                              : ""}
                           </option>
                         ))}
                       </select>

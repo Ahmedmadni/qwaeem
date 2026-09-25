@@ -8,6 +8,7 @@ import {
   LIABILITY_CATEGORIES,
   PROVISION_CATEGORIES,
   RECEIVABLE_CATEGORIES,
+  SPECIAL_ASSET_CATEGORIES,
   EQUITY_EQUIVALENT_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
@@ -19,7 +20,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 13;
+  schemaVersion: 14;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -71,7 +72,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 13,
+    schemaVersion: 14,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -88,6 +89,9 @@ export function createProjectSnapshot(
       ...(row.provisionAddition ? { provisionAddition: { ...row.provisionAddition } } : {}),
       ...(row.equityEquivalent ? { equityEquivalent: { ...row.equityEquivalent } } : {}),
       ...(row.receivableDeduction ? { receivableDeduction: { ...row.receivableDeduction } } : {}),
+      ...(row.specialAssetDeduction
+        ? { specialAssetDeduction: { ...row.specialAssetDeduction } }
+        : {}),
     })),
     zakatProfile: { ...zakatProfile },
     zakatCertification: { ...zakatCertification },
@@ -98,7 +102,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -275,7 +279,27 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
             typeof row["receivableDeduction"]["entitlementDocuments"] !== "boolean" ||
             typeof row["receivableDeduction"]["classifiedCurrent"] !== "boolean" ||
             typeof row["receivableDeduction"]["financeLeaseBotProject"] !== "boolean" ||
-            typeof row["receivableDeduction"]["noOffsetApplied"] !== "boolean")),
+            typeof row["receivableDeduction"]["noOffsetApplied"] !== "boolean")) ||
+        (row["specialAssetDeduction"] !== undefined &&
+          (!record(row["specialAssetDeduction"]) ||
+            typeof row["specialAssetDeduction"]["carryingAmount"] !== "string" ||
+            typeof row["specialAssetDeduction"]["category"] !== "string" ||
+            !Object.hasOwn(SPECIAL_ASSET_CATEGORIES, row["specialAssetDeduction"]["category"]) ||
+            typeof row["specialAssetDeduction"]["listedInStatements"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["classifiedNonCurrent"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["heldForSale"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["notForSale"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["notPartOfFinalProduct"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["employeeHousingPurpose"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["interestFreeOrDeferredSale"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["noFinancialProfitOrExtraFees"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["unitPriceNotAboveCost"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["noEarlyTerminationExtras"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["heldForNonTrading"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["issuerTreatsAsCapital"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["issuerDeclaration"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["legallyRequiredDeposit"] !== "boolean" ||
+            typeof row["specialAssetDeduction"]["noReturn"] !== "boolean")),
     )
   )
     throw new Error("بيانات ورقة الزكاة في ملف المشروع غير صالحة");

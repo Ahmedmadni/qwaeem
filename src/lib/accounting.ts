@@ -16,6 +16,7 @@ import {
   provisionAdditionAssessment,
   equityEquivalentAssessment,
   receivableDeductionAssessment,
+  specialAssetDeductionAssessment,
   zakatWorkpaper,
   type ZakatCertification,
   type ZakatProfile,
@@ -653,6 +654,10 @@ export function exportWorkbook(
       }
       if (row.rule === "receivable" && row.receivableDeduction) {
         const assessment = receivableDeductionAssessment(row.receivableDeduction);
+        details = `الفئة: ${assessment.categoryRule.label}؛ القيمة الدفترية: ${r2(assessment.carryingAmount)}؛ النتيجة: ${assessment.accepted ? "مؤهل" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
+      }
+      if (row.rule === "specialAsset" && row.specialAssetDeduction) {
+        const assessment = specialAssetDeductionAssessment(row.specialAssetDeduction);
         details = `الفئة: ${assessment.categoryRule.label}؛ القيمة الدفترية: ${r2(assessment.carryingAmount)}؛ النتيجة: ${assessment.accepted ? "مؤهل" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
       }
       return [

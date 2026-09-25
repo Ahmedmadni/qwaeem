@@ -37,6 +37,11 @@ export const ZAKAT_RULES = {
     kind: "deduction",
     article: "31–35",
   },
+  specialAsset: {
+    label: "أصول خاصة قابلة للنظر في الحسم",
+    kind: "deduction",
+    article: "26، 51–56",
+  },
 } as const;
 
 export type ZakatRule = keyof typeof ZAKAT_RULES;
@@ -303,6 +308,39 @@ export interface ReceivableDeductionDetails {
   noOffsetApplied: boolean;
 }
 
+export const SPECIAL_ASSET_CATEGORIES = {
+  biologicalAsset: { label: "أصل حيوي غير متداول وغير معد للبيع", article: "51" },
+  spareParts: { label: "مواد غير معدة للبيع كقطع الغيار", article: "49، 52" },
+  rawMaterials: { label: "مواد خام متداولة لا تدخل في المنتج النهائي", article: "52" },
+  employeeHousing: { label: "مساكن مملوكة لتوفير سكن الموظفين", article: "53" },
+  employeeHousingLoan: { label: "قرض ضمن برنامج دعم مساكن الموظفين", article: "54" },
+  sukukBond: { label: "صك أو سند غير حكومي يعامل كرأس مال", article: "55" },
+  statutoryDeposit: { label: "وديعة نظامية إلزامية دون عائد", article: "56" },
+  deferredTaxAsset: { label: "أصل ضريبي مؤجل", article: "26" },
+} as const;
+
+export type SpecialAssetCategory = keyof typeof SPECIAL_ASSET_CATEGORIES;
+
+export interface SpecialAssetDeductionDetails {
+  carryingAmount: string;
+  category: SpecialAssetCategory;
+  listedInStatements: boolean;
+  classifiedNonCurrent: boolean;
+  heldForSale: boolean;
+  notForSale: boolean;
+  notPartOfFinalProduct: boolean;
+  employeeHousingPurpose: boolean;
+  interestFreeOrDeferredSale: boolean;
+  noFinancialProfitOrExtraFees: boolean;
+  unitPriceNotAboveCost: boolean;
+  noEarlyTerminationExtras: boolean;
+  heldForNonTrading: boolean;
+  issuerTreatsAsCapital: boolean;
+  issuerDeclaration: boolean;
+  legallyRequiredDeposit: boolean;
+  noReturn: boolean;
+}
+
 export interface BadDebtDetails {
   debtAmount: string;
   annualRevenue: string;
@@ -425,6 +463,26 @@ export const EMPTY_RECEIVABLE_DEDUCTION: ReceivableDeductionDetails = {
   noOffsetApplied: false,
 };
 
+export const EMPTY_SPECIAL_ASSET_DEDUCTION: SpecialAssetDeductionDetails = {
+  carryingAmount: "0.00",
+  category: "biologicalAsset",
+  listedInStatements: false,
+  classifiedNonCurrent: false,
+  heldForSale: false,
+  notForSale: false,
+  notPartOfFinalProduct: false,
+  employeeHousingPurpose: false,
+  interestFreeOrDeferredSale: false,
+  noFinancialProfitOrExtraFees: false,
+  unitPriceNotAboveCost: false,
+  noEarlyTerminationExtras: false,
+  heldForNonTrading: false,
+  issuerTreatsAsCapital: false,
+  issuerDeclaration: false,
+  legallyRequiredDeposit: false,
+  noReturn: false,
+};
+
 export const EMPTY_BAD_DEBT: BadDebtDetails = {
   debtAmount: "0.00",
   annualRevenue: "0.00",
@@ -543,6 +601,7 @@ export interface ZakatWorkpaperRow {
   provisionAddition?: ProvisionAdditionDetails;
   equityEquivalent?: EquityEquivalentDetails;
   receivableDeduction?: ReceivableDeductionDetails;
+  specialAssetDeduction?: SpecialAssetDeductionDetails;
 }
 
 export function financialPeriodDays(company: CompanyProfile): number {
@@ -666,6 +725,8 @@ export function fixedAssetDeductionAssessment(details: FixedAssetDeductionDetail
     failedConditions.push("الأصل مسجل باسم المكلف أو تتحقق إحدى حالات الأصل غير المسجل");
   if (categoryRule.special && !details.categoryConditionsVerified)
     failedConditions.push(`الشروط الخاصة بفئة «${categoryRule.label}»`);
+  if (details.category === "spareParts" || details.category === "employeeHousing")
+    failedConditions.push("استخدم مسار الأصول الخاصة لإكمال الشروط التفصيلية لهذه الفئة");
   return {
     netBookValue: netBookValueCents / 100,
     categoryRule,
@@ -893,6 +954,59 @@ export function receivableDeductionAssessment(details: ReceivableDeductionDetail
   };
 }
 
+export function specialAssetDeductionAssessment(details: SpecialAssetDeductionDetails) {
+  const carryingAmountCents = cents(details.carryingAmount);
+  const categoryRule = SPECIAL_ASSET_CATEGORIES[details.category];
+  const failedConditions: string[] = [];
+  if (carryingAmountCents <= 0) failedConditions.push("القيمة الدفترية أكبر من صفر");
+  if (!details.listedInStatements) failedConditions.push("الأصل ظاهر في القوائم المالية");
+
+  if (details.category === "biologicalAsset") {
+    if (!details.classifiedNonCurrent) failedConditions.push("الأصل الحيوي مصنف غير متداول");
+    if (details.heldForSale) failedConditions.push("الأصل الحيوي غير معد للبيع");
+  }
+  if (details.category === "spareParts" && !details.notForSale)
+    failedConditions.push("المواد أو قطع الغيار غير معدة للبيع");
+  if (details.category === "rawMaterials") {
+    if (!details.notForSale) failedConditions.push("المواد الخام غير معدة للبيع بذاتها");
+    if (!details.notPartOfFinalProduct)
+      failedConditions.push("المواد الخام ليست جزءاً من المنتج النهائي");
+  }
+  if (details.category === "employeeHousing") {
+    if (!details.classifiedNonCurrent) failedConditions.push("المساكن مصنفة أصلاً غير متداول");
+    if (!details.employeeHousingPurpose)
+      failedConditions.push("الغرض من المساكن توفير السكن لموظفي المكلف");
+  }
+  if (details.category === "employeeHousingLoan") {
+    if (!details.interestFreeOrDeferredSale)
+      failedConditions.push("التمويل قرض حسن أو بيع آجل ضمن برنامج دعم المساكن");
+    if (!details.noFinancialProfitOrExtraFees)
+      failedConditions.push("لا توجد أرباح مالية أو رسوم زائدة على أصل التمويل");
+    if (!details.unitPriceNotAboveCost)
+      failedConditions.push("سعر الوحدة على الموظف لا يتجاوز تكلفتها الفعلية");
+    if (!details.noEarlyTerminationExtras)
+      failedConditions.push("لا مبالغ إضافية على الموظف بما في ذلك الإنهاء المبكر");
+  }
+  if (details.category === "sukukBond") {
+    if (!details.heldForNonTrading) failedConditions.push("الصك أو السند محتفظ به لغير المتاجرة");
+    if (!details.issuerTreatsAsCapital)
+      failedConditions.push("المصدر يعامل الصك أو السند معاملة رأس المال زكوياً");
+    if (!details.issuerDeclaration)
+      failedConditions.push("يوجد تصريح من المصدر بمستند تقبله الهيئة عن معاملة رأس المال");
+  }
+  if (details.category === "statutoryDeposit") {
+    if (!details.legallyRequiredDeposit)
+      failedConditions.push("المكلف ملزم نظاماً بإيداعها لدى الجهة المختصة");
+    if (!details.noReturn) failedConditions.push("لا يستحق المكلف أي عائد على الوديعة");
+  }
+  return {
+    carryingAmount: carryingAmountCents / 100,
+    categoryRule,
+    accepted: failedConditions.length === 0,
+    failedConditions,
+  };
+}
+
 export function badDebtAssessment(details: BadDebtDetails) {
   const debtCents = cents(details.debtAmount);
   const revenueCents = cents(details.annualRevenue);
@@ -1084,6 +1198,19 @@ export function zakatWorkpaper(
           );
       }
     }
+    if (row.rule === "specialAsset") {
+      if (!row.specialAssetDeduction)
+        issues.push(`البند ${index + 1}: أكمل قائمة تحقق الأصل الخاص للمواد 51–56`);
+      else {
+        const assessment = specialAssetDeductionAssessment(row.specialAssetDeduction);
+        if (amount !== Math.round(assessment.carryingAmount * 100))
+          issues.push(`البند ${index + 1}: مبلغ الحسم لا يطابق القيمة الدفترية للأصل الخاص`);
+        if (!assessment.accepted)
+          issues.push(
+            `البند ${index + 1}: شروط حسم الأصل الخاص غير مكتملة: ${assessment.failedConditions.join("، ")}`,
+          );
+      }
+    }
     if (row.rule === "liability") {
       if (!row.liabilityAddition)
         issues.push(`البند ${index + 1}: أكمل قائمة تحقق إضافة الالتزام للمادتين 29 و30`);
@@ -1166,12 +1293,27 @@ export function zakatWorkpaper(
         issues.push(`البند ${index + 1}: الاستثمار المحسوم يجب أن يكون مصنفاً غير متداول`);
       if (row.rule === "receivable" && !isAssetType(account.type))
         issues.push(`البند ${index + 1}: حساب الرصيد المدين ليس أصلاً`);
+      if (row.rule === "specialAsset" && !isAssetType(account.type))
+        issues.push(`البند ${index + 1}: حساب الأصل الخاص ليس أصلاً`);
       if (
         row.rule === "receivable" &&
         row.receivableDeduction?.category === "governmentOverdue" &&
         account.type !== "currentAsset"
       )
         issues.push(`البند ${index + 1}: المستحق الحكومي المتأخر يجب أن يصنف أصلاً متداولاً`);
+      if (
+        row.rule === "specialAsset" &&
+        (row.specialAssetDeduction?.category === "biologicalAsset" ||
+          row.specialAssetDeduction?.category === "employeeHousing") &&
+        account.type !== "nonCurrentAsset"
+      )
+        issues.push(`البند ${index + 1}: فئة الأصل الخاص المختارة يجب أن تصنف غير متداولة`);
+      if (
+        row.rule === "specialAsset" &&
+        row.specialAssetDeduction?.category === "rawMaterials" &&
+        account.type !== "currentAsset"
+      )
+        issues.push(`البند ${index + 1}: المواد الخام المحسومة يجب أن تصنف أصلاً متداولاً`);
       if (
         row.rule === "profit" &&
         (isAssetType(account.type) || isLiabilityType(account.type) || account.type === "equity")

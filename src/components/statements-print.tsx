@@ -26,6 +26,7 @@ import {
   provisionAdditionAssessment,
   equityEquivalentAssessment,
   receivableDeductionAssessment,
+  specialAssetDeductionAssessment,
   type ZakatCertification,
   type ZakatProfile,
   type ZakatWorkpaperRow,
@@ -404,6 +405,21 @@ export const StatementsPrint = forwardRef<
                     {fmt(receivableDeductionAssessment(row.receivableDeduction).carryingAmount)} ·
                     النتيجة{" "}
                     {receivableDeductionAssessment(row.receivableDeduction).accepted
+                      ? "حسم مؤهل"
+                      : "غير مؤهل"}
+                  </>
+                )}
+                {row.rule === "specialAsset" && row.specialAssetDeduction && (
+                  <>
+                    <br />
+                    المواد 26 و51–56:{" "}
+                    {
+                      specialAssetDeductionAssessment(row.specialAssetDeduction).categoryRule.label
+                    }{" "}
+                    · القيمة الدفترية{" "}
+                    {fmt(specialAssetDeductionAssessment(row.specialAssetDeduction).carryingAmount)}{" "}
+                    · النتيجة{" "}
+                    {specialAssetDeductionAssessment(row.specialAssetDeduction).accepted
                       ? "حسم مؤهل"
                       : "غير مؤهل"}
                   </>
