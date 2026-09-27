@@ -15,6 +15,7 @@ import {
   liabilityAdditionAssessment,
   provisionAdditionAssessment,
   equityEquivalentAssessment,
+  equityTreatmentAssessment,
   receivableDeductionAssessment,
   specialAssetDeductionAssessment,
   zakatWorkpaper,
@@ -36,12 +37,170 @@ export type AccountType =
   | "other"
   | "zakat";
 
+export const ZAKAT_ACCOUNT_CLASSIFICATIONS = {
+  unclassified: { label: "غير مصنف زكوياً", article: "—", types: [] as AccountType[] },
+  cash: { label: "نقدية وما في حكمها", article: "17، 26", types: ["currentAsset"] },
+  tradeReceivable: { label: "ذمم مدينة تجارية", article: "17، 26", types: ["currentAsset"] },
+  relatedPartyReceivable: {
+    label: "ذمم مدينة لطرف ذي علاقة",
+    article: "22، 31–34",
+    types: ["currentAsset", "nonCurrentAsset"],
+  },
+  governmentReceivable: { label: "مستحقات حكومية متأخرة", article: "32", types: ["currentAsset"] },
+  otherReceivable: {
+    label: "أرصدة مدينة وقروض أخرى",
+    article: "33، 34",
+    types: ["currentAsset", "nonCurrentAsset"],
+  },
+  inventoryForSale: { label: "مخزون تجاري معد للبيع", article: "26، 52", types: ["currentAsset"] },
+  inventoryForUse: {
+    label: "مواد أو قطع غيار للاستخدام وغير معدة للبيع",
+    article: "49، 52",
+    types: ["currentAsset", "nonCurrentAsset"],
+  },
+  rawMaterialsNotFinal: {
+    label: "مواد خام لا تدخل في المنتج النهائي",
+    article: "52",
+    types: ["currentAsset"],
+  },
+  prepayments: {
+    label: "مصروفات ودفعات مقدمة",
+    article: "17، 26",
+    types: ["currentAsset", "nonCurrentAsset"],
+  },
+  fixedAssets: { label: "ممتلكات وآلات ومعدات", article: "48، 49", types: ["nonCurrentAsset"] },
+  rightOfUseAsset: { label: "أصل حق استخدام", article: "49", types: ["nonCurrentAsset"] },
+  investmentProperty: {
+    label: "عقار استثماري غير معد للبيع",
+    article: "49",
+    types: ["nonCurrentAsset"],
+  },
+  intangibleAsset: { label: "أصل غير ملموس", article: "50", types: ["nonCurrentAsset"] },
+  deferredTaxAsset: { label: "أصل ضريبي مؤجل", article: "26", types: ["nonCurrentAsset"] },
+  localInvestment: {
+    label: "استثمار في منشأة داخل المملكة",
+    article: "42، 43",
+    types: ["nonCurrentAsset"],
+  },
+  foreignInvestment: {
+    label: "استثمار في منشأة خارج المملكة",
+    article: "42، 44، 46",
+    types: ["nonCurrentAsset"],
+  },
+  fundInvestment: { label: "استثمار في صندوق", article: "45، 75–79", types: ["nonCurrentAsset"] },
+  employeeHousingAsset: { label: "مساكن موظفين", article: "53", types: ["nonCurrentAsset"] },
+  employeeHousingLoan: {
+    label: "تمويل مساكن موظفين",
+    article: "54",
+    types: ["currentAsset", "nonCurrentAsset"],
+  },
+  statutoryDeposit: {
+    label: "وديعة نظامية",
+    article: "56",
+    types: ["currentAsset", "nonCurrentAsset"],
+  },
+  sukukBond: {
+    label: "صكوك أو سندات غير حكومية",
+    article: "55",
+    types: ["currentAsset", "nonCurrentAsset"],
+  },
+  tradePayable: { label: "ذمم دائنة تجارية", article: "23، 25، 29", types: ["currentLiability"] },
+  relatedPartyPayable: {
+    label: "ذمم دائنة لطرف ذي علاقة",
+    article: "22، 29، 30",
+    types: ["currentLiability", "nonCurrentLiability"],
+  },
+  bankFinanceCurrent: {
+    label: "تمويل بنكي متداول",
+    article: "25، 29",
+    types: ["currentLiability"],
+  },
+  bankFinanceNonCurrent: {
+    label: "تمويل بنكي غير متداول",
+    article: "25، 29",
+    types: ["nonCurrentLiability"],
+  },
+  partnerLoan: {
+    label: "قرض مالك أو شريك",
+    article: "28، 30",
+    types: ["currentLiability", "nonCurrentLiability", "equity"],
+  },
+  accruedExpenses: { label: "مصروفات مستحقة", article: "25، 29", types: ["currentLiability"] },
+  eosProvision: {
+    label: "مخصص مكافأة نهاية الخدمة",
+    article: "24، 29",
+    types: ["nonCurrentLiability"],
+  },
+  leaveProvision: {
+    label: "مخصص إجازات نظامية",
+    article: "24، 29",
+    types: ["currentLiability", "nonCurrentLiability"],
+  },
+  generalProvision: {
+    label: "مخصص عام",
+    article: "24",
+    types: ["currentLiability", "nonCurrentLiability"],
+  },
+  contractLiability: {
+    label: "التزام عقد",
+    article: "29",
+    types: ["currentLiability", "nonCurrentLiability"],
+  },
+  leaseLiability: {
+    label: "التزام عقد إيجار",
+    article: "29",
+    types: ["currentLiability", "nonCurrentLiability"],
+  },
+  deferredTaxLiability: {
+    label: "التزام ضريبي مؤجل",
+    article: "29",
+    types: ["nonCurrentLiability"],
+  },
+  capital: { label: "رأس المال", article: "23، 28", types: ["equity"] },
+  retainedEarnings: { label: "أرباح مبقاة أو تحت التوزيع", article: "36–38", types: ["equity"] },
+  statutoryReserve: { label: "احتياطي نظامي أو آخر", article: "23، 38", types: ["equity"] },
+  treasuryShares: { label: "أسهم خزينة", article: "40، 41", types: ["equity"] },
+  unrealizedGains: { label: "أرباح محققة أو غير محققة", article: "38", types: ["equity"] },
+  carriedLoss: { label: "خسائر مرحلة", article: "39", types: ["equity"] },
+  salesRevenue: { label: "إيرادات مبيعات أو نشاط", article: "59، 60", types: ["revenue"] },
+  otherRevenue: { label: "إيرادات أخرى", article: "59، 60، 64", types: ["revenue"] },
+  costOfSales: { label: "تكلفة المبيعات", article: "61–64", types: ["cogs"] },
+  sellingExpense: { label: "مصروفات بيع وتسويق", article: "61–64", types: ["selling"] },
+  adminExpense: { label: "مصروفات عمومية وإدارية", article: "61–65", types: ["admin"] },
+  financeCost: { label: "تكاليف تمويل", article: "61–64", types: ["other"] },
+  zakatExpense: { label: "مصروف الزكاة", article: "23، 63", types: ["zakat"] },
+} as const;
+
+export type ZakatAccountClassification = keyof typeof ZAKAT_ACCOUNT_CLASSIFICATIONS;
+
+export function zakatClassificationsForType(type: AccountType) {
+  return Object.entries(ZAKAT_ACCOUNT_CLASSIFICATIONS).filter(
+    ([key, classification]) =>
+      key === "unclassified" || (classification.types as readonly AccountType[]).includes(type),
+  ) as Array<
+    [ZakatAccountClassification, (typeof ZAKAT_ACCOUNT_CLASSIFICATIONS)[ZakatAccountClassification]]
+  >;
+}
+
+export function validZakatClassification(
+  type: AccountType,
+  classification: ZakatAccountClassification,
+) {
+  return (
+    classification === "unclassified" ||
+    (ZAKAT_ACCOUNT_CLASSIFICATIONS[classification].types as readonly AccountType[]).includes(type)
+  );
+}
+
 export interface Account {
   id: string;
   name: string;
   type: AccountType;
   debit: string;
   credit: string;
+  /** رصيد أول الفترة لحسابات حقوق الملكية، ويستخدم في قائمة التغيرات فقط. */
+  openingBalance?: string;
+  zakatClass?: ZakatAccountClassification;
   zakatFlag?: boolean; // علامة أولية للمراجعة، لا تحدد المعالجة النظامية وحدها
 }
 
@@ -139,15 +298,31 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     type: "currentAsset",
     debit: "148,000.00",
     credit: "0.00",
+    zakatClass: "cash",
   },
-  { id: uid(), name: "الذمم المدينة", type: "currentAsset", debit: "212,000.00", credit: "0.00" },
-  { id: uid(), name: "المخزون", type: "currentAsset", debit: "96,000.00", credit: "0.00" },
+  {
+    id: uid(),
+    name: "الذمم المدينة",
+    type: "currentAsset",
+    debit: "212,000.00",
+    credit: "0.00",
+    zakatClass: "tradeReceivable",
+  },
+  {
+    id: uid(),
+    name: "المخزون",
+    type: "currentAsset",
+    debit: "96,000.00",
+    credit: "0.00",
+    zakatClass: "inventoryForSale",
+  },
   {
     id: uid(),
     name: "الممتلكات والآلات والمعدات (صافي)",
     type: "nonCurrentAsset",
     debit: "310,000.00",
     credit: "0.00",
+    zakatClass: "fixedAssets",
   },
   {
     id: uid(),
@@ -155,6 +330,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     type: "nonCurrentAsset",
     debit: "60,000.00",
     credit: "0.00",
+    zakatClass: "intangibleAsset",
   },
   {
     id: uid(),
@@ -162,6 +338,7 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     type: "currentLiability",
     debit: "0.00",
     credit: "134,000.00",
+    zakatClass: "tradePayable",
   },
   {
     id: uid(),
@@ -169,26 +346,115 @@ export const DEFAULT_ACCOUNTS: Account[] = [
     type: "currentLiability",
     debit: "0.00",
     credit: "46,000.00",
+    zakatClass: "accruedExpenses",
   },
-  { id: uid(), name: "مخصص الزكاة", type: "currentLiability", debit: "0.00", credit: "18,000.00" },
+  {
+    id: uid(),
+    name: "مخصص الزكاة",
+    type: "currentLiability",
+    debit: "0.00",
+    credit: "18,000.00",
+    zakatClass: "generalProvision",
+  },
   {
     id: uid(),
     name: "قروض طويلة الأجل",
     type: "nonCurrentLiability",
     debit: "0.00",
     credit: "220,000.00",
+    zakatClass: "bankFinanceNonCurrent",
   },
-  { id: uid(), name: "رأس المال المدفوع", type: "equity", debit: "0.00", credit: "300,000.00" },
-  { id: uid(), name: "الأرباح المبقاة", type: "equity", debit: "0.00", credit: "72,000.00" },
-  { id: uid(), name: "الاحتياطي النظامي", type: "equity", debit: "0.00", credit: "30,000.00" },
-  { id: uid(), name: "إيرادات المبيعات", type: "revenue", debit: "0.00", credit: "640,000.00" },
-  { id: uid(), name: "إيرادات أخرى", type: "revenue", debit: "0.00", credit: "24,000.00" },
-  { id: uid(), name: "تكلفة المبيعات", type: "cogs", debit: "352,000.00", credit: "0.00" },
-  { id: uid(), name: "مصروفات بيع وتسويق", type: "selling", debit: "84,000.00", credit: "0.00" },
-  { id: uid(), name: "مصروفات عمومية وإدارية", type: "admin", debit: "108,000.00", credit: "0.00" },
-  { id: uid(), name: "مصروف الإهلاك", type: "admin", debit: "72,000.00", credit: "0.00" },
-  { id: uid(), name: "أعباء تمويلية", type: "other", debit: "24,000.00", credit: "0.00" },
-  { id: uid(), name: "مصروف الزكاة", type: "zakat", debit: "18,000.00", credit: "0.00" },
+  {
+    id: uid(),
+    name: "رأس المال المدفوع",
+    type: "equity",
+    debit: "0.00",
+    credit: "300,000.00",
+    openingBalance: "300,000.00",
+    zakatClass: "capital",
+  },
+  {
+    id: uid(),
+    name: "الأرباح المبقاة",
+    type: "equity",
+    debit: "0.00",
+    credit: "72,000.00",
+    openingBalance: "66,000.00",
+    zakatClass: "retainedEarnings",
+  },
+  {
+    id: uid(),
+    name: "الاحتياطي النظامي",
+    type: "equity",
+    debit: "0.00",
+    credit: "30,000.00",
+    openingBalance: "30,000.00",
+    zakatClass: "statutoryReserve",
+  },
+  {
+    id: uid(),
+    name: "إيرادات المبيعات",
+    type: "revenue",
+    debit: "0.00",
+    credit: "640,000.00",
+    zakatClass: "salesRevenue",
+  },
+  {
+    id: uid(),
+    name: "إيرادات أخرى",
+    type: "revenue",
+    debit: "0.00",
+    credit: "24,000.00",
+    zakatClass: "otherRevenue",
+  },
+  {
+    id: uid(),
+    name: "تكلفة المبيعات",
+    type: "cogs",
+    debit: "352,000.00",
+    credit: "0.00",
+    zakatClass: "costOfSales",
+  },
+  {
+    id: uid(),
+    name: "مصروفات بيع وتسويق",
+    type: "selling",
+    debit: "84,000.00",
+    credit: "0.00",
+    zakatClass: "sellingExpense",
+  },
+  {
+    id: uid(),
+    name: "مصروفات عمومية وإدارية",
+    type: "admin",
+    debit: "108,000.00",
+    credit: "0.00",
+    zakatClass: "adminExpense",
+  },
+  {
+    id: uid(),
+    name: "مصروف الإهلاك",
+    type: "admin",
+    debit: "72,000.00",
+    credit: "0.00",
+    zakatClass: "adminExpense",
+  },
+  {
+    id: uid(),
+    name: "أعباء تمويلية",
+    type: "other",
+    debit: "24,000.00",
+    credit: "0.00",
+    zakatClass: "financeCost",
+  },
+  {
+    id: uid(),
+    name: "مصروف الزكاة",
+    type: "zakat",
+    debit: "18,000.00",
+    credit: "0.00",
+    zakatClass: "zakatExpense",
+  },
 ];
 
 /**
@@ -206,6 +472,7 @@ export function completeStatementAccounts(accounts: Account[]): Account[] {
     id: `statement-template-${account.type}-${index}`,
     debit: "0.00",
     credit: "0.00",
+    ...(account.type === "equity" ? { openingBalance: "0.00" } : {}),
     zakatFlag: false,
   }));
 
@@ -405,6 +672,48 @@ export function balanceSheet(accounts: Account[]): BalanceSheet {
   };
 }
 
+export interface EquityChangeLine {
+  id: string;
+  name: string;
+  openingBalance: number;
+  movement: number;
+  closingBalance: number;
+}
+
+/** قائمة التغيرات في حقوق الملكية المتصالحة مع قائمة المركز المالي. */
+export function equityChangesStatement(accounts: Account[]) {
+  const income = incomeStatement(accounts);
+  const lines: EquityChangeLine[] = accounts
+    .filter((account) => account.type === "equity")
+    .map((account) => {
+      const openingBalance = parseAmount(account.openingBalance ?? "0.00");
+      const closingBalance = creditBalance(account);
+      return {
+        id: account.id,
+        name: account.name,
+        openingBalance,
+        movement: closingBalance - openingBalance,
+        closingBalance,
+      };
+    });
+  lines.push({
+    id: "net-income-change",
+    name: "صافي ربح (خسارة) الفترة",
+    openingBalance: 0,
+    movement: income.netIncome,
+    closingBalance: income.netIncome,
+  });
+  const total = (
+    key: keyof Pick<EquityChangeLine, "openingBalance" | "movement" | "closingBalance">,
+  ) => lines.reduce((sum, line) => sum + line[key], 0);
+  return {
+    lines,
+    totalOpening: total("openingBalance"),
+    totalMovement: total("movement"),
+    totalClosing: total("closingBalance"),
+  };
+}
+
 /* ---------------- استيراد ميزان المراجعة ---------------- */
 
 const TYPE_ALIASES: { re: RegExp; type: AccountType }[] = [
@@ -436,6 +745,54 @@ function normalizeType(raw: unknown): AccountType {
   throw new Error(`نوع الحساب غير معروف: ${s}`);
 }
 
+function inferZakatClassification(name: string, type: AccountType): ZakatAccountClassification {
+  const aliases: Array<[RegExp, ZakatAccountClassification]> = [
+    [
+      /(طرف ذي علاقة|أطراف ذات علاقة|شريك).*(مدين|مستحق)|ذمم مدينة.*(طرف|شريك)/i,
+      "relatedPartyReceivable",
+    ],
+    [
+      /(طرف ذي علاقة|أطراف ذات علاقة|شريك).*(دائن|مستحق)|ذمم دائنة.*(طرف|شريك)/i,
+      "relatedPartyPayable",
+    ],
+    [/(حكوم|جهة حكومية).*(مدين|مستحق)|مستحقات حكومية/i, "governmentReceivable"],
+    [/(مخزون|بضاعة).*(بيع|تجاري)|بضاعة آخر المدة/i, "inventoryForSale"],
+    [/(قطع غيار|مواد).*(استخدام|غير معدة للبيع)/i, "inventoryForUse"],
+    [/(مواد خام).*(لا تدخل|غير داخلة)/i, "rawMaterialsNotFinal"],
+    [/(تمويل|قرض).*(بنك|مصرف).*(متداول|قصير)/i, "bankFinanceCurrent"],
+    [/(تمويل|قرض).*(بنك|مصرف|طويل)/i, "bankFinanceNonCurrent"],
+    [/(ذمم دائنة|مورد)/i, "tradePayable"],
+    [/(ذمم مدينة|عميل)/i, "tradeReceivable"],
+    [/(نقد|بنك|صندوق)/i, "cash"],
+    [/(ممتلكات|آلات|معدات|أصل ثابت)/i, "fixedAssets"],
+    [/(غير ملموس|شهرة|برنامج)/i, "intangibleAsset"],
+    [/(رأس المال|راس المال)/i, "capital"],
+    [/(أرباح مبقاة|مرحلة)/i, type === "equity" ? "retainedEarnings" : "unclassified"],
+  ];
+  const match = aliases.find(([pattern]) => pattern.test(name))?.[1] ?? "unclassified";
+  return validZakatClassification(type, match) ? match : "unclassified";
+}
+
+function normalizeZakatClassification(
+  raw: unknown,
+  name: string,
+  type: AccountType,
+): ZakatAccountClassification {
+  const text = String(raw ?? "").trim();
+  if (!text) return inferZakatClassification(name, type);
+  const match = (
+    Object.entries(ZAKAT_ACCOUNT_CLASSIFICATIONS) as Array<
+      [
+        ZakatAccountClassification,
+        (typeof ZAKAT_ACCOUNT_CLASSIFICATIONS)[ZakatAccountClassification],
+      ]
+    >
+  ).find(([key, value]) => key === text || value.label === text)?.[0];
+  if (!match || !validZakatClassification(type, match))
+    throw new Error(`التصنيف الزكوي غير متوافق مع الحساب «${name}»: ${text}`);
+  return match;
+}
+
 const pick = (row: Record<string, unknown>, keys: RegExp) => {
   const k = Object.keys(row).find((key) => keys.test(key.trim()));
   return k ? row[k] : undefined;
@@ -462,12 +819,18 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
     if (!name && !debit && !credit) continue;
     if (/^(الإجمالي|الاجمالي|المجموع|total|الفرق)/i.test(name)) continue;
     const type = normalizeType(pick(row, /(نوع الحساب|النوع|type|التصنيف|category)/i) ?? name);
+    const zakatClass = normalizeZakatClassification(
+      pick(row, /(التصنيف الزكوي|zakat class|zakat classification)/i),
+      name,
+      type,
+    );
     const account: Account = {
       id: uid(),
       name,
       type,
       debit: fmt(debit),
       credit: fmt(credit),
+      zakatClass,
     };
     accounts.push(account);
   }
@@ -481,19 +844,19 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
 /** قالب استيراد فارغ */
 export function downloadImportTemplate() {
   const rows: Row[] = [
-    ["اسم الحساب", "نوع الحساب", "مدين", "دائن"],
-    ["النقدية وما في حكمها", "أصول متداولة", 100000, 0],
-    ["الممتلكات والآلات والمعدات (صافي)", "أصول غير متداولة", 250000, 0],
-    ["الذمم الدائنة", "التزامات متداولة", 0, 80000],
-    ["رأس المال المدفوع", "حقوق ملكية", 0, 270000],
-    ["إيرادات المبيعات", "إيرادات", 0, 500000],
-    ["تكلفة المبيعات", "تكلفة الإيرادات", 300000, 0],
-    ["مصروفات بيع وتسويق", "مصاريف بيع وتسويق", 60000, 0],
-    ["مصروفات عمومية وإدارية", "مصاريف إدارية وعمومية", 140000, 0],
+    ["اسم الحساب", "نوع الحساب", "التصنيف الزكوي", "مدين", "دائن"],
+    ["النقدية وما في حكمها", "أصول متداولة", "نقدية وما في حكمها", 100000, 0],
+    ["الممتلكات والآلات والمعدات (صافي)", "أصول غير متداولة", "ممتلكات وآلات ومعدات", 250000, 0],
+    ["الذمم الدائنة", "التزامات متداولة", "ذمم دائنة تجارية", 0, 80000],
+    ["رأس المال المدفوع", "حقوق ملكية", "رأس المال", 0, 270000],
+    ["إيرادات المبيعات", "إيرادات", "إيرادات مبيعات أو نشاط", 0, 500000],
+    ["تكلفة المبيعات", "تكلفة الإيرادات", "تكلفة المبيعات", 300000, 0],
+    ["مصروفات بيع وتسويق", "مصاريف بيع وتسويق", "مصروفات بيع وتسويق", 60000, 0],
+    ["مصروفات عمومية وإدارية", "مصاريف إدارية وعمومية", "مصروفات عمومية وإدارية", 140000, 0],
   ];
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
-  XLSX.utils.book_append_sheet(wb, sheetFrom(rows, [40, 24, 16, 16]), "ميزان المراجعة");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(rows, [40, 24, 42, 16, 16]), "ميزان المراجعة");
   XLSX.writeFile(wb, "قالب-ميزان-المراجعة.xlsx");
 }
 
@@ -529,19 +892,22 @@ export function exportWorkbook(
   const tb = trialBalanceTotals(accounts);
   const is = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
+  const equityChanges = equityChangesStatement(accounts);
   const zakatPaper = zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
 
   const tbRows: Row[] = [
     ...companyRows(company, "ميزان المراجعة"),
-    ["اسم الحساب", "نوع الحساب", "مدين", "دائن"],
+    ["اسم الحساب", "نوع الحساب", "التصنيف الزكوي", "المادة", "مدين", "دائن"],
     ...accounts.map((a) => [
       a.name,
       TYPE_LABEL[a.type],
+      ZAKAT_ACCOUNT_CLASSIFICATIONS[a.zakatClass ?? "unclassified"].label,
+      ZAKAT_ACCOUNT_CLASSIFICATIONS[a.zakatClass ?? "unclassified"].article,
       r2(parseAmount(a.debit)),
       r2(parseAmount(a.credit)),
     ]),
-    ["الإجمالي", "", r2(tb.totalDebit), r2(tb.totalCredit)],
-    ["الفرق", "", r2(tb.variance)],
+    ["الإجمالي", "", "", "", r2(tb.totalDebit), r2(tb.totalCredit)],
+    ["الفرق", "", "", "", r2(tb.variance)],
   ];
 
   const isRows: Row[] = [
@@ -579,6 +945,23 @@ export function exportWorkbook(
     ["إجمالي حقوق الملكية", r2(bs.totalEquity)],
     ["إجمالي الالتزامات وحقوق الملكية", r2(bs.totalLiabilities + bs.totalEquity)],
     ["الفرق", r2(bs.variance)],
+  ];
+
+  const equityRows: Row[] = [
+    ...companyRows(company, "قائمة التغيرات في حقوق الملكية"),
+    ["البند", "رصيد أول المدة", "الحركة خلال الفترة", "رصيد آخر المدة"],
+    ...equityChanges.lines.map((line) => [
+      line.name,
+      r2(line.openingBalance),
+      r2(line.movement),
+      r2(line.closingBalance),
+    ]),
+    [
+      "الإجمالي",
+      r2(equityChanges.totalOpening),
+      r2(equityChanges.totalMovement),
+      r2(equityChanges.totalClosing),
+    ],
   ];
 
   const zkRows: Row[] = [
@@ -673,6 +1056,10 @@ export function exportWorkbook(
         const assessment = equityEquivalentAssessment(row.equityEquivalent);
         details = `الفئة: ${assessment.categoryRule.label}؛ رصيد آخر المدة: ${r2(assessment.closingBalance)}؛ النتيجة: ${assessment.accepted ? "في حكم حقوق الملكية" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
       }
+      if (row.rule === "equityTreatment" && row.equityTreatment) {
+        const assessment = equityTreatmentAssessment(row.equityTreatment);
+        details = `الفئة: ${assessment.categoryRule.label}؛ القيمة: ${r2(assessment.amount)}؛ النتيجة: ${assessment.accepted ? "المعالجة متوافقة" : "غير مكتملة"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
+      }
       if (row.rule === "receivable" && row.receivableDeduction) {
         const assessment = receivableDeductionAssessment(row.receivableDeduction);
         details = `الفئة: ${assessment.categoryRule.label}؛ القيمة الدفترية: ${r2(assessment.carryingAmount)}؛ النتيجة: ${assessment.accepted ? "مؤهل" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
@@ -696,9 +1083,10 @@ export function exportWorkbook(
 
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
-  XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 16, 16]), "ميزان المراجعة");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 42, 16, 16, 16]), "ميزان المراجعة");
   XLSX.utils.book_append_sheet(wb, sheetFrom(isRows, [42, 18]), "قائمة الدخل");
   XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 18]), "المركز المالي");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(equityRows, [42, 18, 18, 18]), "تغيرات حقوق الملكية");
   XLSX.utils.book_append_sheet(wb, sheetFrom(zkRows, [28, 38, 18, 48, 16, 72]), "ورقة زكاة أولية");
   if (notes.length) {
     const nRows: Row[] = [

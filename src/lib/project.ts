@@ -1,4 +1,11 @@
-import { ACCOUNT_TYPES, parseAmount, type Account, type CompanyProfile } from "./accounting.ts";
+import {
+  ACCOUNT_TYPES,
+  ZAKAT_ACCOUNT_CLASSIFICATIONS,
+  parseAmount,
+  validZakatClassification,
+  type Account,
+  type CompanyProfile,
+} from "./accounting.ts";
 import {
   DEFAULT_ZAKAT_PROFILE,
   DEFAULT_ZAKAT_CERTIFICATION,
@@ -10,6 +17,7 @@ import {
   RECEIVABLE_CATEGORIES,
   SPECIAL_ASSET_CATEGORIES,
   EQUITY_EQUIVALENT_CATEGORIES,
+  EQUITY_TREATMENT_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   zakatWorkpaper,
@@ -20,7 +28,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 14;
+  schemaVersion: 15;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -54,8 +62,15 @@ export function validateProject(company: CompanyProfile, accounts: Account[]): v
     ids.add(account.id);
     if (!account.name.trim()) throw new Error(`اسم الحساب رقم ${index + 1} فارغ`);
     if (!types.has(account.type)) throw new Error(`تصنيف الحساب «${account.name}» غير معروف`);
+    if (
+      account.zakatClass !== undefined &&
+      (!Object.hasOwn(ZAKAT_ACCOUNT_CLASSIFICATIONS, account.zakatClass) ||
+        !validZakatClassification(account.type, account.zakatClass))
+    )
+      throw new Error(`التصنيف الزكوي للحساب «${account.name}» غير متوافق مع نوعه المحاسبي`);
     parseAmount(account.debit);
     parseAmount(account.credit);
+    if (account.openingBalance !== undefined) parseAmount(account.openingBalance);
   });
 }
 
@@ -72,7 +87,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 14,
+    schemaVersion: 15,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -88,6 +103,7 @@ export function createProjectSnapshot(
       ...(row.liabilityAddition ? { liabilityAddition: { ...row.liabilityAddition } } : {}),
       ...(row.provisionAddition ? { provisionAddition: { ...row.provisionAddition } } : {}),
       ...(row.equityEquivalent ? { equityEquivalent: { ...row.equityEquivalent } } : {}),
+      ...(row.equityTreatment ? { equityTreatment: { ...row.equityTreatment } } : {}),
       ...(row.receivableDeduction ? { receivableDeduction: { ...row.receivableDeduction } } : {}),
       ...(row.specialAssetDeduction
         ? { specialAssetDeduction: { ...row.specialAssetDeduction } }
@@ -102,7 +118,9 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(value["schemaVersion"] as number) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(
+      value["schemaVersion"] as number,
+    ) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -128,6 +146,10 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
         typeof a["type"] !== "string" ||
         typeof a["debit"] !== "string" ||
         typeof a["credit"] !== "string" ||
+        (a["openingBalance"] !== undefined && typeof a["openingBalance"] !== "string") ||
+        (a["zakatClass"] !== undefined &&
+          (typeof a["zakatClass"] !== "string" ||
+            !Object.hasOwn(ZAKAT_ACCOUNT_CLASSIFICATIONS, a["zakatClass"]))) ||
         (a["zakatFlag"] !== undefined && typeof a["zakatFlag"] !== "boolean"),
     )
   )
@@ -299,7 +321,19 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
             typeof row["specialAssetDeduction"]["issuerTreatsAsCapital"] !== "boolean" ||
             typeof row["specialAssetDeduction"]["issuerDeclaration"] !== "boolean" ||
             typeof row["specialAssetDeduction"]["legallyRequiredDeposit"] !== "boolean" ||
-            typeof row["specialAssetDeduction"]["noReturn"] !== "boolean")),
+            typeof row["specialAssetDeduction"]["noReturn"] !== "boolean")) ||
+        (row["equityTreatment"] !== undefined &&
+          (!record(row["equityTreatment"]) ||
+            typeof row["equityTreatment"]["amount"] !== "string" ||
+            typeof row["equityTreatment"]["category"] !== "string" ||
+            !Object.hasOwn(EQUITY_TREATMENT_CATEGORIES, row["equityTreatment"]["category"]) ||
+            typeof row["equityTreatment"]["authorityDecision"] !== "boolean" ||
+            typeof row["equityTreatment"]["paidDuringYear"] !== "boolean" ||
+            typeof row["equityTreatment"]["noTaxAvoidancePurpose"] !== "boolean" ||
+            typeof row["equityTreatment"]["includedInEquity"] !== "boolean" ||
+            typeof row["equityTreatment"]["classifiedInEquity"] !== "boolean" ||
+            typeof row["equityTreatment"]["extraordinaryAssemblyApproved"] !== "boolean" ||
+            typeof row["equityTreatment"]["approvedEmployeePolicy"] !== "boolean")),
     )
   )
     throw new Error("بيانات ورقة الزكاة في ملف المشروع غير صالحة");

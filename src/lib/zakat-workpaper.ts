@@ -21,6 +21,11 @@ export const ZAKAT_RULES = {
     kind: "addition",
     article: "28، 30، 36",
   },
+  equityTreatment: {
+    label: "فحص معالجة حقوق الملكية",
+    kind: "equityReview",
+    article: "37–41",
+  },
   fixedAsset: { label: "أصول ثابتة قابلة للنظر في الحسم", kind: "deduction", article: "26، 49" },
   intangible: {
     label: "أصول غير ملموسة قابلة للنظر في الحسم",
@@ -282,6 +287,28 @@ export interface EquityEquivalentDetails {
   classificationBasis: string;
 }
 
+export const EQUITY_TREATMENT_CATEGORIES = {
+  distributedProfit: { label: "أرباح موزعة فعلياً", article: "37" },
+  realizedUnrealizedProfit: { label: "أرباح محققة أو غير محققة", article: "38" },
+  carriedLoss: { label: "خسارة مرحلة", article: "39" },
+  treasuryShares: { label: "أسهم خزينة", article: "40" },
+  employeeShareProgram: { label: "أسهم خزينة لبرنامج الموظفين", article: "41" },
+} as const;
+
+export type EquityTreatmentCategory = keyof typeof EQUITY_TREATMENT_CATEGORIES;
+
+export interface EquityTreatmentDetails {
+  amount: string;
+  category: EquityTreatmentCategory;
+  authorityDecision: boolean;
+  paidDuringYear: boolean;
+  noTaxAvoidancePurpose: boolean;
+  includedInEquity: boolean;
+  classifiedInEquity: boolean;
+  extraordinaryAssemblyApproved: boolean;
+  approvedEmployeePolicy: boolean;
+}
+
 export const RECEIVABLE_CATEGORIES = {
   partnerLoan: { label: "قرض شريك مدين أو تمويل مساند", article: "31" },
   governmentOverdue: { label: "مستحق حكومي متأخر", article: "32" },
@@ -446,6 +473,18 @@ export const EMPTY_EQUITY_EQUIVALENT: EquityEquivalentDetails = {
   classificationBasis: "",
 };
 
+export const EMPTY_EQUITY_TREATMENT: EquityTreatmentDetails = {
+  amount: "0.00",
+  category: "distributedProfit",
+  authorityDecision: false,
+  paidDuringYear: false,
+  noTaxAvoidancePurpose: false,
+  includedInEquity: false,
+  classifiedInEquity: false,
+  extraordinaryAssemblyApproved: false,
+  approvedEmployeePolicy: false,
+};
+
 export const EMPTY_RECEIVABLE_DEDUCTION: ReceivableDeductionDetails = {
   carryingAmount: "0.00",
   category: "partnerLoan",
@@ -600,6 +639,7 @@ export interface ZakatWorkpaperRow {
   liabilityAddition?: LiabilityAdditionDetails;
   provisionAddition?: ProvisionAdditionDetails;
   equityEquivalent?: EquityEquivalentDetails;
+  equityTreatment?: EquityTreatmentDetails;
   receivableDeduction?: ReceivableDeductionDetails;
   specialAssetDeduction?: SpecialAssetDeductionDetails;
 }
@@ -907,6 +947,39 @@ export function equityEquivalentAssessment(details: EquityEquivalentDetails) {
   };
 }
 
+export function equityTreatmentAssessment(details: EquityTreatmentDetails) {
+  const amountCents = cents(details.amount);
+  const categoryRule = EQUITY_TREATMENT_CATEGORIES[details.category];
+  const failedConditions: string[] = [];
+  if (amountCents <= 0) failedConditions.push("قيمة البند أكبر من صفر");
+  if (details.category === "distributedProfit") {
+    if (!details.authorityDecision) failedConditions.push("صدور قرار التوزيع من صاحب الصلاحية");
+    if (!details.paidDuringYear) failedConditions.push("توزيع الأرباح فعلياً خلال العام");
+    if (!details.noTaxAvoidancePurpose)
+      failedConditions.push("عدم كون التوزيع بقصد تخفيض الوعاء الزكوي");
+  }
+  if (details.category === "realizedUnrealizedProfit" && !details.includedInEquity)
+    failedConditions.push("إدراج الأرباح المحققة وغير المحققة ضمن حقوق الملكية");
+  if (
+    (details.category === "carriedLoss" || details.category === "treasuryShares") &&
+    !details.classifiedInEquity
+  )
+    failedConditions.push("ظهور البند مخفضاً ضمن حقوق الملكية في قائمة المركز المالي");
+  if (details.category === "employeeShareProgram") {
+    if (!details.classifiedInEquity) failedConditions.push("ظهور أسهم الخزينة مخفضة لحقوق الملكية");
+    if (!details.extraordinaryAssemblyApproved)
+      failedConditions.push("موافقة الجمعية غير العادية على الشراء والغرض منه");
+    if (!details.approvedEmployeePolicy)
+      failedConditions.push("وجود سياسة أو لائحة مكافآت معتمدة لبرنامج أسهم الموظفين");
+  }
+  return {
+    amount: amountCents / 100,
+    categoryRule,
+    accepted: failedConditions.length === 0,
+    failedConditions,
+  };
+}
+
 export function receivableDeductionAssessment(details: ReceivableDeductionDetails) {
   const carryingAmountCents = cents(details.carryingAmount);
   const categoryRule = RECEIVABLE_CATEGORIES[details.category];
@@ -1077,6 +1150,31 @@ export function zakatWorkpaper(
     issues.push("تتطلب هذه الفترة مرجع قواعد سابقاً للائحة 1445هـ");
   if (!rows.length)
     warnings.push("لا توجد بنود في ورقة الزكاة؛ يعتمد الصفر فقط بعد تأكيد اكتمال الفحص");
+  accounts.forEach((account) => {
+    const hasBalance = Math.abs(parseAmount(account.debit) - parseAmount(account.credit)) >= 0.005;
+    if (hasBalance && (!account.zakatClass || account.zakatClass === "unclassified"))
+      warnings.push(`الحساب «${account.name}» له رصيد ولم يحدد له تصنيف زكوي تفصيلي`);
+    if (
+      hasBalance &&
+      (account.zakatClass === "relatedPartyReceivable" ||
+        account.zakatClass === "relatedPartyPayable" ||
+        account.zakatClass === "partnerLoan")
+    )
+      warnings.push(
+        `الحساب «${account.name}» مرتبط بطرف ذي علاقة؛ يلزم توثيق العلاقة وتعليمات التسعير`,
+      );
+    if (
+      hasBalance &&
+      (account.zakatClass === "inventoryForUse" ||
+        account.zakatClass === "rawMaterialsNotFinal" ||
+        account.zakatClass === "employeeHousingLoan" ||
+        account.zakatClass === "statutoryDeposit" ||
+        account.zakatClass === "sukukBond")
+    )
+      warnings.push(
+        `الحساب «${account.name}» ذو تصنيف قد يؤثر في الحسم؛ اربطه بفحص زكوي ومستند مؤيد`,
+      );
+  });
   const seen = new Set<string>();
   rows.forEach((row, index) => {
     if (!row.id || seen.has(row.id)) throw new Error(`معرّف بند زكوي مكرر أو فارغ: ${index + 1}`);
@@ -1250,6 +1348,19 @@ export function zakatWorkpaper(
           );
       }
     }
+    if (row.rule === "equityTreatment") {
+      if (!row.equityTreatment)
+        issues.push(`البند ${index + 1}: أكمل فحص معالجة حقوق الملكية للمواد 37–41`);
+      else {
+        const assessment = equityTreatmentAssessment(row.equityTreatment);
+        if (amount !== Math.round(assessment.amount * 100))
+          issues.push(`البند ${index + 1}: مبلغ الفحص لا يطابق قيمة معالجة حقوق الملكية`);
+        if (!assessment.accepted)
+          issues.push(
+            `البند ${index + 1}: معالجة حقوق الملكية غير مكتملة: ${assessment.failedConditions.join("، ")}`,
+          );
+      }
+    }
     if (rule.kind === "profit") profitAdjustmentCents += amount;
     else if (rule.kind === "addition") {
       additionCents += amount;
@@ -1265,16 +1376,20 @@ export function zakatWorkpaper(
       }
       if (row.rule === "provision" || row.rule === "equityEquivalent")
         equityEquivalentAdditionCents += amount;
-    } else deductionCents += amount;
+    } else if (rule.kind === "deduction") deductionCents += amount;
     if (!row.accountId || !accountIds.has(row.accountId))
       issues.push(`البند ${index + 1}: اربطه بحساب موجود في ميزان المراجعة`);
     const account = accounts.find((a) => a.id === row.accountId);
     if (account) {
+      if (!account.zakatClass || account.zakatClass === "unclassified")
+        warnings.push(`البند ${index + 1}: يفضّل استكمال التصنيف الزكوي التفصيلي لحساب المصدر`);
       if (
         (row.rule === "liability" || row.rule === "provision" || row.rule === "equityEquivalent") &&
         !isLiabilityType(account.type)
       )
         issues.push(`البند ${index + 1}: حساب المصدر ليس التزاماً`);
+      if (row.rule === "equityTreatment" && account.type !== "equity")
+        issues.push(`البند ${index + 1}: حساب معالجة المواد 37–41 ليس ضمن حقوق الملكية`);
       if (row.rule === "liability" && row.liabilityAddition) {
         const expectedType = liabilityAdditionAssessment(row.liabilityAddition).expectedAccountType;
         if (account.type !== expectedType)
@@ -1319,7 +1434,7 @@ export function zakatWorkpaper(
         (isAssetType(account.type) || isLiabilityType(account.type) || account.type === "equity")
       )
         issues.push(`البند ${index + 1}: تسوية نتيجة النشاط مرتبطة بحساب مركز مالي`);
-      if (row.rule !== "profit")
+      if (row.rule !== "profit" && row.rule !== "equityTreatment")
         allocated.set(account.id, (allocated.get(account.id) ?? 0) + amount);
       if (rule.kind === "deduction" && account.type === "nonCurrentAsset")
         nonCurrentDeductionCents += amount;
