@@ -28,7 +28,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 15;
+  schemaVersion: 16;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -87,7 +87,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 15,
+    schemaVersion: 16,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -118,7 +118,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(
       value["schemaVersion"] as number,
     ) ||
     !record(value["company"]) ||
@@ -350,6 +350,12 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     !["accounts", "estimated"].includes(String(profile["method"])) ||
     !["standard", "finance"].includes(String(profile["activity"])) ||
     !["fullZakat", "mixed"].includes(String(profile["ownership"])) ||
+    typeof profile["zakatOwnershipPercent"] !== "string" ||
+    typeof profile["incomeTaxOwnershipPercent"] !== "string" ||
+    typeof profile["ownershipEvidence"] !== "string" ||
+    typeof profile["ownershipRegisterVerified"] !== "boolean" ||
+    typeof profile["indirectOwnershipReviewed"] !== "boolean" ||
+    typeof profile["listedMarketExceptionReviewed"] !== "boolean" ||
     !["standalone", "consolidated"].includes(String(profile["filing"])) ||
     !["normal", "first", "final", "merger"].includes(String(profile["periodKind"])) ||
     !["gregorian", "hijri"].includes(String(profile["yearBasis"]))

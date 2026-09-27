@@ -241,6 +241,14 @@ export interface ZakatPrintSummary {
   calculatedBase: number;
   preliminaryBase: number;
   zakatDue: number | null;
+  ownershipAllocation: {
+    zakatPercent: number;
+    incomeTaxPercent: number;
+    zakatShareBase: number;
+    nonZakatReferenceShare: number;
+    evidence: string;
+    note: string;
+  };
   auditTrail: ZakatAuditItem[];
   auditSummary: {
     acceptedItems: number;
@@ -512,6 +520,24 @@ export const StatementsPrint = forwardRef<
             </tr>
           </tbody>
         </table>
+        {zakatProfile.ownership === "mixed" && (
+          <table style={table}>
+            <tbody>
+              <tr>
+                <td style={strongTd}>نسبة الملكية الخاضعة للزكاة</td>
+                <td style={num}>{zakatSummary?.ownershipAllocation.zakatPercent ?? 0}%</td>
+                <td style={strongTd}>نسبة الملكية الخاضعة لضريبة الدخل</td>
+                <td style={num}>{zakatSummary?.ownershipAllocation.incomeTaxPercent ?? 0}%</td>
+              </tr>
+              <tr>
+                <td style={strongTd}>مرجع الملكية</td>
+                <td style={td} colSpan={3}>
+                  {zakatSummary?.ownershipAllocation.evidence || "—"}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        )}
         <h3 style={{ fontSize: 14 }}>ملخص الاحتساب</h3>
         <table style={table}>
           <tbody>
@@ -532,6 +558,17 @@ export const StatementsPrint = forwardRef<
             <Line name="الإجمالي قبل حدود الوعاء" amount={zakatSummary?.rawSubtotal ?? 0} />
             <Line name="الوعاء المحسوب" amount={zakatSummary?.calculatedBase ?? 0} />
             <Line name="الوعاء الأولي بعد الحدود" amount={zakatSummary?.preliminaryBase ?? 0} />
+            <Line
+              name="حصة الوعاء الخاضعة للزكاة"
+              amount={zakatSummary?.ownershipAllocation.zakatShareBase ?? 0}
+              strong
+            />
+            {zakatProfile.ownership === "mixed" && (
+              <Line
+                name="الحصة المرجعية غير الزكوية — ليست وعاء ضريبة دخل"
+                amount={zakatSummary?.ownershipAllocation.nonZakatReferenceShare ?? 0}
+              />
+            )}
             <Line
               name={zakatDue === null ? "الزكاة المستحقة (غير معتمدة)" : "الزكاة المستحقة"}
               amount={zakatDue ?? 0}

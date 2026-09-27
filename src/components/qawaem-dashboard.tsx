@@ -66,6 +66,7 @@ import {
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
   liabilityAdditionAssessment,
+  ownershipAssessment,
   provisionAdditionAssessment,
   equityEquivalentAssessment,
   equityTreatmentAssessment,
@@ -436,6 +437,7 @@ export function QawaemDashboard() {
                   calculatedBase: zakatPaper.baseLimits.calculatedBase,
                   preliminaryBase: zakatPaper.baseLimits.preliminaryBase,
                   zakatDue: zakatPaper.zakatDue,
+                  ownershipAllocation: zakatPaper.ownershipAllocation,
                   auditTrail: zakatPaper.auditTrail,
                   auditSummary: zakatPaper.auditSummary,
                 }
@@ -1810,6 +1812,93 @@ function ZakatTab({
             ]}
           />
         </div>
+        {profile.ownership === "mixed" && (
+          <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+            <div className="mb-3">
+              <p className="text-sm font-bold text-indigo-950">فصل الملكية المختلطة</p>
+              <p className="mt-1 text-xs text-slate-600">
+                تُستخدم النسبة الزكوية لتحديد حصة الوعاء الخاضعة للزكاة فقط؛ ولا تمثل الحصة الأخرى
+                وعاء ضريبة الدخل.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="text-xs font-semibold">
+                نسبة الملكية الخاضعة للزكاة (%)
+                <input
+                  inputMode="decimal"
+                  dir="ltr"
+                  value={profile.zakatOwnershipPercent}
+                  onChange={(event) =>
+                    onProfileChange({ ...profile, zakatOwnershipPercent: event.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border p-2"
+                />
+              </label>
+              <label className="text-xs font-semibold">
+                نسبة الملكية الخاضعة لضريبة الدخل (%)
+                <input
+                  inputMode="decimal"
+                  dir="ltr"
+                  value={profile.incomeTaxOwnershipPercent}
+                  onChange={(event) =>
+                    onProfileChange({ ...profile, incomeTaxOwnershipPercent: event.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border p-2"
+                />
+              </label>
+              <label className="text-xs font-semibold sm:col-span-2 lg:col-span-1">
+                مرجع الملكية وتاريخها
+                <input
+                  value={profile.ownershipEvidence}
+                  onChange={(event) =>
+                    onProfileChange({ ...profile, ownershipEvidence: event.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border p-2"
+                  placeholder="عقد التأسيس/سجل المساهمين في نهاية الفترة"
+                />
+              </label>
+            </div>
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              {(
+                [
+                  ["ownershipRegisterVerified", "تم التحقق من سجل المساهمين في نهاية الفترة"],
+                  ["indirectOwnershipReviewed", "تمت مراجعة الملكية المباشرة وغير المباشرة"],
+                  [
+                    "listedMarketExceptionReviewed",
+                    "تمت مراجعة استثناء أسهم التداول لغير السعوديين في الشركات المدرجة",
+                  ],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex items-start gap-2 rounded-lg border bg-white p-2 text-xs"
+                >
+                  <input
+                    type="checkbox"
+                    checked={profile[key]}
+                    onChange={(event) =>
+                      onProfileChange({ ...profile, [key]: event.target.checked })
+                    }
+                    className="mt-0.5"
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            {(() => {
+              const assessment = ownershipAssessment(profile);
+              return (
+                <p
+                  className={`mt-3 text-xs font-semibold ${assessment.accepted ? "text-emerald-700" : "text-amber-800"}`}
+                >
+                  {assessment.accepted
+                    ? `النسب مكتملة: زكاة ${assessment.zakatPercent.toFixed(4)}% · ضريبة دخل ${assessment.incomeTaxPercent.toFixed(4)}%`
+                    : assessment.failedConditions.join(" · ")}
+                </p>
+              );
+            })()}
+          </div>
+        )}
         {paper && !paper.scope.supported && (
           <div className="mt-3 rounded-lg bg-red-50 p-3 text-xs font-semibold text-red-800">
             هذا المسار غير مدعوم للاحتساب حالياً. {paper.scope.blockers.join(" · ")}
@@ -3465,6 +3554,25 @@ function ZakatTab({
                   strong
                 />
               </div>
+              <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 text-xs">
+                <p className="mb-2 font-bold text-indigo-950">توزيع الوعاء حسب الملكية</p>
+                <Row
+                  name={`نسبة الملكية الخاضعة للزكاة (${paper.ownershipAllocation.zakatPercent.toLocaleString("ar-SA", { maximumFractionDigits: 4 })}%)`}
+                  amount={paper.ownershipAllocation.zakatShareBase}
+                  strong
+                />
+                {paper.profile.ownership === "mixed" && (
+                  <>
+                    <Row
+                      name={`الحصة المرجعية غير الزكوية (${paper.ownershipAllocation.incomeTaxPercent.toLocaleString("ar-SA", { maximumFractionDigits: 4 })}%)`}
+                      amount={paper.ownershipAllocation.nonZakatReferenceShare}
+                    />
+                    <p className="mt-2 leading-5 text-indigo-900">
+                      {paper.ownershipAllocation.note}
+                    </p>
+                  </>
+                )}
+              </div>
               <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50/30 p-3 text-xs">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -3592,7 +3700,7 @@ function ZakatTab({
             <p className="text-xs font-bold">الزكاة المستحقة المحسوبة</p>
             <p className="mt-1 text-2xl font-extrabold">{fmt(paper.zakatDue)} ر.س</p>
             <p className="mt-1 text-xs">
-              الوعاء {fmt(paper.baseLimits.preliminaryBase)} × نسبة الفترة{" "}
+              حصة الوعاء الزكوية {fmt(paper.ownershipAllocation.zakatShareBase)} × نسبة الفترة{" "}
               {(paper.rate * 100).toLocaleString("ar-SA", { maximumFractionDigits: 6 })}%
             </p>
           </div>
