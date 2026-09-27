@@ -436,6 +436,8 @@ export function QawaemDashboard() {
                   calculatedBase: zakatPaper.baseLimits.calculatedBase,
                   preliminaryBase: zakatPaper.baseLimits.preliminaryBase,
                   zakatDue: zakatPaper.zakatDue,
+                  auditTrail: zakatPaper.auditTrail,
+                  auditSummary: zakatPaper.auditSummary,
                 }
               : null
           }
@@ -3462,6 +3464,82 @@ function ZakatTab({
                   amount={paper.baseLimits.preliminaryBase}
                   strong
                 />
+              </div>
+              <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50/30 p-3 text-xs">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-emerald-950">تقرير التدقيق الزكوي لكل بند</p>
+                    <p className="mt-1 text-slate-600">
+                      يوضح المادة وسبب المعالجة والمستندات والأثر قبل حدود الوعاء.
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <span className="rounded-full bg-emerald-100 px-2 py-1 font-bold text-emerald-800">
+                      مكتمل: {paper.auditSummary.acceptedItems}
+                    </span>
+                    <span className="rounded-full bg-amber-100 px-2 py-1 font-bold text-amber-800">
+                      غير مكتمل: {paper.auditSummary.incompleteItems}
+                    </span>
+                  </div>
+                </div>
+                {paper.auditTrail.length === 0 ? (
+                  <p className="rounded-lg bg-white p-3 text-slate-500">
+                    أضف بنود ورقة الزكاة ليظهر تقرير التدقيق التفصيلي.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {paper.auditTrail.map((item) => (
+                      <div key={item.rowId} className="rounded-lg border bg-white p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="font-bold text-slate-900">
+                              {item.rowNumber}. {item.title} — المادة {item.article}
+                            </p>
+                            <p className="mt-1 text-slate-500">
+                              {item.accountName} · {item.zakatClassification}
+                            </p>
+                          </div>
+                          <span
+                            className={`rounded-full px-2 py-1 font-bold ${
+                              item.status === "accepted"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {item.status === "accepted" ? "مكتمل" : "غير مكتمل"}
+                          </span>
+                        </div>
+                        <p className="mt-2 leading-6 text-slate-700">{item.rationale}</p>
+                        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                          <div className="rounded-md bg-slate-50 p-2">
+                            <span className="block text-slate-500">الأثر المقترح</span>
+                            <strong>{fmt(item.proposedImpact)} ر.س</strong>
+                          </div>
+                          <div className="rounded-md bg-slate-50 p-2">
+                            <span className="block text-slate-500">المحتسب قبل الحدود</span>
+                            <strong>{fmt(item.recognizedImpactBeforeLimits)} ر.س</strong>
+                          </div>
+                          <div className="rounded-md bg-slate-50 p-2">
+                            <span className="block text-slate-500">الأثر المعتمد</span>
+                            <strong>
+                              {item.approvedImpact === null
+                                ? "غير معتمد"
+                                : `${fmt(item.approvedImpact)} ر.س`}
+                            </strong>
+                          </div>
+                        </div>
+                        <p className="mt-2 text-slate-600">
+                          <strong>المستندات المطلوبة:</strong> {item.requiredDocuments.join("؛ ")}
+                        </p>
+                        {item.missingRequirements.length > 0 && (
+                          <p className="mt-2 text-amber-800">
+                            <strong>النواقص:</strong> {item.missingRequirements.join("؛ ")}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               {paper.reconciliations.length > 0 && (
                 <div className="mt-4 overflow-x-auto text-xs">
