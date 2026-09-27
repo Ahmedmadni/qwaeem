@@ -15,6 +15,8 @@ import {
 } from "@/lib/accounting";
 import {
   ZAKAT_CERTIFICATION_LABELS,
+  FINANCE_NON_ZAKAT_ASSET_FIELDS,
+  FINANCE_SOURCE_FIELDS,
   ZAKAT_PROFILE_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
@@ -24,6 +26,7 @@ import {
   badDebtAssessment,
   expenseAcceptanceAssessment,
   fixedAssetDeductionAssessment,
+  financeActivityAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
   liabilityAdditionAssessment,
@@ -257,6 +260,7 @@ export interface ZakatPrintSummary {
     minimumApplied: boolean;
     upperLimitApplied: boolean;
   };
+  financeActivity: ReturnType<typeof financeActivityAssessment>;
 }
 
 export const StatementsPrint = forwardRef<
@@ -537,6 +541,64 @@ export const StatementsPrint = forwardRef<
               </tr>
             </tbody>
           </table>
+        )}
+        {zakatProfile.activity === "finance" && (
+          <>
+            <h3 style={{ fontSize: 14 }}>احتساب أنشطة التمويل — المواد 67–72</h3>
+            <table style={table}>
+              <tbody>
+                <Line name="حقوق الملكية" amount={zakatSummary?.financeActivity.equity ?? 0} />
+                {Object.entries(FINANCE_SOURCE_FIELDS).map(([key, label]) => (
+                  <Line
+                    key={key}
+                    name={label}
+                    amount={
+                      zakatSummary?.financeActivity.sourceValues[
+                        key as keyof typeof FINANCE_SOURCE_FIELDS
+                      ] ?? 0
+                    }
+                  />
+                ))}
+                <Line
+                  name="إجمالي مصادر الأموال"
+                  amount={zakatSummary?.financeActivity.sourcesOfFunds ?? 0}
+                  strong
+                />
+                <Line
+                  name="إجمالي الأصول"
+                  amount={zakatSummary?.financeActivity.totalAssets ?? 0}
+                />
+                {Object.entries(FINANCE_NON_ZAKAT_ASSET_FIELDS).map(([key, label]) => (
+                  <Line
+                    key={key}
+                    name={label}
+                    amount={
+                      zakatSummary?.financeActivity.nonZakatAssetValues[
+                        key as keyof typeof FINANCE_NON_ZAKAT_ASSET_FIELDS
+                      ] ?? 0
+                    }
+                  />
+                ))}
+                <Line
+                  name="إجمالي الأصول غير الزكوية والمزكاة"
+                  amount={zakatSummary?.financeActivity.nonZakatAssets ?? 0}
+                />
+                <Line
+                  name="الأصول الزكوية"
+                  amount={zakatSummary?.financeActivity.zakatAssets ?? 0}
+                />
+                <Line
+                  name="الوعاء وفق المادة 67"
+                  amount={zakatSummary?.financeActivity.rawBase ?? 0}
+                />
+                <Line
+                  name="الوعاء بعد حدود المادة 71 أو حكم المادة 72"
+                  amount={zakatSummary?.financeActivity.finalBase ?? 0}
+                  strong
+                />
+              </tbody>
+            </table>
+          </>
         )}
         <h3 style={{ fontSize: 14 }}>ملخص الاحتساب</h3>
         <table style={table}>

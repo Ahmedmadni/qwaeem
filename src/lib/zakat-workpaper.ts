@@ -533,6 +533,73 @@ export const EMPTY_BAD_DEBT: BadDebtDetails = {
   finalInsolvencyJudgment: false,
 };
 
+export const FINANCE_SOURCE_FIELDS = {
+  longTermFinancing: "تمويلات والتزامات تمويلية تستحق بعد سنة أو أكثر",
+  issuedDebtInstruments: "أدوات دين مصدرة كالصكوك والسندات المستحقة بعد سنة أو أكثر",
+  negativeDerivatives: "القيمة العادلة السالبة للمشتقات المستحقة بعد سنة أو أكثر",
+  fundUnitHolderNetAssets: "صافي الموجودات العائدة لمالكي وحدات صناديق التمويل",
+  qualifyingFundSources: "مصادر أموال صناديق التمويل المؤهلة الأخرى",
+} as const;
+
+export const FINANCE_NON_ZAKAT_ASSET_FIELDS = {
+  fixedAndIntangibleAssets: "صافي الأصول الثابتة وغير الملموسة وما في حكمها",
+  foreclosedRealEstate: "عقارات آلت بالتنفيذ على رهن",
+  domesticZakatInvestments: "استثمارات محلية خاضعة للزكاة",
+  registeredFinanceFunds: "استثمارات في صناديق تمويل مسجلة لدى الهيئة",
+  domesticInvestmentFunds: "استثمارات في صناديق استثمارية داخل المملكة",
+  foreignInvestmentsZakatPaid: "استثمارات خارجية سددت زكاتها بشكل مستقل",
+  longTermFinanceReceivables: "تمويلات وديون مقدمة تستحق بعد سنة أو أكثر",
+  qualifyingDebtInvestments: "استثمارات أدوات دين مؤهلة للحسم",
+  governmentDebtInstruments: "أدوات دين حكومية تتحمل الدولة زكاتها",
+  capitalTreatedSukukBonds: "صكوك وسندات تعامل لدى المصدر معاملة رأس المال",
+  positiveDerivatives: "القيمة العادلة الموجبة للمشتقات المستحقة بعد سنة أو أكثر",
+  statutoryDeposit: "الوديعة النظامية لدى البنك المركزي السعودي",
+} as const;
+
+export type FinanceSourceField = keyof typeof FINANCE_SOURCE_FIELDS;
+export type FinanceNonZakatAssetField = keyof typeof FINANCE_NON_ZAKAT_ASSET_FIELDS;
+
+export interface FinanceActivityDetails {
+  sources: Record<FinanceSourceField, string>;
+  nonZakatAssets: Record<FinanceNonZakatAssetField, string>;
+  auditedNetValuesConfirmed: boolean;
+  sourceEligibilityReviewed: boolean;
+  assetEligibilityReviewed: boolean;
+  evidence: string;
+}
+
+const zeroFinanceSources = (): Record<FinanceSourceField, string> => ({
+  longTermFinancing: "0.00",
+  issuedDebtInstruments: "0.00",
+  negativeDerivatives: "0.00",
+  fundUnitHolderNetAssets: "0.00",
+  qualifyingFundSources: "0.00",
+});
+
+const zeroFinanceNonZakatAssets = (): Record<FinanceNonZakatAssetField, string> => ({
+  fixedAndIntangibleAssets: "0.00",
+  foreclosedRealEstate: "0.00",
+  domesticZakatInvestments: "0.00",
+  registeredFinanceFunds: "0.00",
+  domesticInvestmentFunds: "0.00",
+  foreignInvestmentsZakatPaid: "0.00",
+  longTermFinanceReceivables: "0.00",
+  qualifyingDebtInvestments: "0.00",
+  governmentDebtInstruments: "0.00",
+  capitalTreatedSukukBonds: "0.00",
+  positiveDerivatives: "0.00",
+  statutoryDeposit: "0.00",
+});
+
+export const DEFAULT_FINANCE_ACTIVITY: FinanceActivityDetails = {
+  sources: zeroFinanceSources(),
+  nonZakatAssets: zeroFinanceNonZakatAssets(),
+  auditedNetValuesConfirmed: false,
+  sourceEligibilityReviewed: false,
+  assetEligibilityReviewed: false,
+  evidence: "",
+};
+
 export interface ZakatProfile {
   method: "accounts" | "estimated";
   activity: "standard" | "finance";
@@ -543,6 +610,7 @@ export interface ZakatProfile {
   ownershipRegisterVerified: boolean;
   indirectOwnershipReviewed: boolean;
   listedMarketExceptionReviewed: boolean;
+  financeActivity: FinanceActivityDetails;
   filing: "standalone" | "consolidated";
   periodKind: "normal" | "first" | "final" | "merger";
   yearBasis: "gregorian" | "hijri";
@@ -558,6 +626,11 @@ export const DEFAULT_ZAKAT_PROFILE: ZakatProfile = {
   ownershipRegisterVerified: false,
   indirectOwnershipReviewed: false,
   listedMarketExceptionReviewed: false,
+  financeActivity: {
+    ...DEFAULT_FINANCE_ACTIVITY,
+    sources: zeroFinanceSources(),
+    nonZakatAssets: zeroFinanceNonZakatAssets(),
+  },
   filing: "standalone",
   periodKind: "normal",
   yearBasis: "gregorian",
@@ -670,8 +743,6 @@ export function zakatScope(profile: ZakatProfile, days: number) {
   const blockers: string[] = [];
   if (profile.method === "estimated")
     blockers.push("المكلف التقديري له قواعد مستقلة لم تُنفذ في هذا المسار");
-  if (profile.activity === "finance")
-    blockers.push("نشاط التمويل يخضع لمسار المواد 66–72 ولم يُنفذ بعد");
   const ownership = ownershipAssessment(profile);
   if (!ownership.accepted)
     blockers.push(`بيانات الملكية المختلطة غير مكتملة: ${ownership.failedConditions.join("، ")}`);
@@ -862,6 +933,99 @@ function multiplyDivideCents(amount: number, numerator: number, denominator: num
   if (!amount || !numerator) return 0;
   const product = BigInt(amount) * BigInt(numerator);
   return Number((product + BigInt(Math.floor(denominator / 2))) / BigInt(denominator));
+}
+
+export function financeActivityAssessment(
+  details: FinanceActivityDetails,
+  financials: {
+    totalAssets: number;
+    equity: number;
+    netProfitBeforeZakat: number;
+    grossProfit: number;
+  },
+) {
+  const sourceValues = Object.fromEntries(
+    (Object.keys(FINANCE_SOURCE_FIELDS) as FinanceSourceField[]).map((key) => [
+      key,
+      cents(details.sources[key]),
+    ]),
+  ) as Record<FinanceSourceField, number>;
+  const nonZakatAssetValues = Object.fromEntries(
+    (Object.keys(FINANCE_NON_ZAKAT_ASSET_FIELDS) as FinanceNonZakatAssetField[]).map((key) => [
+      key,
+      cents(details.nonZakatAssets[key]),
+    ]),
+  ) as Record<FinanceNonZakatAssetField, number>;
+  const totalAssetsCents = Math.round(financials.totalAssets * 100);
+  const equityCents = Math.round(financials.equity * 100);
+  const netProfitBeforeZakatCents = Math.round(financials.netProfitBeforeZakat * 100);
+  const grossProfitCents = Math.round(financials.grossProfit * 100);
+  const otherSourcesCents = Object.values(sourceValues).reduce((total, value) => total + value, 0);
+  const sourcesOfFundsCents = equityCents + otherSourcesCents;
+  const nonZakatAssetsCents = Object.values(nonZakatAssetValues).reduce(
+    (total, value) => total + value,
+    0,
+  );
+  const zakatAssetsCents = Math.max(totalAssetsCents - nonZakatAssetsCents, 0);
+  const failedConditions: string[] = [];
+  if (totalAssetsCents <= 0) failedConditions.push("إجمالي الأصول يجب أن يكون أكبر من صفر");
+  if (sourcesOfFundsCents < 0) failedConditions.push("إجمالي مصادر الأموال لا يجوز أن يكون سالباً");
+  if (nonZakatAssetsCents > totalAssetsCents)
+    failedConditions.push("الأصول غير الزكوية والمزكاة تتجاوز إجمالي الأصول");
+  if (!details.auditedNetValuesConfirmed)
+    failedConditions.push("تأكيد القيم الصافية وفق القوائم المالية المدققة مطلوب");
+  if (!details.sourceEligibilityReviewed)
+    failedConditions.push("مراجعة أهلية مصادر الأموال وفق المادة 68 مطلوبة");
+  if (!details.assetEligibilityReviewed)
+    failedConditions.push("مراجعة أهلية الأصول غير الزكوية والمزكاة وفق المادة 70 مطلوبة");
+  if (!details.evidence.trim())
+    failedConditions.push("مرجع القوائم المدققة وجداول مصادر الأموال والأصول مطلوب");
+  const rawBaseCents =
+    totalAssetsCents > 0 && sourcesOfFundsCents > 0
+      ? prorateCents(sourcesOfFundsCents, zakatAssetsCents, totalAssetsCents)
+      : 0;
+  let minimumBaseCents: number | null = null;
+  let maximumBaseCents: number | null = null;
+  let limitBasis: "netProfit" | "grossProfit" | "none" = "none";
+  if (netProfitBeforeZakatCents > 0) {
+    limitBasis = "netProfit";
+    minimumBaseCents = netProfitBeforeZakatCents * 4;
+    maximumBaseCents = netProfitBeforeZakatCents * 8;
+  } else if (grossProfitCents > 0) {
+    limitBasis = "grossProfit";
+    minimumBaseCents = multiplyDivideCents(grossProfitCents, 40, 100);
+    maximumBaseCents = multiplyDivideCents(grossProfitCents, 80, 100);
+  }
+  const afterMinimumCents =
+    minimumBaseCents === null ? rawBaseCents : Math.max(rawBaseCents, minimumBaseCents);
+  const finalBaseCents =
+    maximumBaseCents === null ? afterMinimumCents : Math.min(afterMinimumCents, maximumBaseCents);
+  return {
+    accepted: failedConditions.length === 0,
+    failedConditions,
+    sourceValues: Object.fromEntries(
+      Object.entries(sourceValues).map(([key, value]) => [key, value / 100]),
+    ) as Record<FinanceSourceField, number>,
+    nonZakatAssetValues: Object.fromEntries(
+      Object.entries(nonZakatAssetValues).map(([key, value]) => [key, value / 100]),
+    ) as Record<FinanceNonZakatAssetField, number>,
+    equity: equityCents / 100,
+    otherSources: otherSourcesCents / 100,
+    sourcesOfFunds: sourcesOfFundsCents / 100,
+    totalAssets: totalAssetsCents / 100,
+    nonZakatAssets: nonZakatAssetsCents / 100,
+    zakatAssets: zakatAssetsCents / 100,
+    zakatAssetRatio: totalAssetsCents > 0 ? zakatAssetsCents / totalAssetsCents : 0,
+    rawBase: rawBaseCents / 100,
+    netProfitBeforeZakat: netProfitBeforeZakatCents / 100,
+    grossProfit: grossProfitCents / 100,
+    limitBasis,
+    minimumBase: minimumBaseCents === null ? null : minimumBaseCents / 100,
+    maximumBase: maximumBaseCents === null ? null : maximumBaseCents / 100,
+    minimumApplied: minimumBaseCents !== null && rawBaseCents < minimumBaseCents,
+    maximumApplied: maximumBaseCents !== null && afterMinimumCents > maximumBaseCents,
+    finalBase: finalBaseCents / 100,
+  };
 }
 
 export function article60Calculation(details: Article60Details) {
@@ -1322,6 +1486,7 @@ export function zakatWorkpaper(
   const issues: string[] = [];
   const warnings: string[] = [];
   const rowAuditIssues = new Map<string, string[]>();
+  const calculationRows = profile.activity === "finance" ? [] : rows;
   const days = financialPeriodDays(company);
   const scope = zakatScope(profile, days);
   const effectiveRate = scope.finalShortPeriodNotSubject ? 0 : zakatRate(profile, days);
@@ -1335,8 +1500,12 @@ export function zakatWorkpaper(
   if (!trial.balanced || !assets.balanced) issues.push("القوائم غير متوازنة");
   if (company.periodStart < "2024-01-01")
     issues.push("تتطلب هذه الفترة مرجع قواعد سابقاً للائحة 1445هـ");
-  if (!rows.length)
+  if (profile.activity === "standard" && !calculationRows.length)
     warnings.push("لا توجد بنود في ورقة الزكاة؛ يعتمد الصفر فقط بعد تأكيد اكتمال الفحص");
+  if (profile.activity === "finance" && rows.length)
+    warnings.push(
+      "بنود ورقة النشاط العام لا تدخل في معادلة أنشطة التمويل؛ استخدم مدخلات المواد 67–70",
+    );
   accounts.forEach((account) => {
     const hasBalance = Math.abs(parseAmount(account.debit) - parseAmount(account.credit)) >= 0.005;
     if (hasBalance && (!account.zakatClass || account.zakatClass === "unclassified"))
@@ -1363,7 +1532,7 @@ export function zakatWorkpaper(
       );
   });
   const seen = new Set<string>();
-  rows.forEach((row, index) => {
+  calculationRows.forEach((row, index) => {
     const issueStart = issues.length;
     if (!row.id || seen.has(row.id)) throw new Error(`معرّف بند زكوي مكرر أو فارغ: ${index + 1}`);
     seen.add(row.id);
@@ -1726,16 +1895,39 @@ export function zakatWorkpaper(
   );
   const preliminaryBaseCents = Math.min(afterMinimumCents, upperLimitCents);
   const upperLimitApplied = preliminaryBaseCents < afterMinimumCents;
+  const financeActivity = financeActivityAssessment(
+    profile.activity === "finance" ? profile.financeActivity : DEFAULT_FINANCE_ACTIVITY,
+    {
+      totalAssets: assets.totalAssets,
+      equity: assets.totalEquity,
+      netProfitBeforeZakat: income.netIncome + income.totalZakat,
+      grossProfit: income.grossProfit,
+    },
+  );
+  if (profile.activity === "finance" && !financeActivity.accepted)
+    issues.push(`مسار أنشطة التمويل غير مكتمل: ${financeActivity.failedConditions.join("، ")}`);
+  const activeCalculatedBaseCents =
+    profile.activity === "finance"
+      ? Math.round(financeActivity.rawBase * 100)
+      : calculatedBaseCents;
+  const activePreliminaryBaseCents =
+    profile.activity === "finance"
+      ? Math.round(financeActivity.finalBase * 100)
+      : preliminaryBaseCents;
+  const activeMinimumApplied =
+    profile.activity === "finance" ? financeActivity.minimumApplied : minimumApplied;
+  const activeUpperLimitApplied =
+    profile.activity === "finance" ? financeActivity.maximumApplied : upperLimitApplied;
   const zakatOwnershipUnits = scope.ownership.accepted
     ? Math.round(scope.ownership.zakatPercent * 10_000)
     : 0;
   const zakatShareBaseCents = multiplyDivideCents(
-    preliminaryBaseCents,
+    activePreliminaryBaseCents,
     zakatOwnershipUnits,
     1_000_000,
   );
-  const nonZakatReferenceShareCents = preliminaryBaseCents - zakatShareBaseCents;
-  const auditTrail: ZakatAuditItem[] = rows.map((row, index) => {
+  const nonZakatReferenceShareCents = activePreliminaryBaseCents - zakatShareBaseCents;
+  const auditTrail: ZakatAuditItem[] = calculationRows.map((row, index) => {
     const rule = ZAKAT_RULES[row.rule];
     const amountCents = cents(
       row.amount,
@@ -1819,6 +2011,8 @@ export function zakatWorkpaper(
       afterMinimumCents,
       upperLimitCents,
       preliminaryBaseCents,
+      activeCalculatedBaseCents,
+      activePreliminaryBaseCents,
       zakatShareBaseCents,
       nonZakatReferenceShareCents,
       ...(zakatDueCents === null ? [] : [zakatDueCents]),
@@ -1839,7 +2033,10 @@ export function zakatWorkpaper(
     adjustedResult: (bookResultCents + profitAdjustmentCents) / 100,
     additions: additionCents / 100,
     deductions: deductionCents / 100,
-    rawSubtotal: (equityCents + additionCents + profitAdjustmentCents - deductionCents) / 100,
+    rawSubtotal:
+      profile.activity === "finance"
+        ? financeActivity.rawBase
+        : (equityCents + additionCents + profitAdjustmentCents - deductionCents) / 100,
     liabilityAllocation: {
       nonCurrentAssets: totalNonCurrentAssetsCents / 100,
       eligibleNonCurrentDeductions: eligibleNonCurrentDeductionsCents / 100,
@@ -1859,20 +2056,34 @@ export function zakatWorkpaper(
       allowedLiabilityAddition: allowedLiabilityAdditionCents / 100,
     },
     baseLimits: {
-      calculatedBase: calculatedBaseCents / 100,
-      nonDeductedAssets: nonDeductedAssetsCents / 100,
-      minimumAlternative: minimumAlternativeCents / 100,
-      minimumApplied,
-      afterMinimum: afterMinimumCents / 100,
-      upperLimit: upperLimitCents / 100,
-      upperLimitApplied,
-      preliminaryBase: preliminaryBaseCents / 100,
+      calculatedBase: activeCalculatedBaseCents / 100,
+      nonDeductedAssets:
+        profile.activity === "finance" ? financeActivity.zakatAssets : nonDeductedAssetsCents / 100,
+      minimumAlternative:
+        profile.activity === "finance"
+          ? (financeActivity.minimumBase ?? financeActivity.rawBase)
+          : minimumAlternativeCents / 100,
+      minimumApplied: activeMinimumApplied,
+      afterMinimum:
+        profile.activity === "finance"
+          ? financeActivity.maximumBase === null
+            ? financeActivity.finalBase
+            : Math.max(financeActivity.rawBase, financeActivity.minimumBase ?? 0)
+          : afterMinimumCents / 100,
+      upperLimit:
+        profile.activity === "finance"
+          ? (financeActivity.maximumBase ?? financeActivity.finalBase)
+          : upperLimitCents / 100,
+      upperLimitApplied: activeUpperLimitApplied,
+      preliminaryBase: activePreliminaryBaseCents / 100,
     },
+    calculationMode: profile.activity === "finance" ? ("finance" as const) : ("standard" as const),
+    financeActivity,
     ownershipAllocation: {
       ownership: profile.ownership,
       zakatPercent: scope.ownership.zakatPercent,
       incomeTaxPercent: scope.ownership.incomeTaxPercent,
-      totalBaseBeforeOwnership: preliminaryBaseCents / 100,
+      totalBaseBeforeOwnership: activePreliminaryBaseCents / 100,
       zakatShareBase: zakatShareBaseCents / 100,
       nonZakatReferenceShare: nonZakatReferenceShareCents / 100,
       evidence: profile.ownershipEvidence,
@@ -1891,11 +2102,11 @@ export function zakatWorkpaper(
         (total, item) => total + item.recognizedImpactBeforeLimits,
         0,
       ),
-      calculatedBase: calculatedBaseCents / 100,
-      preliminaryBase: preliminaryBaseCents / 100,
+      calculatedBase: activeCalculatedBaseCents / 100,
+      preliminaryBase: activePreliminaryBaseCents / 100,
       liabilityAllocationApplied: liabilityAdditionCents !== allowedLiabilityAdditionCents,
-      minimumApplied,
-      upperLimitApplied,
+      minimumApplied: activeMinimumApplied,
+      upperLimitApplied: activeUpperLimitApplied,
     },
     reconciliations,
     issues,

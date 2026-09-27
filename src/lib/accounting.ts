@@ -2,6 +2,8 @@ import * as XLSX from "xlsx";
 import {
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
+  FINANCE_NON_ZAKAT_ASSET_FIELDS,
+  FINANCE_SOURCE_FIELDS,
   ZAKAT_PROFILE_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   article60Calculation,
@@ -1141,6 +1143,47 @@ export function exportWorkbook(
     ]),
   ];
 
+  const financeRows: Row[] = [
+    ...companyRows(company, "احتساب زكاة أنشطة التمويل — المواد 66–72"),
+    ["مصادر الأموال", "المبلغ"],
+    ["حقوق الملكية", r2(zakatPaper.financeActivity.equity)],
+    ...Object.entries(FINANCE_SOURCE_FIELDS).map(([key, label]) => [
+      label,
+      r2(zakatPaper.financeActivity.sourceValues[key as keyof typeof FINANCE_SOURCE_FIELDS]),
+    ]),
+    ["إجمالي مصادر الأموال", r2(zakatPaper.financeActivity.sourcesOfFunds)],
+    [""],
+    ["الأصول غير الزكوية والمزكاة", "المبلغ"],
+    ...Object.entries(FINANCE_NON_ZAKAT_ASSET_FIELDS).map(([key, label]) => [
+      label,
+      r2(
+        zakatPaper.financeActivity.nonZakatAssetValues[
+          key as keyof typeof FINANCE_NON_ZAKAT_ASSET_FIELDS
+        ],
+      ),
+    ]),
+    ["إجمالي الأصول", r2(zakatPaper.financeActivity.totalAssets)],
+    ["إجمالي الأصول غير الزكوية والمزكاة", r2(zakatPaper.financeActivity.nonZakatAssets)],
+    ["الأصول الزكوية", r2(zakatPaper.financeActivity.zakatAssets)],
+    ["نسبة الأصول الزكوية", r2(zakatPaper.financeActivity.zakatAssetRatio * 100)],
+    ["الوعاء وفق المادة 67", r2(zakatPaper.financeActivity.rawBase)],
+    [
+      "الحد الأدنى وفق المادة 71",
+      zakatPaper.financeActivity.minimumBase === null
+        ? "غير مطبق"
+        : r2(zakatPaper.financeActivity.minimumBase),
+    ],
+    [
+      "الحد الأعلى وفق المادة 71",
+      zakatPaper.financeActivity.maximumBase === null
+        ? "غير مطبق"
+        : r2(zakatPaper.financeActivity.maximumBase),
+    ],
+    ["الوعاء النهائي قبل توزيع الملكية", r2(zakatPaper.financeActivity.finalBase)],
+    ["حصة الوعاء الخاضعة للزكاة", r2(zakatPaper.ownershipAllocation.zakatShareBase)],
+    ["مرجع القوائم والجداول", zakatProfile.financeActivity.evidence || "—"],
+  ];
+
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 42, 16, 16, 16]), "ميزان المراجعة");
@@ -1153,6 +1196,8 @@ export function exportWorkbook(
     sheetFrom(auditRows, [12, 32, 14, 30, 34, 24, 16, 18, 22, 18, 16, 64, 70, 44, 70]),
     "تقرير التدقيق الزكوي",
   );
+  if (zakatProfile.activity === "finance")
+    XLSX.utils.book_append_sheet(wb, sheetFrom(financeRows, [72, 22]), "احتساب أنشطة التمويل");
   if (notes.length) {
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),

@@ -16,6 +16,7 @@ import {
 import { buildDocxArchive, buildExportHtml } from "../src/lib/export-doc.ts";
 import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.ts";
 import {
+  DEFAULT_FINANCE_ACTIVITY,
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
   article60Calculation,
@@ -25,6 +26,7 @@ import {
   expenseAcceptanceAssessment,
   fixedAssetDeductionAssessment,
   financialPeriodDays,
+  financeActivityAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
   liabilityAdditionAssessment,
@@ -37,6 +39,7 @@ import {
   zakatRate,
   zakatScope,
   zakatWorkpaper,
+  type ZakatProfile,
   type ZakatWorkpaperRow,
 } from "../src/lib/zakat-workpaper.ts";
 
@@ -169,7 +172,7 @@ test("project snapshots preserve detailed zakat classes and equity reviews", () 
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
   );
-  assert.equal(restored.schemaVersion, 16);
+  assert.equal(restored.schemaVersion, 17);
   assert.equal(restored.accounts[0]!.zakatClass, "cash");
   assert.deepEqual(restored.zakatRows[0]!.equityTreatment, row.equityTreatment);
 });
@@ -1466,11 +1469,11 @@ test("version one backups migrate to empty workpaper", () => {
   assert.deepEqual(parseProjectSnapshot(JSON.stringify(old)).zakatProfile, DEFAULT_ZAKAT_PROFILE);
 });
 
-test("taxpayer scope blocks special regimes until their rule paths exist", () => {
+test("taxpayer scope supports finance activities and handles short periods", () => {
   assert.equal(zakatScope(DEFAULT_ZAKAT_PROFILE, 365).supported, true);
   const finance = zakatScope({ ...DEFAULT_ZAKAT_PROFILE, activity: "finance" }, 365);
-  assert.equal(finance.supported, false);
-  assert.ok(finance.blockers.some((issue) => issue.includes("66–72")));
+  assert.equal(finance.supported, true);
+  assert.equal(finance.blockers.length, 0);
   const finalShort = zakatScope({ ...DEFAULT_ZAKAT_PROFILE, periodKind: "final" }, 100);
   assert.equal(finalShort.finalShortPeriodNotSubject, true);
   const firstShort = zakatWorkpaper(
@@ -2039,4 +2042,139 @@ test("zakat audit trail reports liability impact after article 25 allocation", (
   );
   assert.ok(liability.recognizedImpactBeforeLimits < liability.proposedImpact);
   assert.equal(result.auditSummary.liabilityAllocationApplied, true);
+});
+
+function acceptedFinanceActivity() {
+  return {
+    ...DEFAULT_FINANCE_ACTIVITY,
+    sources: {
+      ...DEFAULT_FINANCE_ACTIVITY.sources,
+      longTermFinancing: "600.00",
+    },
+    nonZakatAssets: {
+      ...DEFAULT_FINANCE_ACTIVITY.nonZakatAssets,
+      fixedAndIntangibleAssets: "200.00",
+    },
+    auditedNetValuesConfirmed: true,
+    sourceEligibilityReviewed: true,
+    assetEligibilityReviewed: true,
+    evidence: "قوائم مالية مدققة وجدولا مصادر الأموال والأصول",
+  };
+}
+
+test("finance activity applies article 67 formula and article 71 net-profit limits", () => {
+  const result = financeActivityAssessment(acceptedFinanceActivity(), {
+    totalAssets: 1_000,
+    equity: 400,
+    netProfitBeforeZakat: 50,
+    grossProfit: 100,
+  });
+  assert.equal(result.accepted, true);
+  assert.equal(result.sourcesOfFunds, 1_000);
+  assert.equal(result.zakatAssets, 800);
+  assert.equal(result.zakatAssetRatio, 0.8);
+  assert.equal(result.rawBase, 800);
+  assert.equal(result.limitBasis, "netProfit");
+  assert.equal(result.minimumBase, 200);
+  assert.equal(result.maximumBase, 400);
+  assert.equal(result.maximumApplied, true);
+  assert.equal(result.finalBase, 400);
+});
+
+test("finance activity applies article 71 gross-profit limits when net profit is absent", () => {
+  const result = financeActivityAssessment(acceptedFinanceActivity(), {
+    totalAssets: 1_000,
+    equity: 400,
+    netProfitBeforeZakat: 0,
+    grossProfit: 200,
+  });
+  assert.equal(result.limitBasis, "grossProfit");
+  assert.equal(result.minimumBase, 80);
+  assert.equal(result.maximumBase, 160);
+  assert.equal(result.finalBase, 160);
+});
+
+test("finance activity uses article 67 result without limits under article 72", () => {
+  const result = financeActivityAssessment(acceptedFinanceActivity(), {
+    totalAssets: 1_000,
+    equity: 400,
+    netProfitBeforeZakat: 0,
+    grossProfit: 0,
+  });
+  assert.equal(result.limitBasis, "none");
+  assert.equal(result.minimumBase, null);
+  assert.equal(result.maximumBase, null);
+  assert.equal(result.finalBase, 800);
+});
+
+test("finance workpaper uses its statutory path and ignores general adjustment rows", () => {
+  const profile: ZakatProfile = {
+    ...DEFAULT_ZAKAT_PROFILE,
+    activity: "finance",
+    financeActivity: {
+      ...acceptedFinanceActivity(),
+      sources: {
+        ...DEFAULT_FINANCE_ACTIVITY.sources,
+        longTermFinancing: "220,000.00",
+      },
+      nonZakatAssets: {
+        ...DEFAULT_FINANCE_ACTIVITY.nonZakatAssets,
+        fixedAndIntangibleAssets: "370,000.00",
+      },
+    },
+  };
+  const row: ZakatWorkpaperRow = {
+    id: "ignored-general-adjustment",
+    rule: "fixedAsset",
+    amount: "100,000.00",
+    accountId: DEFAULT_ACCOUNTS[3]!.id,
+    evidence: "سجل الأصول",
+    reviewed: true,
+  };
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row], profile, APPROVED_ZAKAT);
+  assert.equal(result.calculationMode, "finance");
+  assert.equal(result.financeActivity.rawBase, 346_692.49);
+  assert.equal(result.financeActivity.finalBase, 192_000);
+  assert.equal(result.baseLimits.preliminaryBase, 192_000);
+  assert.equal(result.auditTrail.length, 0);
+  assert.ok(result.warnings.some((warning) => warning.includes("لا تدخل في معادلة أنشطة التمويل")));
+  assert.ok((result.zakatDue ?? 0) > 0);
+});
+
+test("incomplete finance review blocks the statutory zakat result", () => {
+  const result = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    { ...DEFAULT_ZAKAT_PROFILE, activity: "finance" },
+    APPROVED_ZAKAT,
+  );
+  assert.equal(result.financeActivity.accepted, false);
+  assert.equal(result.zakatDue, null);
+  assert.ok(result.issues.some((issue) => issue.includes("مسار أنشطة التمويل غير مكتمل")));
+});
+
+test("schema 17 preserves finance reviews and schema 16 gains safe finance defaults", () => {
+  const profile: ZakatProfile = {
+    ...DEFAULT_ZAKAT_PROFILE,
+    activity: "finance",
+    financeActivity: acceptedFinanceActivity(),
+  };
+  const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
+  const restored = parseProjectSnapshot(JSON.stringify(snapshot));
+  assert.equal(restored.schemaVersion, 17);
+  assert.deepEqual(restored.zakatProfile.financeActivity, profile.financeActivity);
+
+  const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
+    string,
+    unknown
+  >;
+  old["schemaVersion"] = 16;
+  const oldProfile = { ...(old["zakatProfile"] as ZakatProfile) } as Record<string, unknown>;
+  delete oldProfile["financeActivity"];
+  old["zakatProfile"] = oldProfile;
+  assert.deepEqual(
+    parseProjectSnapshot(JSON.stringify(old)).zakatProfile.financeActivity,
+    DEFAULT_FINANCE_ACTIVITY,
+  );
 });
