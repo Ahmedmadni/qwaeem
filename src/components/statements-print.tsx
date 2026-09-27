@@ -2,6 +2,7 @@ import { forwardRef } from "react";
 import {
   TYPE_LABEL,
   balanceSheet,
+  completeStatementAccounts,
   fmt,
   incomeStatement,
   parseAmount,
@@ -11,6 +12,7 @@ import {
   type FinancialNote,
 } from "@/lib/accounting";
 import {
+  ZAKAT_CERTIFICATION_LABELS,
   ZAKAT_PROFILE_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
@@ -39,11 +41,7 @@ const th: React.CSSProperties = {
   background: "#f1f5f9",
   fontWeight: 700,
 };
-const td: React.CSSProperties = {
-  border: "1px solid #cbd5e1",
-  padding: "6px 8px",
-  fontSize: 12,
-};
+const td: React.CSSProperties = { border: "1px solid #cbd5e1", padding: "6px 8px", fontSize: 12 };
 const num: React.CSSProperties = {
   ...td,
   direction: "ltr",
@@ -52,18 +50,15 @@ const num: React.CSSProperties = {
 };
 const strongTd: React.CSSProperties = { ...td, fontWeight: 700, background: "#f8fafc" };
 const strongNum: React.CSSProperties = { ...num, fontWeight: 700, background: "#f8fafc" };
-const table: React.CSSProperties = {
-  width: "100%",
-  borderCollapse: "collapse",
-  marginBottom: 18,
-};
+const table: React.CSSProperties = { width: "100%", borderCollapse: "collapse", marginBottom: 18 };
 const h2: React.CSSProperties = {
-  fontSize: 15,
-  margin: "18px 0 8px",
+  fontSize: 18,
+  margin: "0 0 14px",
   borderRight: "4px solid #2563eb",
   paddingRight: 8,
   color: "#0f172a",
 };
+const page: React.CSSProperties = { pageBreakBefore: "always", breakBefore: "page", paddingTop: 4 };
 
 function Line({ name, amount, strong }: { name: string; amount: number; strong?: boolean }) {
   return (
@@ -72,6 +67,166 @@ function Line({ name, amount, strong }: { name: string; amount: number; strong?:
       <td style={strong ? strongNum : num}>{fmt(amount)}</td>
     </tr>
   );
+}
+
+const DETAIL_LABELS: Record<string, string> = {
+  declaredRevenue: "الإيراد المصرح به",
+  verifiedRevenue: "الإيراد المثبت",
+  declaredGrossProfit: "مجمل الربح المصرح به",
+  declaredExpense: "المصروف المصرح به",
+  verifiedExpense: "المصروف المثبت",
+  expenseAmount: "قيمة المصروف",
+  recordedAmount: "القيمة المسجلة",
+  trueAmount: "القيمة الحقيقية",
+  valuationBasis: "أساس التقييم",
+  netBookValue: "صافي القيمة الدفترية",
+  carryingAmount: "القيمة الدفترية",
+  closingBalance: "رصيد آخر المدة",
+  currentAssets: "الأصول المتداولة",
+  currentLiabilities: "الالتزامات المتداولة",
+  ownershipPercent: "نسبة الملكية",
+  debtAmount: "قيمة الدين",
+  annualRevenue: "الإيراد السنوي",
+  category: "الفئة النظامية",
+  companyKind: "نوع الشركة",
+  borrowerKind: "نوع المقترض",
+  itemKind: "نوع البند",
+  actual: "مصروف فعلي",
+  activityRelated: "مرتبط بالنشاط",
+  documented: "مثبت بمستند",
+  listedInStatements: "ظاهر في القوائم المالية",
+  heldForUse: "محتفظ به للاستخدام",
+  heldForNonTrading: "محتفظ به لغير المتاجرة",
+  classifiedNonCurrent: "مصنف غير متداول",
+  classifiedCurrent: "مصنف متداول",
+  categoryConditionsVerified: "تحققت شروط الفئة",
+  registeredToTaxpayer: "مسجل باسم المكلف",
+  auditedStatements: "قوائم مالية مراجعة",
+  classifiedAsLiability: "مصنف محاسبياً كالتزام",
+  fixedRepaymentTerm: "له أجل سداد محدد",
+  marketRateReturn: "عائده بسعر السوق",
+  notSoleControl: "لا يخضع للسيطرة المنفردة",
+  unregisteredException: "استثناء عدم التسجيل",
+  renewedSameCreditorPurpose: "التجديد للدائن والغرض نفسيهما",
+  investeeRegistered: "المنشأة المستثمر فيها مسجلة",
+  investeeSubjectToZakat: "المنشأة المستثمر فيها خاضعة للزكاة",
+  zakatPaidSeparately: "سددت الزكاة بصورة مستقلة",
+  auditorCertified: "شهادة مراجع الحسابات",
+  minimumBaseApplied: "طبق الحد الأدنى للوعاء",
+  fundOwnerZakatIncluded: "زكاة مالك الصندوق مشمولة",
+  whollyOwnedByZakatTaxpayers: "مملوكة بالكامل لمكلفين زكويين",
+  article46Alternative: "تطبيق بديل المادة 46",
+  unableCalculateZakat: "تعذر احتساب الزكاة",
+  unableAccessDetails: "تعذر الوصول للتفاصيل",
+  unableProvideAuditor: "تعذر تقديم شهادة المراجع",
+  authorityDistributionDecision: "صدر قرار توزيع",
+  depositedDuringYear: "أودع خلال العام",
+  classificationBasis: "أساس التصنيف",
+  borrowerFinancialStatements: "للمقترض قوائم مالية",
+  repaymentTermUnspecified: "أجل السداد غير محدد",
+  returnNotMarketRate: "العائد ليس بسعر السوق",
+  taxpayerFullControl: "سيطرة كاملة للمكلف",
+  borrowerRegistered: "المقترض مسجل",
+  borrowerSubjectToZakat: "المقترض خاضع للزكاة",
+  governmentDelayProven: "تأخر الجهة الحكومية مثبت",
+  entitlementDocuments: "مستندات الاستحقاق متوفرة",
+  financeLeaseBotProject: "مشروع تأجير تمويلي/BOT",
+  noOffsetApplied: "لم تطبق المقاصة",
+  heldForSale: "محتفظ به للبيع",
+  notForSale: "غير معد للبيع",
+  notPartOfFinalProduct: "لا يدخل في المنتج النهائي",
+  employeeHousingPurpose: "لغرض إسكان الموظفين",
+  interestFreeOrDeferredSale: "دون عائد/بيع مؤجل",
+  noFinancialProfitOrExtraFees: "دون ربح أو رسوم إضافية",
+  unitPriceNotAboveCost: "سعر الوحدة لا يتجاوز التكلفة",
+  noEarlyTerminationExtras: "لا زيادات عند الإنهاء المبكر",
+  issuerTreatsAsCapital: "يعامله المصدر كرأس مال",
+  issuerDeclaration: "إقرار المصدر متوفر",
+  legallyRequiredDeposit: "وديعة مطلوبة نظاماً",
+  noReturn: "دون عائد",
+  auditorCertificate: "شهادة المراجع متوفرة",
+  revenueRecognized: "سبق إثباته ضمن الإيراد",
+  businessRelated: "مرتبط بالنشاط",
+  notRelatedParty: "ليس لطرف مرتبط",
+  finalInsolvencyJudgment: "حكم إعسار نهائي",
+};
+const MONEY_KEYS = /amount|revenue|expense|profit|value|balance|assets|liabilities|percent|debt/i;
+
+function detailObject(row: ZakatWorkpaperRow): object | null {
+  return (
+    row.article60 ??
+    row.article61 ??
+    row.expenseAcceptance ??
+    row.article64 ??
+    row.badDebt ??
+    row.fixedAssetDeduction ??
+    row.intangibleDeduction ??
+    row.investmentDeduction ??
+    row.liabilityAddition ??
+    row.provisionAddition ??
+    row.equityEquivalent ??
+    row.receivableDeduction ??
+    row.specialAssetDeduction ??
+    null
+  );
+}
+
+function displayDetailValue(key: string, value: unknown) {
+  if (typeof value === "boolean") return value ? "نعم" : "لا";
+  if (typeof value === "string" && MONEY_KEYS.test(key)) {
+    try {
+      return fmt(parseAmount(value));
+    } catch {
+      return value || "0.00";
+    }
+  }
+  return String(value || "—");
+}
+
+function assessmentSummary(row: ZakatWorkpaperRow) {
+  if (row.article60) {
+    const result = article60Calculation(row.article60);
+    return `فرق الإيراد ${fmt(result.difference)}، التسوية ${fmt(result.adjustment)}`;
+  }
+  if (row.article61) return `التسوية ${fmt(article61Calculation(row.article61).adjustment)}`;
+  if (row.expenseAcceptance)
+    return `نتيجة القبول: ${expenseAcceptanceAssessment(row.expenseAcceptance).accepted ? "مقبول" : "غير مقبول"}`;
+  if (row.article64)
+    return `فرق إعادة التقييم ${fmt(article64Calculation(row.article64).adjustment)}`;
+  if (row.badDebt)
+    return `نتيجة الدين المعدوم: ${badDebtAssessment(row.badDebt).accepted ? "مقبول" : "غير مقبول"}`;
+  if (row.fixedAssetDeduction)
+    return `نتيجة الحسم: ${fixedAssetDeductionAssessment(row.fixedAssetDeduction).accepted ? "مؤهل" : "غير مؤهل"}`;
+  if (row.intangibleDeduction)
+    return `نتيجة الحسم: ${intangibleDeductionAssessment(row.intangibleDeduction).accepted ? "مؤهل" : "غير مؤهل"}`;
+  if (row.investmentDeduction)
+    return `نتيجة الحسم: ${investmentDeductionAssessment(row.investmentDeduction).accepted ? "مؤهل" : "غير مؤهل"}`;
+  if (row.liabilityAddition)
+    return `نتيجة الإضافة: ${liabilityAdditionAssessment(row.liabilityAddition).accepted ? "مؤهل قبل التنسيب" : "غير مؤهل"}`;
+  if (row.provisionAddition)
+    return `التصنيف: ${provisionAdditionAssessment(row.provisionAddition).accepted ? "في حكم حقوق الملكية" : "التزام"}`;
+  if (row.equityEquivalent)
+    return `التصنيف: ${equityEquivalentAssessment(row.equityEquivalent).accepted ? "في حكم حقوق الملكية" : "غير مؤهل"}`;
+  if (row.receivableDeduction)
+    return `نتيجة الحسم: ${receivableDeductionAssessment(row.receivableDeduction).accepted ? "مؤهل" : "غير مؤهل"}`;
+  if (row.specialAssetDeduction)
+    return `نتيجة الحسم: ${specialAssetDeductionAssessment(row.specialAssetDeduction).accepted ? "مؤهل" : "غير مؤهل"}`;
+  return "لا توجد بيانات فحص تفصيلية إضافية";
+}
+
+export interface ZakatPrintSummary {
+  days: number;
+  rate: number;
+  equity: number;
+  bookResult: number;
+  profitAdjustment: number;
+  adjustedResult: number;
+  additions: number;
+  deductions: number;
+  rawSubtotal: number;
+  calculatedBase: number;
+  preliminaryBase: number;
+  zakatDue: number | null;
 }
 
 export const StatementsPrint = forwardRef<
@@ -84,393 +239,361 @@ export const StatementsPrint = forwardRef<
     zakatProfile: ZakatProfile;
     zakatCertification: ZakatCertification;
     zakatDue: number | null;
+    zakatSummary?: ZakatPrintSummary | null;
   }
 >(function StatementsPrint(
-  { accounts, company, notes, zakatRows, zakatProfile, zakatCertification, zakatDue },
+  { accounts, company, notes, zakatRows, zakatProfile, zakatCertification, zakatDue, zakatSummary },
   ref,
 ) {
-  const tb = trialBalanceTotals(accounts);
-  const is = incomeStatement(accounts);
-  const bs = balanceSheet(accounts);
+  const exportAccounts = completeStatementAccounts(accounts);
+  const tb = trialBalanceTotals(exportAccounts);
+  const income = incomeStatement(exportAccounts);
+  const position = balanceSheet(exportAccounts);
 
   return (
     <div
       ref={ref}
+      className="print-document"
       dir="rtl"
       style={{
         width: 780,
         padding: 28,
-        background: "#ffffff",
+        boxSizing: "border-box",
+        background: "#fff",
         color: "#0f172a",
         fontFamily: '"IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif',
       }}
     >
-      <div
+      <section
+        className="print-cover"
         style={{
+          minHeight: 980,
           display: "flex",
-          alignItems: "center",
-          gap: 14,
-          borderBottom: "2px solid #2563eb",
-          paddingBottom: 12,
-          marginBottom: 10,
+          flexDirection: "column",
+          justifyContent: "center",
         }}
       >
-        {company.logo ? (
-          <img src={company.logo} alt="" style={{ height: 56, width: "auto" }} />
-        ) : null}
-        <div>
-          <div style={{ fontSize: 18, fontWeight: 700 }}>{company.name || "—"}</div>
-          <div style={{ fontSize: 11, color: "#475569" }}>
-            السجل التجاري: {company.crNumber || "—"} · الرقم الضريبي: {company.vatNumber || "—"}
-          </div>
-          <div style={{ fontSize: 11, color: "#475569" }}>
-            القوائم المالية للفترة من {company.periodStart} إلى {company.periodEnd} · جميع المبالغ
-            بالريال السعودي
-          </div>
+        <div style={{ textAlign: "center", marginBottom: 32 }}>
+          {company.logo ? (
+            <img src={company.logo} alt="" style={{ maxHeight: 110, maxWidth: 220 }} />
+          ) : null}
+          <div style={{ fontSize: 28, fontWeight: 800, marginTop: 18 }}>{company.name || "—"}</div>
         </div>
-      </div>
-
-      <h2 style={h2}>ميزان المراجعة</h2>
-      <table style={table}>
-        <thead>
-          <tr>
-            <th style={th}>اسم الحساب</th>
-            <th style={th}>نوع الحساب</th>
-            <th style={th}>مدين</th>
-            <th style={th}>دائن</th>
-          </tr>
-        </thead>
-        <tbody>
-          {accounts.map((a) => (
-            <tr key={a.id}>
-              <td style={td}>{a.name || "—"}</td>
-              <td style={td}>{TYPE_LABEL[a.type]}</td>
-              <td style={num}>{fmt(parseAmount(a.debit))}</td>
-              <td style={num}>{fmt(parseAmount(a.credit))}</td>
+        <h2 style={{ ...h2, textAlign: "center", borderRight: 0, paddingRight: 0 }}>
+          بيانات المنشأة
+        </h2>
+        <table style={table}>
+          <tbody>
+            <tr>
+              <td style={strongTd}>اسم المنشأة</td>
+              <td style={td}>{company.name || "—"}</td>
             </tr>
-          ))}
-          <tr>
-            <td style={strongTd}>الإجمالي</td>
-            <td style={strongTd} />
-            <td style={strongNum}>{fmt(tb.totalDebit)}</td>
-            <td style={strongNum}>{fmt(tb.totalCredit)}</td>
-          </tr>
-        </tbody>
-      </table>
+            <tr>
+              <td style={strongTd}>السجل التجاري</td>
+              <td style={num}>{company.crNumber || "—"}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>الرقم الضريبي</td>
+              <td style={num}>{company.vatNumber || "—"}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>السنة المالية</td>
+              <td style={num}>{company.fiscalYear || "—"}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>بداية الفترة</td>
+              <td style={num}>{company.periodStart || "—"}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>نهاية الفترة</td>
+              <td style={num}>{company.periodEnd || "—"}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>عملة العرض</td>
+              <td style={td}>الريال السعودي</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
 
-      <h2 style={h2}>قائمة الدخل</h2>
-      <table style={table}>
-        <thead>
-          <tr>
-            <th style={th}>البيان</th>
-            <th style={th}>المبلغ (ر.س)</th>
-          </tr>
-        </thead>
-        <tbody>
-          {is.revenues.map((l) => (
-            <Line key={l.id} name={l.name} amount={l.amount} />
-          ))}
-          <Line name="إجمالي الإيرادات" amount={is.totalRevenue} strong />
-          {is.cogs.map((l) => (
-            <Line key={l.id} name={l.name} amount={-l.amount} />
-          ))}
-          <Line name="مجمل الربح" amount={is.grossProfit} strong />
-          {is.selling.map((l) => (
-            <Line key={l.id} name={l.name} amount={-l.amount} />
-          ))}
-          {is.admin.map((l) => (
-            <Line key={l.id} name={l.name} amount={-l.amount} />
-          ))}
-          <Line name="إجمالي المصاريف التشغيلية" amount={-is.totalOperatingExpenses} strong />
-          <Line name="الربح التشغيلي" amount={is.operatingProfit} strong />
-          {is.other.map((l) => (
-            <Line key={l.id} name={l.name} amount={-l.amount} />
-          ))}
-          {is.zakat.map((l) => (
-            <Line key={l.id} name={l.name} amount={-l.amount} />
-          ))}
-          <Line name="صافي الربح (الخسارة)" amount={is.netIncome} strong />
-        </tbody>
-      </table>
+      <section className="print-page" style={page}>
+        <h2 style={h2}>ميزان المراجعة</h2>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={th}>اسم الحساب</th>
+              <th style={th}>نوع الحساب</th>
+              <th style={th}>مدين</th>
+              <th style={th}>دائن</th>
+            </tr>
+          </thead>
+          <tbody>
+            {exportAccounts.map((account) => (
+              <tr key={account.id}>
+                <td style={td}>{account.name || "—"}</td>
+                <td style={td}>{TYPE_LABEL[account.type]}</td>
+                <td style={num}>{fmt(parseAmount(account.debit))}</td>
+                <td style={num}>{fmt(parseAmount(account.credit))}</td>
+              </tr>
+            ))}
+            <tr>
+              <td style={strongTd}>الإجمالي</td>
+              <td style={strongTd} />
+              <td style={strongNum}>{fmt(tb.totalDebit)}</td>
+              <td style={strongNum}>{fmt(tb.totalCredit)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
 
-      <h2 style={h2}>قائمة المركز المالي</h2>
-      <table style={table}>
-        <thead>
-          <tr>
-            <th style={th}>البيان</th>
-            <th style={th}>المبلغ (ر.س)</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td style={strongTd} colSpan={2}>
-              الأصول
-            </td>
-          </tr>
-          {bs.assets.map((l) => (
-            <Line key={l.id} name={l.name} amount={l.amount} />
-          ))}
-          <Line name="إجمالي الأصول" amount={bs.totalAssets} strong />
-          <tr>
-            <td style={strongTd} colSpan={2}>
-              الالتزامات
-            </td>
-          </tr>
-          {bs.liabilities.map((l) => (
-            <Line key={l.id} name={l.name} amount={l.amount} />
-          ))}
-          <Line name="إجمالي الالتزامات" amount={bs.totalLiabilities} strong />
-          <tr>
-            <td style={strongTd} colSpan={2}>
-              حقوق الملكية
-            </td>
-          </tr>
-          {bs.equity.map((l) => (
-            <Line key={l.id} name={l.name} amount={l.amount} />
-          ))}
-          <Line name="إجمالي حقوق الملكية" amount={bs.totalEquity} strong />
-          <Line
-            name="إجمالي الالتزامات وحقوق الملكية"
-            amount={bs.totalLiabilities + bs.totalEquity}
-            strong
-          />
-        </tbody>
-      </table>
+      <section className="print-page" style={page}>
+        <h2 style={h2}>قائمة الدخل</h2>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={th}>البيان</th>
+              <th style={th}>المبلغ (ر.س)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {income.revenues.map((line) => (
+              <Line key={line.id} name={line.name} amount={line.amount} />
+            ))}
+            <Line name="إجمالي الإيرادات" amount={income.totalRevenue} strong />
+            {income.cogs.map((line) => (
+              <Line key={line.id} name={line.name} amount={-line.amount} />
+            ))}
+            <Line name="مجمل الربح" amount={income.grossProfit} strong />
+            {income.selling.map((line) => (
+              <Line key={line.id} name={line.name} amount={-line.amount} />
+            ))}
+            {income.admin.map((line) => (
+              <Line key={line.id} name={line.name} amount={-line.amount} />
+            ))}
+            <Line name="إجمالي المصاريف التشغيلية" amount={-income.totalOperatingExpenses} strong />
+            <Line name="الربح التشغيلي" amount={income.operatingProfit} strong />
+            {income.other.map((line) => (
+              <Line key={line.id} name={line.name} amount={-line.amount} />
+            ))}
+            {income.zakat.map((line) => (
+              <Line key={line.id} name={line.name} amount={-line.amount} />
+            ))}
+            <Line name="صافي الربح (الخسارة)" amount={income.netIncome} strong />
+          </tbody>
+        </table>
+      </section>
 
-      <h2 style={h2}>
-        ورقة عمل زكوية — {zakatDue === null ? "مسودة غير معتمدة" : "اعتماد داخلي مكتمل"}
-      </h2>
-      <p style={{ fontSize: 11, color: "#475569" }}>
-        {ZAKAT_PROFILE_LABELS[zakatProfile.method]} · {ZAKAT_PROFILE_LABELS[zakatProfile.activity]}{" "}
-        · {ZAKAT_PROFILE_LABELS[zakatProfile.ownership]} ·{" "}
-        {ZAKAT_PROFILE_LABELS[zakatProfile.filing]} · {ZAKAT_PROFILE_LABELS[zakatProfile.yearBasis]}{" "}
-        · {ZAKAT_PROFILE_LABELS[zakatProfile.periodKind]}
-      </p>
-      <p style={{ fontSize: 11, color: "#475569" }}>
-        المراجع: {zakatCertification.reviewerName || "—"} · تاريخ المراجعة:{" "}
-        {zakatCertification.reviewedAt || "—"}
-      </p>
-      <table style={table}>
-        <thead>
-          <tr>
-            <th style={th}>التصنيف والمادة</th>
-            <th style={th}>الحساب والمبلغ والمستند</th>
-          </tr>
-        </thead>
-        <tbody>
-          {zakatRows.map((row) => (
-            <tr key={row.id}>
-              <td style={td}>
-                {ZAKAT_RULES[row.rule].label} — مادة {ZAKAT_RULES[row.rule].article}
-                {row.rule === "profit"
-                  ? ` · ${ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].label}`
-                  : ""}
-              </td>
-              <td style={td}>
-                {accounts.find((a) => a.id === row.accountId)?.name || "حساب غير معروف"} ·{" "}
-                {row.amount} ر.س · {row.evidence || "لا يوجد مستند"} ·{" "}
-                {row.reviewed ? "مراجع" : "غير مراجع"}
-                {row.profitType === "unreportedRevenue" && row.article60 && (
-                  <>
-                    <br />
-                    المادة 60: المصرح {fmt(article60Calculation(row.article60).declaredRevenue)} ·
-                    المثبت {fmt(article60Calculation(row.article60).verifiedRevenue)} · الفرق{" "}
-                    {fmt(article60Calculation(row.article60).difference)} · الطريقة{" "}
-                    {article60Calculation(row.article60).method === "grossMargin"
-                      ? "هامش مجمل الربح"
-                      : "15%"}
-                  </>
-                )}
-                {row.profitType === "overstatedExpense" && row.article61 && (
-                  <>
-                    <br />
-                    المادة 61: المصرح {fmt(article61Calculation(row.article61).declaredExpense)} ·
-                    المثبت {fmt(article61Calculation(row.article61).verifiedExpense)} · الفرق{" "}
-                    {fmt(article61Calculation(row.article61).adjustment)}
-                  </>
-                )}
-                {row.profitType === "unsupportedExpense" && row.expenseAcceptance && (
-                  <>
-                    <br />
-                    المادتان 62 و63:{" "}
-                    {expenseAcceptanceAssessment(row.expenseAcceptance).categoryRule.label} ·
-                    النتيجة{" "}
-                    {expenseAcceptanceAssessment(row.expenseAcceptance).accepted
-                      ? "مقبول"
-                      : "غير مقبول"}
-                  </>
-                )}
-                {row.profitType === "revaluation" && row.article64 && (
-                  <>
-                    <br />
-                    المادة 64:{" "}
-                    {article64Calculation(row.article64).itemKind === "revenue"
-                      ? "إيراد"
-                      : "مصروف"}{" "}
-                    · المسجل {fmt(article64Calculation(row.article64).recordedAmount)} · الحقيقي{" "}
-                    {fmt(article64Calculation(row.article64).trueAmount)} · الفرق{" "}
-                    {fmt(article64Calculation(row.article64).adjustment)} · الأساس{" "}
-                    {row.article64.valuationBasis || "غير مذكور"}
-                  </>
-                )}
-                {row.profitType === "badDebtDisallowance" && row.badDebt && (
-                  <>
-                    <br />
-                    المادة 65: حد 1%{" "}
-                    {badDebtAssessment(row.badDebt).withinOnePercent ? "متحقق" : "غير متحقق"} ·
-                    الشهادة{" "}
-                    {badDebtAssessment(row.badDebt).certificateSatisfied
-                      ? "مستوفاة/معفاة"
-                      : "مطلوبة"}{" "}
-                    · النتيجة {badDebtAssessment(row.badDebt).accepted ? "مقبول" : "غير مقبول"}
-                  </>
-                )}
-                {row.rule === "fixedAsset" && row.fixedAssetDeduction && (
-                  <>
-                    <br />
-                    المادتان 48 و49:{" "}
-                    {fixedAssetDeductionAssessment(row.fixedAssetDeduction).categoryRule.label} ·
-                    صافي القيمة{" "}
-                    {fmt(fixedAssetDeductionAssessment(row.fixedAssetDeduction).netBookValue)} ·
-                    النتيجة{" "}
-                    {fixedAssetDeductionAssessment(row.fixedAssetDeduction).accepted
-                      ? "حسم مؤهل"
-                      : "غير مؤهل"}
-                  </>
-                )}
-                {row.rule === "intangible" && row.intangibleDeduction && (
-                  <>
-                    <br />
-                    المادة 50: صافي القيمة{" "}
-                    {fmt(intangibleDeductionAssessment(row.intangibleDeduction).netBookValue)} ·
-                    النتيجة{" "}
-                    {intangibleDeductionAssessment(row.intangibleDeduction).accepted
-                      ? "حسم مؤهل"
-                      : "غير مؤهل"}
-                  </>
-                )}
-                {row.rule === "investment" && row.investmentDeduction && (
-                  <>
-                    <br />
-                    المواد 42–47:{" "}
-                    {investmentDeductionAssessment(row.investmentDeduction).categoryRule.label} ·
-                    القيمة الدفترية{" "}
-                    {fmt(investmentDeductionAssessment(row.investmentDeduction).carryingAmount)} ·
-                    النتيجة{" "}
-                    {investmentDeductionAssessment(row.investmentDeduction).accepted
-                      ? "حسم مؤهل"
-                      : "غير مؤهل"}
-                  </>
-                )}
-                {row.rule === "liability" && row.liabilityAddition && (
-                  <>
-                    <br />
-                    المادتان 29 و30:{" "}
-                    {liabilityAdditionAssessment(row.liabilityAddition).categoryRule.label} · رصيد
-                    آخر المدة{" "}
-                    {fmt(liabilityAdditionAssessment(row.liabilityAddition).closingBalance)} ·
-                    النتيجة{" "}
-                    {liabilityAdditionAssessment(row.liabilityAddition).accepted
-                      ? "مؤهل قبل التنسيب"
-                      : "غير مؤهل"}
-                  </>
-                )}
-                {row.rule === "provision" && row.provisionAddition && (
-                  <>
-                    <br />
-                    المادة 24:{" "}
-                    {provisionAdditionAssessment(row.provisionAddition).categoryRule.label} ·
-                    النتيجة{" "}
-                    {provisionAdditionAssessment(row.provisionAddition).accepted
-                      ? "في حكم حقوق الملكية"
-                      : "يعامل كالتزام"}
-                  </>
-                )}
-                {row.rule === "equityEquivalent" && row.equityEquivalent && (
-                  <>
-                    <br />
-                    المواد 28 و30 و36:{" "}
-                    {equityEquivalentAssessment(row.equityEquivalent).categoryRule.label} · النتيجة{" "}
-                    {equityEquivalentAssessment(row.equityEquivalent).accepted
-                      ? "في حكم حقوق الملكية"
-                      : "غير مؤهل"}
-                  </>
-                )}
-                {row.rule === "receivable" && row.receivableDeduction && (
-                  <>
-                    <br />
-                    المواد 31–35:{" "}
-                    {receivableDeductionAssessment(row.receivableDeduction).categoryRule.label} ·
-                    القيمة الدفترية{" "}
-                    {fmt(receivableDeductionAssessment(row.receivableDeduction).carryingAmount)} ·
-                    النتيجة{" "}
-                    {receivableDeductionAssessment(row.receivableDeduction).accepted
-                      ? "حسم مؤهل"
-                      : "غير مؤهل"}
-                  </>
-                )}
-                {row.rule === "specialAsset" && row.specialAssetDeduction && (
-                  <>
-                    <br />
-                    المواد 26 و51–56:{" "}
-                    {
-                      specialAssetDeductionAssessment(row.specialAssetDeduction).categoryRule.label
-                    }{" "}
-                    · القيمة الدفترية{" "}
-                    {fmt(specialAssetDeductionAssessment(row.specialAssetDeduction).carryingAmount)}{" "}
-                    · النتيجة{" "}
-                    {specialAssetDeductionAssessment(row.specialAssetDeduction).accepted
-                      ? "حسم مؤهل"
-                      : "غير مؤهل"}
-                  </>
-                )}
+      <section className="print-page" style={page}>
+        <h2 style={h2}>قائمة المركز المالي</h2>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={th}>البيان</th>
+              <th style={th}>المبلغ (ر.س)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style={strongTd} colSpan={2}>
+                الأصول
               </td>
             </tr>
-          ))}
-          <tr>
-            <td style={strongTd}>نتيجة النشاط والتسويات</td>
-            <td style={strongTd}>
-              الدفتري: {fmt(is.netIncome)} ر.س · التسويات:{" "}
-              {fmt(
-                zakatRows
-                  .filter((row) => row.rule === "profit")
-                  .reduce((total, row) => total + parseAmount(row.amount), 0),
-              )}{" "}
-              ر.س · المعدل الأولي:{" "}
-              {fmt(
-                is.netIncome +
-                  zakatRows
-                    .filter((row) => row.rule === "profit")
-                    .reduce((total, row) => total + parseAmount(row.amount), 0),
-              )}{" "}
-              ر.س
-            </td>
-          </tr>
-          <tr>
-            <td style={td}>الزكاة المستحقة</td>
-            <td style={zakatDue === null ? td : strongTd}>
-              {zakatDue === null ? "غير معتمدة" : `${fmt(zakatDue)} ر.س`}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+            {position.assets.map((line) => (
+              <Line key={line.id} name={line.name} amount={line.amount} />
+            ))}
+            <Line name="إجمالي الأصول" amount={position.totalAssets} strong />
+            <tr>
+              <td style={strongTd} colSpan={2}>
+                الالتزامات
+              </td>
+            </tr>
+            {position.liabilities.map((line) => (
+              <Line key={line.id} name={line.name} amount={line.amount} />
+            ))}
+            <Line name="إجمالي الالتزامات" amount={position.totalLiabilities} strong />
+            <tr>
+              <td style={strongTd} colSpan={2}>
+                حقوق الملكية
+              </td>
+            </tr>
+            {position.equity.map((line) => (
+              <Line key={line.id} name={line.name} amount={line.amount} />
+            ))}
+            <Line name="إجمالي حقوق الملكية" amount={position.totalEquity} strong />
+            <Line
+              name="إجمالي الالتزامات وحقوق الملكية"
+              amount={position.totalLiabilities + position.totalEquity}
+              strong
+            />
+          </tbody>
+        </table>
+      </section>
+
+      <section className="print-page" style={page}>
+        <h2 style={h2}>الإقرار وورقة العمل الزكوية</h2>
+        <table style={table}>
+          <tbody>
+            <tr>
+              <td style={strongTd}>طريقة المحاسبة</td>
+              <td style={td}>{ZAKAT_PROFILE_LABELS[zakatProfile.method]}</td>
+              <td style={strongTd}>نوع النشاط</td>
+              <td style={td}>{ZAKAT_PROFILE_LABELS[zakatProfile.activity]}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>الملكية</td>
+              <td style={td}>{ZAKAT_PROFILE_LABELS[zakatProfile.ownership]}</td>
+              <td style={strongTd}>نوع الإقرار</td>
+              <td style={td}>{ZAKAT_PROFILE_LABELS[zakatProfile.filing]}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>أساس السنة</td>
+              <td style={td}>{ZAKAT_PROFILE_LABELS[zakatProfile.yearBasis]}</td>
+              <td style={strongTd}>نوع الفترة</td>
+              <td style={td}>{ZAKAT_PROFILE_LABELS[zakatProfile.periodKind]}</td>
+            </tr>
+          </tbody>
+        </table>
+        <h3 style={{ fontSize: 14 }}>ملخص الاحتساب</h3>
+        <table style={table}>
+          <tbody>
+            <Line name="عدد أيام الفترة" amount={zakatSummary?.days ?? 0} />
+            <Line name="نسبة الزكاة (%)" amount={(zakatSummary?.rate ?? 0) * 100} />
+            <Line name="حقوق الملكية" amount={zakatSummary?.equity ?? 0} />
+            <Line
+              name="نتيجة النشاط الدفترية"
+              amount={zakatSummary?.bookResult ?? income.netIncome}
+            />
+            <Line name="تسويات نتيجة النشاط" amount={zakatSummary?.profitAdjustment ?? 0} />
+            <Line
+              name="نتيجة النشاط المعدلة"
+              amount={zakatSummary?.adjustedResult ?? income.netIncome}
+            />
+            <Line name="الإضافات" amount={zakatSummary?.additions ?? 0} />
+            <Line name="الحسميات" amount={zakatSummary?.deductions ?? 0} />
+            <Line name="الإجمالي قبل حدود الوعاء" amount={zakatSummary?.rawSubtotal ?? 0} />
+            <Line name="الوعاء المحسوب" amount={zakatSummary?.calculatedBase ?? 0} />
+            <Line name="الوعاء الأولي بعد الحدود" amount={zakatSummary?.preliminaryBase ?? 0} />
+            <Line
+              name={zakatDue === null ? "الزكاة المستحقة (غير معتمدة)" : "الزكاة المستحقة"}
+              amount={zakatDue ?? 0}
+              strong
+            />
+          </tbody>
+        </table>
+
+        <h3 style={{ fontSize: 14 }}>بنود الإقرار المدخلة</h3>
+        {zakatRows.length === 0 ? (
+          <table style={table}>
+            <tbody>
+              <tr>
+                <td style={td}>لا توجد بنود مدخلة</td>
+                <td style={num}>0.00</td>
+              </tr>
+            </tbody>
+          </table>
+        ) : (
+          zakatRows.map((row, index) => {
+            const details = detailObject(row);
+            return (
+              <div key={row.id} style={{ marginBottom: 16, pageBreakInside: "avoid" }}>
+                <table style={table}>
+                  <tbody>
+                    <tr>
+                      <td style={strongTd}>البند {index + 1}</td>
+                      <td style={td}>
+                        {ZAKAT_RULES[row.rule].label} — المادة {ZAKAT_RULES[row.rule].article}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style={strongTd}>الحساب</td>
+                      <td style={td}>
+                        {accounts.find((account) => account.id === row.accountId)?.name ||
+                          "حساب غير معروف"}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style={strongTd}>نوع التسوية</td>
+                      <td style={td}>
+                        {row.rule === "profit"
+                          ? ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].label
+                          : ZAKAT_RULES[row.rule].kind === "addition"
+                            ? "إضافة"
+                            : "حسم"}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style={strongTd}>المبلغ</td>
+                      <td style={num}>{fmt(parseAmount(row.amount))}</td>
+                    </tr>
+                    <tr>
+                      <td style={strongTd}>المستند</td>
+                      <td style={td}>{row.evidence || "—"}</td>
+                    </tr>
+                    <tr>
+                      <td style={strongTd}>حالة المراجعة</td>
+                      <td style={td}>{row.reviewed ? "مراجع" : "غير مراجع"}</td>
+                    </tr>
+                    <tr>
+                      <td style={strongTd}>نتيجة الفحص</td>
+                      <td style={td}>{assessmentSummary(row)}</td>
+                    </tr>
+                    {details &&
+                      Object.entries(details).map(([key, value]) => (
+                        <tr key={key}>
+                          <td style={strongTd}>{DETAIL_LABELS[key] || key}</td>
+                          <td style={MONEY_KEYS.test(key) ? num : td}>
+                            {displayDetailValue(key, value)}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })
+        )}
+
+        <h3 style={{ fontSize: 14 }}>اعتماد المراجعة</h3>
+        <table style={table}>
+          <tbody>
+            <tr>
+              <td style={strongTd}>اسم المراجع</td>
+              <td style={td}>{zakatCertification.reviewerName || "—"}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>تاريخ المراجعة</td>
+              <td style={num}>{zakatCertification.reviewedAt || "—"}</td>
+            </tr>
+            {(
+              Object.keys(ZAKAT_CERTIFICATION_LABELS) as Array<
+                keyof typeof ZAKAT_CERTIFICATION_LABELS
+              >
+            ).map((key) => (
+              <tr key={key}>
+                <td style={strongTd}>{ZAKAT_CERTIFICATION_LABELS[key]}</td>
+                <td style={td}>{zakatCertification[key] ? "نعم" : "لا"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
 
       {notes.length > 0 && (
-        <>
+        <section className="print-page" style={page}>
           <h2 style={h2}>الإيضاحات المتممة للقوائم المالية</h2>
           <table style={table}>
             <tbody>
-              {notes.map((n) => (
-                <tr key={n.id}>
+              {notes.map((note) => (
+                <tr key={note.id}>
                   <td style={td}>
-                    <div style={{ fontWeight: 700, marginBottom: 4 }}>{n.title}</div>
-                    <div style={{ lineHeight: 1.8 }}>{n.body}</div>
+                    <div style={{ fontWeight: 700, marginBottom: 4 }}>{note.title}</div>
+                    <div style={{ lineHeight: 1.8 }}>{note.body}</div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </>
+        </section>
       )}
     </div>
   );

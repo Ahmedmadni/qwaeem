@@ -191,6 +191,27 @@ export const DEFAULT_ACCOUNTS: Account[] = [
   { id: uid(), name: "مصروف الزكاة", type: "zakat", debit: "18,000.00", credit: "0.00" },
 ];
 
+/**
+ * يبني نموذج التصدير الكامل دون التأثير في دفاتر المستخدم.
+ * الحسابات الافتراضية غير الموجودة تضاف بأرصدة صفرية فقط، بينما تبقى
+ * الحسابات الفعلية وقيمها كما أدخلها المستخدم.
+ */
+export function completeStatementAccounts(accounts: Account[]): Account[] {
+  const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleLowerCase("ar");
+  const existing = new Set(accounts.map((account) => `${account.type}:${normalize(account.name)}`));
+  const missing = DEFAULT_ACCOUNTS.filter(
+    (account) => !existing.has(`${account.type}:${normalize(account.name)}`),
+  ).map((account, index) => ({
+    ...account,
+    id: `statement-template-${account.type}-${index}`,
+    debit: "0.00",
+    credit: "0.00",
+    zakatFlag: false,
+  }));
+
+  return [...accounts, ...missing];
+}
+
 export function parseAmount(raw: string): number {
   const trimmed = (raw ?? "").trim();
   if (!trimmed) return 0;

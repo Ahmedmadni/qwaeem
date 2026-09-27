@@ -4,10 +4,12 @@ import {
   DEFAULT_ACCOUNTS,
   DEFAULT_COMPANY,
   balanceSheet,
+  completeStatementAccounts,
   incomeStatement,
   parseAmount,
   trialBalanceTotals,
 } from "../src/lib/accounting.ts";
+import { buildExportHtml } from "../src/lib/export-doc.ts";
 import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.ts";
 import {
   DEFAULT_ZAKAT_CERTIFICATION,
@@ -56,6 +58,28 @@ test("example trial balance reconciles through income and financial position", (
   assert.equal(position.totalLiabilities, 418_000);
   assert.equal(position.totalEquity, 408_000);
   assert.equal(position.variance, 0);
+});
+
+test("statement export restores missing default accounts with zero balances only", () => {
+  const actual = [{ ...DEFAULT_ACCOUNTS[0]!, debit: "25.00", credit: "0.00" }];
+  const completed = completeStatementAccounts(actual);
+  assert.equal(completed.length, DEFAULT_ACCOUNTS.length);
+  assert.equal(completed[0]!.debit, "25.00");
+  assert.ok(
+    completed.slice(1).every((account) => account.debit === "0.00" && account.credit === "0.00"),
+  );
+  assert.equal(trialBalanceTotals(completed).totalDebit, 25);
+});
+
+test("Word and PDF wrapper defines a company cover and hard page breaks", () => {
+  const html = buildExportHtml(
+    '<section class="print-cover">company</section><section class="print-page">statement</section>',
+    DEFAULT_COMPANY,
+  );
+  assert.match(html, /\.print-cover\{page-break-after:always/);
+  assert.match(html, /\.print-page\{page-break-before:always/);
+  assert.match(html, /thead\{display:table-header-group/);
+  assert.match(html, /class="print-cover"/);
 });
 
 test("unreviewed worksheet cannot return a statutory zakat liability", () => {

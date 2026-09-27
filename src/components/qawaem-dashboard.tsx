@@ -394,6 +394,24 @@ export function QawaemDashboard() {
           zakatProfile={zakatProfile}
           zakatCertification={zakatCertification}
           zakatDue={zakatPaper?.zakatDue ?? null}
+          zakatSummary={
+            zakatPaper
+              ? {
+                  days: zakatPaper.days,
+                  rate: zakatPaper.rate,
+                  equity: zakatPaper.equity,
+                  bookResult: zakatPaper.bookResult,
+                  profitAdjustment: zakatPaper.profitAdjustment,
+                  adjustedResult: zakatPaper.adjustedResult,
+                  additions: zakatPaper.additions,
+                  deductions: zakatPaper.deductions,
+                  rawSubtotal: zakatPaper.rawSubtotal,
+                  calculatedBase: zakatPaper.baseLimits.calculatedBase,
+                  preliminaryBase: zakatPaper.baseLimits.preliminaryBase,
+                  zakatDue: zakatPaper.zakatDue,
+                }
+              : null
+          }
         />
       </div>
 
