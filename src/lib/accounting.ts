@@ -1081,6 +1081,56 @@ export function exportWorkbook(
     }),
   ];
 
+  const auditRows: Row[] = [
+    ...companyRows(company, "تقرير التدقيق الزكوي التفصيلي"),
+    ["حالة التقرير", zakatPaper.readiness.ready ? "جاهز للاعتماد" : "مسودة غير مكتملة"],
+    ["بنود مكتملة", zakatPaper.auditSummary.acceptedItems],
+    ["بنود غير مكتملة", zakatPaper.auditSummary.incompleteItems],
+    ["الوعاء قبل الحدود", r2(zakatPaper.auditSummary.calculatedBase)],
+    ["الوعاء الأولي بعد الحدود", r2(zakatPaper.auditSummary.preliminaryBase)],
+    [""],
+    [
+      "رقم البند",
+      "البند",
+      "المادة",
+      "الحساب",
+      "التصنيف الزكوي",
+      "المعالجة",
+      "المبلغ",
+      "الأثر المقترح",
+      "الأثر المحتسب قبل الحدود",
+      "الأثر المعتمد",
+      "الحالة",
+      "سبب المعالجة",
+      "المستندات المطلوبة",
+      "المستند المرفق/المرجع",
+      "النواقص",
+    ],
+    ...zakatPaper.auditTrail.map((item) => [
+      item.rowNumber,
+      item.title,
+      item.article,
+      item.accountName,
+      item.zakatClassification,
+      item.treatment === "profit"
+        ? "تسوية نتيجة النشاط"
+        : item.treatment === "addition"
+          ? "إضافة"
+          : item.treatment === "deduction"
+            ? "حسم"
+            : "فحص دون أثر مكرر",
+      r2(item.amount),
+      r2(item.proposedImpact),
+      r2(item.recognizedImpactBeforeLimits),
+      item.approvedImpact === null ? "غير معتمد" : r2(item.approvedImpact),
+      item.status === "accepted" ? "مكتمل" : "غير مكتمل",
+      item.rationale,
+      item.requiredDocuments.join("؛ "),
+      item.evidence || "—",
+      item.missingRequirements.join("؛ ") || "لا يوجد",
+    ]),
+  ];
+
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 42, 16, 16, 16]), "ميزان المراجعة");
@@ -1088,6 +1138,11 @@ export function exportWorkbook(
   XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 18]), "المركز المالي");
   XLSX.utils.book_append_sheet(wb, sheetFrom(equityRows, [42, 18, 18, 18]), "تغيرات حقوق الملكية");
   XLSX.utils.book_append_sheet(wb, sheetFrom(zkRows, [28, 38, 18, 48, 16, 72]), "ورقة زكاة أولية");
+  XLSX.utils.book_append_sheet(
+    wb,
+    sheetFrom(auditRows, [12, 32, 14, 30, 34, 24, 16, 18, 22, 18, 16, 64, 70, 44, 70]),
+    "تقرير التدقيق الزكوي",
+  );
   if (notes.length) {
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),

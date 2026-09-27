@@ -1,4 +1,5 @@
 import {
+  ZAKAT_ACCOUNT_CLASSIFICATIONS,
   balanceSheet,
   creditBalance,
   debitBalance,
@@ -644,6 +645,125 @@ export interface ZakatWorkpaperRow {
   specialAssetDeduction?: SpecialAssetDeductionDetails;
 }
 
+export type ZakatAuditStatus = "accepted" | "incomplete";
+
+export interface ZakatAuditItem {
+  rowId: string;
+  rowNumber: number;
+  title: string;
+  article: string;
+  accountId: string;
+  accountName: string;
+  zakatClassification: string;
+  treatment: "profit" | "addition" | "deduction" | "equityReview";
+  amount: number;
+  proposedImpact: number;
+  recognizedImpactBeforeLimits: number;
+  approvedImpact: number | null;
+  status: ZakatAuditStatus;
+  rationale: string;
+  requiredDocuments: string[];
+  evidence: string;
+  reviewed: boolean;
+  missingRequirements: string[];
+}
+
+function auditRequiredDocuments(row: ZakatWorkpaperRow): string[] {
+  const common = ["كشف الحساب أو دفتر الأستاذ ومطابقته بالقوائم المالية"];
+  if (row.rule === "profit") {
+    const byType: Record<ZakatProfitAdjustment, string[]> = {
+      unreportedRevenue: [
+        "مطابقة الإيرادات مع الفواتير والإقرارات والمعلومات المتاحة للهيئة",
+        "تحليل مجمل الربح وأساس احتساب تسوية المادة 60",
+      ],
+      overstatedExpense: ["تفصيل المصروف ومطابقته بالفواتير والعقود والمعلومات الثابتة"],
+      unsupportedExpense: ["الفاتورة أو العقد أو مستند الإثبات المقبول للمصروف"],
+      badDebtDisallowance: [
+        "قرار إعدام الدين وأعمار الديون وإجراءات التحصيل",
+        "شهادة المحاسب القانوني متى كانت مطلوبة",
+      ],
+      revaluation: ["مذكرة تحديد القيمة الحقيقية وأساس التقييم والمقارنات المؤيدة"],
+      otherDocumented: ["مذكرة التسوية وأساسها النظامي والمستند المؤيد"],
+      legacy: ["إعادة تصنيف التسوية وتحديد مادتها ومستندها المؤيد"],
+    };
+    return [...common, ...byType[row.profitType ?? "legacy"]];
+  }
+  const byRule: Record<Exclude<ZakatRule, "profit">, string[]> = {
+    liability: ["عقد الالتزام وكشف رصيد آخر المدة", "جدول حركة الالتزام والسداد بعد نهاية الفترة"],
+    provision: ["جدول حركة المخصص وطبيعته وأساس تكوينه واستخداماته"],
+    equityEquivalent: ["العقد أو القرار وأساس تصنيف البند في حكم حقوق الملكية"],
+    equityTreatment: [
+      "قرار الجمعية أو صاحب الصلاحية ومحضر الاعتماد",
+      "كشف حركة حقوق الملكية وإثبات السداد أو التنفيذ عند انطباقه",
+    ],
+    fixedAsset: [
+      "سجل الأصول الثابتة ومطابقة صافي القيمة الدفترية",
+      "مستند الملكية أو سند تحقق الاستثناء النظامي",
+    ],
+    intangible: ["سجل الأصول غير الملموسة والعقد ومطابقة صافي القيمة الدفترية"],
+    investment: [
+      "القوائم المالية للجهة المستثمر فيها وإثبات الملكية",
+      "شهادة التسجيل أو احتساب وسداد الزكاة وشهادة المراجع عند انطباقها",
+    ],
+    receivable: [
+      "كشف أعمار الرصيد ومصادقة الطرف المقابل",
+      "العقد والمطالبات والتحصيلات اللاحقة أو إثبات التأخر الحكومي",
+    ],
+    specialAsset: ["سجل الأصل أو المخزون والعقد ومستند الملكية والاستخدام"],
+  };
+  return [...common, ...byRule[row.rule]];
+}
+
+function auditRationale(row: ZakatWorkpaperRow): string {
+  if (row.rule === "profit") {
+    if (row.profitType === "unreportedRevenue" && row.article60) {
+      const result = article60Calculation(row.article60);
+      return `تسوية فرق الإيراد وفق المادة 60 بمبلغ ${result.adjustment.toFixed(2)} ريال.`;
+    }
+    if (row.profitType === "overstatedExpense" && row.article61)
+      return `إضافة فرق المصروف المثبت وفق المادة 61 بمبلغ ${article61Calculation(row.article61).adjustment.toFixed(2)} ريال.`;
+    if (row.profitType === "unsupportedExpense" && row.expenseAcceptance) {
+      const result = expenseAcceptanceAssessment(row.expenseAcceptance);
+      return result.accepted
+        ? "المصروف مستوفٍ لشروط القبول؛ لا يصح إدراجه كمصروف غير مقبول."
+        : `المصروف غير مستوفٍ: ${result.failedConditions.join("، ")}.`;
+    }
+    if (row.profitType === "badDebtDisallowance" && row.badDebt) {
+      const result = badDebtAssessment(row.badDebt);
+      return result.accepted
+        ? "الدين المعدوم مستوفٍ لشروط القبول؛ لا يصح إضافته كتسوية موجبة."
+        : `الدين المعدوم غير مستوفٍ: ${result.failedConditions.join("، ")}.`;
+    }
+    if (row.profitType === "revaluation" && row.article64)
+      return `فرق إعادة التقييم وفق المادة 64 يبلغ ${article64Calculation(row.article64).adjustment.toFixed(2)} ريال.`;
+    return "تسوية على نتيجة النشاط تحتاج ربطاً بالمادة والمستند المؤيد.";
+  }
+  const result =
+    row.rule === "fixedAsset" && row.fixedAssetDeduction
+      ? fixedAssetDeductionAssessment(row.fixedAssetDeduction)
+      : row.rule === "intangible" && row.intangibleDeduction
+        ? intangibleDeductionAssessment(row.intangibleDeduction)
+        : row.rule === "investment" && row.investmentDeduction
+          ? investmentDeductionAssessment(row.investmentDeduction)
+          : row.rule === "liability" && row.liabilityAddition
+            ? liabilityAdditionAssessment(row.liabilityAddition)
+            : row.rule === "provision" && row.provisionAddition
+              ? provisionAdditionAssessment(row.provisionAddition)
+              : row.rule === "equityEquivalent" && row.equityEquivalent
+                ? equityEquivalentAssessment(row.equityEquivalent)
+                : row.rule === "equityTreatment" && row.equityTreatment
+                  ? equityTreatmentAssessment(row.equityTreatment)
+                  : row.rule === "receivable" && row.receivableDeduction
+                    ? receivableDeductionAssessment(row.receivableDeduction)
+                    : row.rule === "specialAsset" && row.specialAssetDeduction
+                      ? specialAssetDeductionAssessment(row.specialAssetDeduction)
+                      : null;
+  if (!result) return "بيانات الفحص التفصيلي غير مكتملة.";
+  return result.accepted
+    ? "استوفت المعالجة شروط الفحص التفصيلي قبل تطبيق حدود الوعاء والتنـسيب."
+    : `لم تستوفِ المعالجة: ${result.failedConditions.join("، ")}.`;
+}
+
 export function financialPeriodDays(company: CompanyProfile): number {
   const start = Date.parse(`${company.periodStart}T00:00:00Z`);
   const end = Date.parse(`${company.periodEnd}T00:00:00Z`);
@@ -1135,6 +1255,7 @@ export function zakatWorkpaper(
   let equityEquivalentAdditionCents = 0;
   const issues: string[] = [];
   const warnings: string[] = [];
+  const rowAuditIssues = new Map<string, string[]>();
   const days = financialPeriodDays(company);
   const scope = zakatScope(profile, days);
   const effectiveRate = scope.finalShortPeriodNotSubject ? 0 : zakatRate(profile, days);
@@ -1177,6 +1298,7 @@ export function zakatWorkpaper(
   });
   const seen = new Set<string>();
   rows.forEach((row, index) => {
+    const issueStart = issues.length;
     if (!row.id || seen.has(row.id)) throw new Error(`معرّف بند زكوي مكرر أو فارغ: ${index + 1}`);
     seen.add(row.id);
     if (!Object.hasOwn(ZAKAT_RULES, row.rule))
@@ -1448,6 +1570,7 @@ export function zakatWorkpaper(
     }
     if (!row.evidence.trim()) issues.push(`البند ${index + 1}: اذكر مرجع المستند والتسوية`);
     if (!row.reviewed) issues.push(`البند ${index + 1}: لم يراجعه المختص`);
+    rowAuditIssues.set(row.id, issues.slice(issueStart));
   });
   const reconciliations = [...allocated].map(([accountId, amount]) => {
     const account = accounts.find((a) => a.id === accountId)!;
@@ -1537,6 +1660,53 @@ export function zakatWorkpaper(
   );
   const preliminaryBaseCents = Math.min(afterMinimumCents, upperLimitCents);
   const upperLimitApplied = preliminaryBaseCents < afterMinimumCents;
+  const auditTrail: ZakatAuditItem[] = rows.map((row, index) => {
+    const rule = ZAKAT_RULES[row.rule];
+    const amountCents = cents(
+      row.amount,
+      row.rule === "profit" &&
+        ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].sign === "signed",
+    );
+    const proposedImpactCents =
+      rule.kind === "deduction" ? -amountCents : rule.kind === "equityReview" ? 0 : amountCents;
+    const recognizedImpactCents =
+      row.rule === "liability"
+        ? prorateCents(allowedLiabilityAdditionCents, amountCents, liabilityAdditionCents)
+        : proposedImpactCents;
+    const missingRequirements = (rowAuditIssues.get(row.id) ?? []).map((item) =>
+      item.replace(new RegExp(`^البند ${index + 1}:\\s*`), ""),
+    );
+    const account = accounts.find((item) => item.id === row.accountId);
+    const status: ZakatAuditStatus = missingRequirements.length ? "incomplete" : "accepted";
+    return {
+      rowId: row.id,
+      rowNumber: index + 1,
+      title:
+        row.rule === "profit"
+          ? ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].label
+          : rule.label,
+      article:
+        row.rule === "profit"
+          ? ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].article
+          : rule.article,
+      accountId: row.accountId,
+      accountName: account?.name ?? "حساب غير معروف",
+      zakatClassification: account
+        ? ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"].label
+        : "غير مرتبط",
+      treatment: rule.kind,
+      amount: amountCents / 100,
+      proposedImpact: proposedImpactCents / 100,
+      recognizedImpactBeforeLimits: recognizedImpactCents / 100,
+      approvedImpact: status === "accepted" ? recognizedImpactCents / 100 : null,
+      status,
+      rationale: auditRationale(row),
+      requiredDocuments: auditRequiredDocuments(row),
+      evidence: row.evidence,
+      reviewed: row.reviewed,
+      missingRequirements,
+    };
+  });
   const missingApprovals: string[] = [];
   if (!certification.reviewerName.trim()) missingApprovals.push("اسم المراجع");
   if (!validReviewDate(certification.reviewedAt)) missingApprovals.push("تاريخ المراجعة");
@@ -1623,6 +1793,20 @@ export function zakatWorkpaper(
     },
     certification,
     readiness: { ready, missingApprovals },
+    auditTrail,
+    auditSummary: {
+      acceptedItems: auditTrail.filter((item) => item.status === "accepted").length,
+      incompleteItems: auditTrail.filter((item) => item.status === "incomplete").length,
+      recognizedImpactBeforeLimits: auditTrail.reduce(
+        (total, item) => total + item.recognizedImpactBeforeLimits,
+        0,
+      ),
+      calculatedBase: calculatedBaseCents / 100,
+      preliminaryBase: preliminaryBaseCents / 100,
+      liabilityAllocationApplied: liabilityAdditionCents !== allowedLiabilityAdditionCents,
+      minimumApplied,
+      upperLimitApplied,
+    },
     reconciliations,
     issues,
     warnings,

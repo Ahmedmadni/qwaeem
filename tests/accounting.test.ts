@@ -1839,3 +1839,97 @@ test("project backups preserve approvals and older versions reopen unapproved", 
     DEFAULT_ZAKAT_CERTIFICATION,
   );
 });
+
+test("zakat audit trail explains articles, documents, and approved impact per item", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "audit-fixed-asset",
+    rule: "fixedAsset",
+    amount: "100,000.00",
+    accountId: DEFAULT_ACCOUNTS[3]!.id,
+    evidence: "سجل الأصول رقم FA-2026 ومطابقة الأستاذ",
+    reviewed: true,
+    fixedAssetDeduction: {
+      netBookValue: "100,000.00",
+      category: "netFixedAssets",
+      listedInStatements: true,
+      heldForUse: true,
+      registeredToTaxpayer: true,
+      unregisteredException: "none",
+      categoryConditionsVerified: false,
+    },
+  };
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row]);
+  const item = result.auditTrail[0]!;
+  assert.equal(item.article, "26، 49");
+  assert.equal(item.status, "accepted");
+  assert.equal(item.proposedImpact, -100_000);
+  assert.equal(item.approvedImpact, -100_000);
+  assert.match(item.zakatClassification, /ممتلكات وآلات ومعدات/);
+  assert.ok(item.requiredDocuments.some((document) => document.includes("سجل الأصول")));
+  assert.deepEqual(item.missingRequirements, []);
+});
+
+test("zakat audit trail blocks approval when evidence or specialist review is missing", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "audit-incomplete",
+    rule: "fixedAsset",
+    amount: "100,000.00",
+    accountId: DEFAULT_ACCOUNTS[3]!.id,
+    evidence: "",
+    reviewed: false,
+    fixedAssetDeduction: {
+      netBookValue: "100,000.00",
+      category: "netFixedAssets",
+      listedInStatements: true,
+      heldForUse: true,
+      registeredToTaxpayer: true,
+      unregisteredException: "none",
+      categoryConditionsVerified: false,
+    },
+  };
+  const item = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row]).auditTrail[0]!;
+  assert.equal(item.status, "incomplete");
+  assert.equal(item.approvedImpact, null);
+  assert.ok(item.missingRequirements.some((requirement) => requirement.includes("المستند")));
+  assert.ok(item.missingRequirements.some((requirement) => requirement.includes("المختص")));
+});
+
+test("zakat audit trail reports liability impact after article 25 allocation", () => {
+  const rows: ZakatWorkpaperRow[] = [
+    {
+      id: "audit-liability-allocation",
+      rule: "liability",
+      amount: "220,000.00",
+      accountId: DEFAULT_ACCOUNTS[8]!.id,
+      evidence: "عقد التمويل وكشف رصيد آخر المدة",
+      reviewed: true,
+      liabilityAddition: { ...acceptedLiabilityDetails(), closingBalance: "220,000.00" },
+    },
+    {
+      id: "audit-deduction-allocation",
+      rule: "fixedAsset",
+      amount: "100,000.00",
+      accountId: DEFAULT_ACCOUNTS[3]!.id,
+      evidence: "سجل الأصول",
+      reviewed: true,
+      fixedAssetDeduction: {
+        netBookValue: "100,000.00",
+        category: "netFixedAssets",
+        listedInStatements: true,
+        heldForUse: true,
+        registeredToTaxpayer: true,
+        unregisteredException: "none",
+        categoryConditionsVerified: false,
+      },
+    },
+  ];
+  const result = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, rows);
+  const liability = result.auditTrail[0]!;
+  assert.equal(liability.proposedImpact, 220_000);
+  assert.equal(
+    liability.recognizedImpactBeforeLimits,
+    result.liabilityAllocation.allowedLiabilityAddition,
+  );
+  assert.ok(liability.recognizedImpactBeforeLimits < liability.proposedImpact);
+  assert.equal(result.auditSummary.liabilityAllocationApplied, true);
+});

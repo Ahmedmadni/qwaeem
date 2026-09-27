@@ -33,6 +33,7 @@ import {
   receivableDeductionAssessment,
   specialAssetDeductionAssessment,
   type ZakatCertification,
+  type ZakatAuditItem,
   type ZakatProfile,
   type ZakatWorkpaperRow,
 } from "@/lib/zakat-workpaper";
@@ -240,6 +241,14 @@ export interface ZakatPrintSummary {
   calculatedBase: number;
   preliminaryBase: number;
   zakatDue: number | null;
+  auditTrail: ZakatAuditItem[];
+  auditSummary: {
+    acceptedItems: number;
+    incompleteItems: number;
+    liabilityAllocationApplied: boolean;
+    minimumApplied: boolean;
+    upperLimitApplied: boolean;
+  };
 }
 
 export const StatementsPrint = forwardRef<
@@ -628,6 +637,89 @@ export const StatementsPrint = forwardRef<
             ))}
           </tbody>
         </table>
+      </section>
+
+      <section className="print-page" style={page}>
+        <h2 style={h2}>تقرير التدقيق الزكوي التفصيلي</h2>
+        <table style={table}>
+          <tbody>
+            <tr>
+              <td style={strongTd}>البنود المكتملة</td>
+              <td style={num}>{zakatSummary?.auditSummary.acceptedItems ?? 0}</td>
+              <td style={strongTd}>البنود غير المكتملة</td>
+              <td style={num}>{zakatSummary?.auditSummary.incompleteItems ?? 0}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>تنسيب الالتزامات</td>
+              <td style={td}>
+                {zakatSummary?.auditSummary.liabilityAllocationApplied ? "مطبق" : "غير مطبق"}
+              </td>
+              <td style={strongTd}>حدود الوعاء</td>
+              <td style={td}>
+                {zakatSummary?.auditSummary.minimumApplied ? "الحد الأدنى مطبق" : "—"}
+                {zakatSummary?.auditSummary.upperLimitApplied ? " · الحد الأعلى مطبق" : ""}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        {(zakatSummary?.auditTrail ?? []).length === 0 ? (
+          <p style={{ fontSize: 12 }}>لا توجد بنود زكوية مدخلة.</p>
+        ) : (
+          zakatSummary?.auditTrail.map((item) => (
+            <div key={item.rowId} style={{ marginBottom: 18, pageBreakInside: "avoid" }}>
+              <table style={table}>
+                <tbody>
+                  <tr>
+                    <td style={strongTd}>البند {item.rowNumber}</td>
+                    <td style={td}>
+                      {item.title} — المادة {item.article}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style={strongTd}>الحساب والتصنيف</td>
+                    <td style={td}>
+                      {item.accountName} · {item.zakatClassification}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style={strongTd}>حالة الفحص</td>
+                    <td style={td}>{item.status === "accepted" ? "مكتمل" : "غير مكتمل"}</td>
+                  </tr>
+                  <tr>
+                    <td style={strongTd}>سبب المعالجة</td>
+                    <td style={td}>{item.rationale}</td>
+                  </tr>
+                  <tr>
+                    <td style={strongTd}>الأثر المقترح على الوعاء</td>
+                    <td style={num}>{fmt(item.proposedImpact)}</td>
+                  </tr>
+                  <tr>
+                    <td style={strongTd}>الأثر المحتسب قبل حدود الوعاء</td>
+                    <td style={num}>{fmt(item.recognizedImpactBeforeLimits)}</td>
+                  </tr>
+                  <tr>
+                    <td style={strongTd}>الأثر المعتمد</td>
+                    <td style={num}>
+                      {item.approvedImpact === null ? "غير معتمد" : fmt(item.approvedImpact)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style={strongTd}>المستندات المطلوبة</td>
+                    <td style={td}>{item.requiredDocuments.join("؛ ")}</td>
+                  </tr>
+                  <tr>
+                    <td style={strongTd}>المرجع المقدم</td>
+                    <td style={td}>{item.evidence || "—"}</td>
+                  </tr>
+                  <tr>
+                    <td style={strongTd}>النواقص</td>
+                    <td style={td}>{item.missingRequirements.join("؛ ") || "لا يوجد"}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          ))
+        )}
       </section>
 
       {notes.length > 0 && (
