@@ -28,6 +28,7 @@ import {
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
   liabilityAdditionAssessment,
+  ownershipAssessment,
   provisionAdditionAssessment,
   equityEquivalentAssessment,
   equityTreatmentAssessment,
@@ -168,7 +169,7 @@ test("project snapshots preserve detailed zakat classes and equity reviews", () 
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
   );
-  assert.equal(restored.schemaVersion, 15);
+  assert.equal(restored.schemaVersion, 16);
   assert.equal(restored.accounts[0]!.zakatClass, "cash");
   assert.deepEqual(restored.zakatRows[0]!.equityTreatment, row.equityTreatment);
 });
@@ -1505,6 +1506,112 @@ test("project backups preserve and validate taxpayer scope", () => {
     method: "unknown",
   };
   assert.throws(() => parseProjectSnapshot(JSON.stringify(invalid)), /نطاق المكلف/);
+});
+
+test("mixed ownership requires a complete 100 percent ownership reconciliation", () => {
+  const incomplete = ownershipAssessment({
+    ...DEFAULT_ZAKAT_PROFILE,
+    ownership: "mixed",
+    zakatOwnershipPercent: "60.0000",
+    incomeTaxOwnershipPercent: "35.0000",
+  });
+  assert.equal(incomplete.accepted, false);
+  assert.ok(incomplete.failedConditions.some((condition) => condition.includes("100%")));
+
+  const accepted = ownershipAssessment({
+    ...DEFAULT_ZAKAT_PROFILE,
+    ownership: "mixed",
+    zakatOwnershipPercent: "60.0000",
+    incomeTaxOwnershipPercent: "40.0000",
+    ownershipEvidence: "سجل المساهمين في 31-12-2026",
+    ownershipRegisterVerified: true,
+    indirectOwnershipReviewed: true,
+    listedMarketExceptionReviewed: true,
+  });
+  assert.equal(accepted.accepted, true);
+  assert.equal(accepted.totalPercent, 100);
+});
+
+test("mixed ownership applies zakat only to the verified zakat share of the base", () => {
+  const full = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  const mixedProfile = {
+    ...DEFAULT_ZAKAT_PROFILE,
+    ownership: "mixed" as const,
+    zakatOwnershipPercent: "60.0000",
+    incomeTaxOwnershipPercent: "40.0000",
+    ownershipEvidence: "عقد التأسيس وسجل المساهمين في نهاية الفترة",
+    ownershipRegisterVerified: true,
+    indirectOwnershipReviewed: true,
+    listedMarketExceptionReviewed: true,
+  };
+  const mixed = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], mixedProfile, APPROVED_ZAKAT);
+  assert.equal(mixed.scope.supported, true);
+  assert.equal(
+    mixed.ownershipAllocation.zakatShareBase,
+    Math.round(full.baseLimits.preliminaryBase * 60) / 100,
+  );
+  assert.equal(
+    mixed.ownershipAllocation.nonZakatReferenceShare,
+    full.baseLimits.preliminaryBase - mixed.ownershipAllocation.zakatShareBase,
+  );
+  assert.ok((mixed.zakatDue ?? 0) < (full.zakatDue ?? 0));
+  assert.match(mixed.ownershipAllocation.note, /ليست وعاء ضريبة الدخل/);
+});
+
+test("incomplete mixed ownership blocks a statutory zakat result", () => {
+  const result = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    {
+      ...DEFAULT_ZAKAT_PROFILE,
+      ownership: "mixed",
+      zakatOwnershipPercent: "70.0000",
+      incomeTaxOwnershipPercent: "20.0000",
+    },
+    APPROVED_ZAKAT,
+  );
+  assert.equal(result.scope.supported, false);
+  assert.equal(result.zakatDue, null);
+  assert.ok(result.scope.blockers.some((blocker) => blocker.includes("الملكية المختلطة")));
+});
+
+test("schema 16 preserves mixed ownership audit data and schema 15 gains safe defaults", () => {
+  const profile = {
+    ...DEFAULT_ZAKAT_PROFILE,
+    ownership: "mixed" as const,
+    zakatOwnershipPercent: "75.0000",
+    incomeTaxOwnershipPercent: "25.0000",
+    ownershipEvidence: "سجل مساهمين معتمد",
+    ownershipRegisterVerified: true,
+    indirectOwnershipReviewed: true,
+    listedMarketExceptionReviewed: true,
+  };
+  const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
+  assert.deepEqual(parseProjectSnapshot(JSON.stringify(snapshot)).zakatProfile, profile);
+
+  const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
+    string,
+    unknown
+  >;
+  old["schemaVersion"] = 15;
+  const oldProfile = { ...(old["zakatProfile"] as ZakatProfile) } as Record<string, unknown>;
+  delete oldProfile["zakatOwnershipPercent"];
+  delete oldProfile["incomeTaxOwnershipPercent"];
+  delete oldProfile["ownershipEvidence"];
+  delete oldProfile["ownershipRegisterVerified"];
+  delete oldProfile["indirectOwnershipReviewed"];
+  delete oldProfile["listedMarketExceptionReviewed"];
+  old["zakatProfile"] = oldProfile;
+  const restored = parseProjectSnapshot(JSON.stringify(old));
+  assert.equal(restored.zakatProfile.zakatOwnershipPercent, "100.0000");
+  assert.equal(restored.zakatProfile.incomeTaxOwnershipPercent, "0.0000");
 });
 
 test("version three backups gain the default Gregorian rate basis", () => {

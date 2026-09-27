@@ -537,6 +537,12 @@ export interface ZakatProfile {
   method: "accounts" | "estimated";
   activity: "standard" | "finance";
   ownership: "fullZakat" | "mixed";
+  zakatOwnershipPercent: string;
+  incomeTaxOwnershipPercent: string;
+  ownershipEvidence: string;
+  ownershipRegisterVerified: boolean;
+  indirectOwnershipReviewed: boolean;
+  listedMarketExceptionReviewed: boolean;
   filing: "standalone" | "consolidated";
   periodKind: "normal" | "first" | "final" | "merger";
   yearBasis: "gregorian" | "hijri";
@@ -546,6 +552,12 @@ export const DEFAULT_ZAKAT_PROFILE: ZakatProfile = {
   method: "accounts",
   activity: "standard",
   ownership: "fullZakat",
+  zakatOwnershipPercent: "100.0000",
+  incomeTaxOwnershipPercent: "0.0000",
+  ownershipEvidence: "",
+  ownershipRegisterVerified: false,
+  indirectOwnershipReviewed: false,
+  listedMarketExceptionReviewed: false,
   filing: "standalone",
   periodKind: "normal",
   yearBasis: "gregorian",
@@ -602,14 +614,67 @@ export const ZAKAT_PROFILE_LABELS = {
   hijri: "سنة مالية هجرية",
 } as const;
 
+function parseOwnershipPercent(raw: string): number {
+  const normalized = raw.replace(/,/g, "").trim();
+  if (!/^\d+(?:\.\d{1,4})?$/.test(normalized))
+    throw new Error("نسبة الملكية يجب أن تكون رقماً بدقة لا تتجاوز أربع خانات عشرية");
+  const value = Number(normalized);
+  if (!Number.isFinite(value)) throw new Error("نسبة الملكية غير صالحة");
+  return value;
+}
+
+export function ownershipAssessment(profile: ZakatProfile) {
+  if (profile.ownership === "fullZakat") {
+    return {
+      accepted: true,
+      zakatPercent: 100,
+      incomeTaxPercent: 0,
+      totalPercent: 100,
+      failedConditions: [] as string[],
+    };
+  }
+  let zakatPercent = Number.NaN;
+  let incomeTaxPercent = Number.NaN;
+  try {
+    zakatPercent = parseOwnershipPercent(profile.zakatOwnershipPercent);
+    incomeTaxPercent = parseOwnershipPercent(profile.incomeTaxOwnershipPercent);
+  } catch {
+    // تحول أخطاء الإدخال إلى متطلبات واضحة في نطاق المكلف بدلاً من اعتماد نسبة غير صالحة.
+  }
+  const failedConditions: string[] = [];
+  if (!Number.isFinite(zakatPercent) || zakatPercent <= 0 || zakatPercent >= 100)
+    failedConditions.push("نسبة الملكية الخاضعة للزكاة يجب أن تكون أكبر من صفر وأقل من 100%");
+  if (!Number.isFinite(incomeTaxPercent) || incomeTaxPercent <= 0 || incomeTaxPercent >= 100)
+    failedConditions.push("نسبة الملكية الخاضعة لضريبة الدخل يجب أن تكون أكبر من صفر وأقل من 100%");
+  const totalPercent = zakatPercent + incomeTaxPercent;
+  if (!Number.isFinite(totalPercent) || Math.abs(totalPercent - 100) > 0.0001)
+    failedConditions.push("مجموع نسبتي الزكاة وضريبة الدخل يجب أن يساوي 100%");
+  if (!profile.ownershipEvidence.trim())
+    failedConditions.push("مرجع عقد التأسيس أو سجل المساهمين وتاريخ الملكية مطلوب");
+  if (!profile.ownershipRegisterVerified)
+    failedConditions.push("التحقق من سجل المساهمين والملكية في نهاية الفترة مطلوب");
+  if (!profile.indirectOwnershipReviewed)
+    failedConditions.push("مراجعة الملكية المباشرة وغير المباشرة مطلوبة");
+  if (!profile.listedMarketExceptionReviewed)
+    failedConditions.push("مراجعة استثناء أسهم التداول لغير السعوديين في الشركة المدرجة مطلوبة");
+  return {
+    accepted: failedConditions.length === 0,
+    zakatPercent,
+    incomeTaxPercent,
+    totalPercent,
+    failedConditions,
+  };
+}
+
 export function zakatScope(profile: ZakatProfile, days: number) {
   const blockers: string[] = [];
   if (profile.method === "estimated")
     blockers.push("المكلف التقديري له قواعد مستقلة لم تُنفذ في هذا المسار");
   if (profile.activity === "finance")
     blockers.push("نشاط التمويل يخضع لمسار المواد 66–72 ولم يُنفذ بعد");
-  if (profile.ownership === "mixed")
-    blockers.push("الملكية المختلطة تحتاج فصل حصة الزكاة عن ضريبة الدخل");
+  const ownership = ownershipAssessment(profile);
+  if (!ownership.accepted)
+    blockers.push(`بيانات الملكية المختلطة غير مكتملة: ${ownership.failedConditions.join("، ")}`);
   if (profile.filing === "consolidated")
     blockers.push("الإقرار الموحد يحتاج بيانات الشركات التابعة ومعاملاتها");
   if (profile.periodKind === "merger") blockers.push("فترة الاندماج تحتاج معالجة المادة 14");
@@ -618,6 +683,7 @@ export function zakatScope(profile: ZakatProfile, days: number) {
     supported: blockers.length === 0 && !finalShortPeriodNotSubject,
     blockers,
     finalShortPeriodNotSubject,
+    ownership,
   };
 }
 
@@ -1660,6 +1726,15 @@ export function zakatWorkpaper(
   );
   const preliminaryBaseCents = Math.min(afterMinimumCents, upperLimitCents);
   const upperLimitApplied = preliminaryBaseCents < afterMinimumCents;
+  const zakatOwnershipUnits = scope.ownership.accepted
+    ? Math.round(scope.ownership.zakatPercent * 10_000)
+    : 0;
+  const zakatShareBaseCents = multiplyDivideCents(
+    preliminaryBaseCents,
+    zakatOwnershipUnits,
+    1_000_000,
+  );
+  const nonZakatReferenceShareCents = preliminaryBaseCents - zakatShareBaseCents;
   const auditTrail: ZakatAuditItem[] = rows.map((row, index) => {
     const rule = ZAKAT_RULES[row.rule];
     const amountCents = cents(
@@ -1718,8 +1793,8 @@ export function zakatWorkpaper(
   const ready = scope.supported && issues.length === 0 && missingApprovals.length === 0;
   const zakatDueCents = ready
     ? profile.yearBasis === "hijri" && profile.periodKind === "normal"
-      ? multiplyDivideCents(preliminaryBaseCents, 25, 1_000)
-      : multiplyDivideCents(preliminaryBaseCents, 25 * days, 354_000)
+      ? multiplyDivideCents(zakatShareBaseCents, 25, 1_000)
+      : multiplyDivideCents(zakatShareBaseCents, 25 * days, 354_000)
     : null;
   if (
     ![
@@ -1744,6 +1819,8 @@ export function zakatWorkpaper(
       afterMinimumCents,
       upperLimitCents,
       preliminaryBaseCents,
+      zakatShareBaseCents,
+      nonZakatReferenceShareCents,
       ...(zakatDueCents === null ? [] : [zakatDueCents]),
       equityCents + additionCents + profitAdjustmentCents - deductionCents,
     ].every(Number.isSafeInteger)
@@ -1790,6 +1867,19 @@ export function zakatWorkpaper(
       upperLimit: upperLimitCents / 100,
       upperLimitApplied,
       preliminaryBase: preliminaryBaseCents / 100,
+    },
+    ownershipAllocation: {
+      ownership: profile.ownership,
+      zakatPercent: scope.ownership.zakatPercent,
+      incomeTaxPercent: scope.ownership.incomeTaxPercent,
+      totalBaseBeforeOwnership: preliminaryBaseCents / 100,
+      zakatShareBase: zakatShareBaseCents / 100,
+      nonZakatReferenceShare: nonZakatReferenceShareCents / 100,
+      evidence: profile.ownershipEvidence,
+      note:
+        profile.ownership === "mixed"
+          ? "الحصة غير الزكوية قيمة مرجعية للتسوية فقط وليست وعاء ضريبة الدخل؛ وعاء الضريبة يحتاج احتساباً مستقلاً."
+          : "الوعاء خاضع للزكاة بالكامل.",
     },
     certification,
     readiness: { ready, missingApprovals },

@@ -983,6 +983,9 @@ export function exportWorkbook(
       ].join(" · "),
     ],
     ["حالة الاعتماد", zakatPaper.readiness.ready ? "مكتمل" : "غير مكتمل"],
+    ["نسبة الملكية الخاضعة للزكاة", zakatPaper.ownershipAllocation.zakatPercent],
+    ["نسبة الملكية الخاضعة لضريبة الدخل", zakatPaper.ownershipAllocation.incomeTaxPercent],
+    ["مرجع الملكية", zakatPaper.ownershipAllocation.evidence || "—"],
     ["المراجع", zakatCertification.reviewerName || "—"],
     ["تاريخ المراجعة", zakatCertification.reviewedAt || "—"],
     ["الزكاة المستحقة", zakatPaper.zakatDue === null ? "غير معتمدة" : r2(zakatPaper.zakatDue)],
@@ -1009,6 +1012,11 @@ export function exportWorkbook(
     ["الوعاء بعد الحد الأدنى", r2(zakatPaper.baseLimits.afterMinimum)],
     ["الحد الأعلى للوعاء - المادة 28", r2(zakatPaper.baseLimits.upperLimit)],
     ["الوعاء الأولي بعد الحدين", r2(zakatPaper.baseLimits.preliminaryBase)],
+    ["حصة الوعاء الخاضعة للزكاة", r2(zakatPaper.ownershipAllocation.zakatShareBase)],
+    [
+      "الحصة المرجعية غير الزكوية — ليست وعاء ضريبة دخل",
+      r2(zakatPaper.ownershipAllocation.nonZakatReferenceShare),
+    ],
     ["رمز القاعدة", "الحساب", "المبلغ", "مرجع المستند", "راجعه المختص", "تفاصيل الفحص"],
     ...zakatRows.map((row) => {
       let details = "";
@@ -1088,6 +1096,8 @@ export function exportWorkbook(
     ["بنود غير مكتملة", zakatPaper.auditSummary.incompleteItems],
     ["الوعاء قبل الحدود", r2(zakatPaper.auditSummary.calculatedBase)],
     ["الوعاء الأولي بعد الحدود", r2(zakatPaper.auditSummary.preliminaryBase)],
+    ["نسبة الملكية الزكوية", zakatPaper.ownershipAllocation.zakatPercent],
+    ["حصة الوعاء الخاضعة للزكاة", r2(zakatPaper.ownershipAllocation.zakatShareBase)],
     [""],
     [
       "رقم البند",
