@@ -4,8 +4,10 @@ import {
   DEFAULT_ACCOUNTS,
   DEFAULT_COMPANY,
   TYPE_BADGE,
+  ZAKAT_ACCOUNT_CLASSIFICATIONS,
   balanceSheet,
   downloadImportTemplate,
+  equityChangesStatement,
   exportWorkbook,
   fmt,
   generateNotes,
@@ -14,11 +16,14 @@ import {
   parseTrialBalanceFile,
   trialBalanceTotals,
   uid,
+  validZakatClassification,
+  zakatClassificationsForType,
   type Account,
   type AccountType,
   type CompanyProfile,
   type FinancialNote,
   type StatementLine,
+  type ZakatAccountClassification,
 } from "@/lib/accounting";
 import { StatementsPrint } from "@/components/statements-print";
 import { exportPdf, exportWord } from "@/lib/export-doc";
@@ -37,6 +42,7 @@ import {
   EMPTY_LIABILITY_ADDITION,
   EMPTY_PROVISION_ADDITION,
   EMPTY_EQUITY_EQUIVALENT,
+  EMPTY_EQUITY_TREATMENT,
   EMPTY_RECEIVABLE_DEDUCTION,
   EMPTY_SPECIAL_ASSET_DEDUCTION,
   EXPENSE_CATEGORIES,
@@ -45,6 +51,7 @@ import {
   LIABILITY_CATEGORIES,
   PROVISION_CATEGORIES,
   EQUITY_EQUIVALENT_CATEGORIES,
+  EQUITY_TREATMENT_CATEGORIES,
   RECEIVABLE_CATEGORIES,
   SPECIAL_ASSET_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
@@ -61,6 +68,7 @@ import {
   liabilityAdditionAssessment,
   provisionAdditionAssessment,
   equityEquivalentAssessment,
+  equityTreatmentAssessment,
   receivableDeductionAssessment,
   specialAssetDeductionAssessment,
   zakatWorkpaper,
@@ -75,6 +83,7 @@ import {
   type LiabilityAdditionDetails,
   type ProvisionAdditionDetails,
   type EquityEquivalentDetails,
+  type EquityTreatmentDetails,
   type ReceivableDeductionDetails,
   type SpecialAssetDeductionDetails,
   type ZakatCertification,
@@ -82,12 +91,13 @@ import {
   type ZakatWorkpaperRow,
 } from "@/lib/zakat-workpaper";
 
-type TabKey = "trial" | "income" | "balance" | "zakat" | "notes";
+type TabKey = "trial" | "income" | "balance" | "equity" | "zakat" | "notes";
 
 const TABS: { key: TabKey; label: string; sub: string }[] = [
   { key: "trial", label: "ميزان المراجعة", sub: "إدخال الحسابات" },
   { key: "income", label: "قائمة الدخل", sub: "مجمل وتشغيلي" },
   { key: "balance", label: "قائمة المركز المالي", sub: "تُحتسب تلقائيًا" },
+  { key: "equity", label: "التغيرات في الملكية", sub: "أول المدة والحركة" },
   { key: "zakat", label: "ورقة الزكاة", sub: "حساب واعتماد" },
   { key: "notes", label: "الإيضاحات المتممة", sub: "مسودة آلية" },
 ];
@@ -191,6 +201,15 @@ function safeEquityEquivalent(details?: EquityEquivalentDetails) {
   }
 }
 
+function safeEquityTreatment(details?: EquityTreatmentDetails) {
+  if (!details) return null;
+  try {
+    return equityTreatmentAssessment(details);
+  } catch {
+    return null;
+  }
+}
+
 function safeReceivableDeduction(details?: ReceivableDeductionDetails) {
   if (!details) return null;
   try {
@@ -229,6 +248,7 @@ export function QawaemDashboard() {
   const tb = useMemo(() => trialBalanceTotals(accounts), [accounts]);
   const is = useMemo(() => incomeStatement(accounts), [accounts]);
   const bs = useMemo(() => balanceSheet(accounts), [accounts]);
+  const equityChanges = useMemo(() => equityChangesStatement(accounts), [accounts]);
   const zakatPaper = useMemo(() => {
     try {
       return zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
@@ -253,7 +273,14 @@ export function QawaemDashboard() {
     invalidateZakatCertification();
     setAccounts((s) => [
       ...s,
-      { id: uid(), name: "", type: "currentAsset", debit: "0.00", credit: "0.00" },
+      {
+        id: uid(),
+        name: "",
+        type: "currentAsset",
+        debit: "0.00",
+        credit: "0.00",
+        zakatClass: "unclassified",
+      },
     ]);
   };
   const remove = (id: string) => {
@@ -352,7 +379,7 @@ export function QawaemDashboard() {
   const doWord = () => {
     if (!canExport()) return;
     if (!printRef.current) return;
-    exportWord(printRef.current.innerHTML, company);
+    exportWord(printRef.current, company);
     setMsg({ kind: "ok", text: "تم تصدير ملف Word" });
   };
 
@@ -544,7 +571,7 @@ export function QawaemDashboard() {
           bsVariance={bs.variance}
         />
 
-        <nav className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/70 bg-white/60 p-2 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:grid-cols-3 lg:grid-cols-5">
+        <nav className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/70 bg-white/60 p-2 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:grid-cols-3 lg:grid-cols-6">
           {TABS.map((t) => (
             <button
               key={t.key}
@@ -578,6 +605,7 @@ export function QawaemDashboard() {
         )}
         {tab === "income" && <IncomeTab is={is} />}
         {tab === "balance" && <BalanceTab bs={bs} />}
+        {tab === "equity" && <EquityChangesTab statement={equityChanges} />}
         {tab === "zakat" && (
           <ZakatTab
             company={company}
@@ -911,12 +939,14 @@ function TrialBalanceTab({
   return (
     <Card title="ميزان المراجعة" badge={`${accounts.length} حساب`}>
       <div className="overflow-x-auto">
-        <div className="min-w-[720px]">
-          <div className="grid grid-cols-[minmax(0,1fr)_170px_120px_120px_36px] gap-2 border-b border-slate-200 pb-2 text-[11px] font-bold text-slate-400">
+        <div className="min-w-[1100px]">
+          <div className="grid grid-cols-[minmax(0,1fr)_170px_260px_120px_120px_120px_36px] gap-2 border-b border-slate-200 pb-2 text-[11px] font-bold text-slate-400">
             <span>اسم الحساب</span>
             <span>نوع الحساب</span>
+            <span>التصنيف الزكوي التفصيلي</span>
             <span className="text-left">مدين</span>
             <span className="text-left">دائن</span>
+            <span className="text-left">أول المدة للملكية</span>
             <span />
           </div>
 
@@ -924,7 +954,7 @@ function TrialBalanceTab({
             return (
               <div
                 key={a.id}
-                className="group grid grid-cols-[minmax(0,1fr)_170px_120px_120px_36px] items-center gap-2 border-b border-slate-100 py-1.5"
+                className="group grid grid-cols-[minmax(0,1fr)_170px_260px_120px_120px_120px_36px] items-center gap-2 border-b border-slate-100 py-1.5"
               >
                 <div className="min-w-0">
                   <input
@@ -937,7 +967,16 @@ function TrialBalanceTab({
 
                 <select
                   value={a.type}
-                  onChange={(e) => onUpdate(a.id, { type: e.target.value as AccountType })}
+                  onChange={(e) => {
+                    const type = e.target.value as AccountType;
+                    const zakatClass = a.zakatClass ?? "unclassified";
+                    onUpdate(a.id, {
+                      type,
+                      zakatClass: validZakatClassification(type, zakatClass)
+                        ? zakatClass
+                        : "unclassified",
+                    });
+                  }}
                   className={`rounded-md px-2 py-1 text-xs font-bold outline-none ${TYPE_BADGE[a.type]}`}
                 >
                   {ACCOUNT_TYPES.map((t) => (
@@ -947,8 +986,33 @@ function TrialBalanceTab({
                   ))}
                 </select>
 
+                <select
+                  value={a.zakatClass ?? "unclassified"}
+                  onChange={(event) =>
+                    onUpdate(a.id, {
+                      zakatClass: event.target.value as ZakatAccountClassification,
+                    })
+                  }
+                  title={`المادة ${ZAKAT_ACCOUNT_CLASSIFICATIONS[a.zakatClass ?? "unclassified"].article}`}
+                  className="rounded-md border border-indigo-100 bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-900 outline-none"
+                >
+                  {zakatClassificationsForType(a.type).map(([key, classification]) => (
+                    <option key={key} value={key}>
+                      {classification.label} — مادة {classification.article}
+                    </option>
+                  ))}
+                </select>
+
                 <AmountInput value={a.debit} onChange={(v) => onUpdate(a.id, { debit: v })} />
                 <AmountInput value={a.credit} onChange={(v) => onUpdate(a.id, { credit: v })} />
+                {a.type === "equity" ? (
+                  <AmountInput
+                    value={a.openingBalance ?? "0.00"}
+                    onChange={(v) => onUpdate(a.id, { openingBalance: v })}
+                  />
+                ) : (
+                  <span className="text-center text-xs text-slate-300">—</span>
+                )}
 
                 <button
                   type="button"
@@ -962,8 +1026,9 @@ function TrialBalanceTab({
             );
           })}
 
-          <div className="grid grid-cols-[minmax(0,1fr)_170px_120px_120px_36px] items-center gap-2 border-t-2 border-slate-900/10 pt-3 text-sm font-bold">
+          <div className="grid grid-cols-[minmax(0,1fr)_170px_260px_120px_120px_120px_36px] items-center gap-2 border-t-2 border-slate-900/10 pt-3 text-sm font-bold">
             <span>الإجمالي</span>
+            <span />
             <span />
             <span dir="ltr" className="text-left font-mono tabular-nums">
               {fmt(totals.totalDebit)}
@@ -971,6 +1036,7 @@ function TrialBalanceTab({
             <span dir="ltr" className="text-left font-mono tabular-nums">
               {fmt(totals.totalCredit)}
             </span>
+            <span />
             <span />
           </div>
         </div>
@@ -1159,6 +1225,53 @@ function BalanceTab({ bs }: { bs: ReturnType<typeof balanceSheet> }) {
         </Card>
       </div>
     </div>
+  );
+}
+
+function EquityChangesTab({ statement }: { statement: ReturnType<typeof equityChangesStatement> }) {
+  return (
+    <Card title="قائمة التغيرات في حقوق الملكية" badge="متصالحة مع المركز المالي">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[680px] border-collapse text-sm">
+          <thead>
+            <tr className="bg-slate-100 text-slate-600">
+              <th className="border p-2 text-right">البند</th>
+              <th className="border p-2">رصيد أول المدة</th>
+              <th className="border p-2">الحركة خلال الفترة</th>
+              <th className="border p-2">رصيد آخر المدة</th>
+            </tr>
+          </thead>
+          <tbody>
+            {statement.lines.map((line) => (
+              <tr key={line.id}>
+                <td className="border p-2 font-semibold">{line.name}</td>
+                <td dir="ltr" className="border p-2 text-left font-mono">
+                  {fmt(line.openingBalance)}
+                </td>
+                <td dir="ltr" className="border p-2 text-left font-mono">
+                  {fmt(line.movement)}
+                </td>
+                <td dir="ltr" className="border p-2 text-left font-mono">
+                  {fmt(line.closingBalance)}
+                </td>
+              </tr>
+            ))}
+            <tr className="bg-slate-50 font-bold">
+              <td className="border p-2">الإجمالي</td>
+              <td dir="ltr" className="border p-2 text-left font-mono">
+                {fmt(statement.totalOpening)}
+              </td>
+              <td dir="ltr" className="border p-2 text-left font-mono">
+                {fmt(statement.totalMovement)}
+              </td>
+              <td dir="ltr" className="border p-2 text-left font-mono">
+                {fmt(statement.totalClosing)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }
 
@@ -1420,6 +1533,7 @@ function ZakatTab({
           liabilityAddition: _liabilityAddition,
           provisionAddition: _provisionAddition,
           equityEquivalent: _equityEquivalent,
+          equityTreatment: _equityTreatment,
           receivableDeduction: _receivableDeduction,
           specialAssetDeduction: _specialAssetDeduction,
           ...base
@@ -1576,6 +1690,20 @@ function ZakatTab({
     patch(row.id, {
       equityEquivalent,
       amount: equityEquivalent.closingBalance,
+      reviewed: false,
+    });
+  };
+  const updateEquityTreatment = (
+    row: ZakatWorkpaperRow,
+    changes: Partial<EquityTreatmentDetails>,
+  ) => {
+    const equityTreatment = {
+      ...(row.equityTreatment ?? EMPTY_EQUITY_TREATMENT),
+      ...changes,
+    };
+    patch(row.id, {
+      equityTreatment,
+      amount: equityTreatment.amount,
       reviewed: false,
     });
   };
@@ -1797,6 +1925,7 @@ function ZakatTab({
                             liabilityAddition: _liabilityAddition,
                             provisionAddition: _provisionAddition,
                             equityEquivalent: _equityEquivalent,
+                            equityTreatment: _equityTreatment,
                             receivableDeduction: _receivableDeduction,
                             specialAssetDeduction: _specialAssetDeduction,
                             ...base
@@ -1864,6 +1993,14 @@ function ZakatTab({
                                 closingBalance: positiveAmount,
                               },
                             };
+                          if (rule === "equityTreatment")
+                            return {
+                              ...next,
+                              equityTreatment: {
+                                ...EMPTY_EQUITY_TREATMENT,
+                                amount: positiveAmount,
+                              },
+                            };
                           if (rule === "receivable")
                             return {
                               ...next,
@@ -1926,6 +2063,7 @@ function ZakatTab({
                       row.rule === "liability" ||
                       row.rule === "provision" ||
                       row.rule === "equityEquivalent" ||
+                      row.rule === "equityTreatment" ||
                       row.rule === "receivable" ||
                       row.rule === "specialAsset" ||
                       row.profitType === "unreportedRevenue" ||
@@ -1959,7 +2097,8 @@ function ZakatTab({
                     <option value="">اختر حساباً</option>
                     {accounts.map((account) => (
                       <option key={account.id} value={account.id}>
-                        {account.name || account.id}
+                        {account.name || account.id} —{" "}
+                        {ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"].label}
                       </option>
                     ))}
                   </select>
@@ -2509,6 +2648,104 @@ function ZakatTab({
                       {safeEquityEquivalent(row.equityEquivalent)!.accepted
                         ? "يعامل كحقوق ملكية"
                         : `غير مؤهل: ${safeEquityEquivalent(row.equityEquivalent)!.failedConditions.join("، ")}`}
+                    </p>
+                  )}
+                </div>
+              )}
+              {row.rule === "equityTreatment" && (
+                <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+                  <p className="text-xs font-bold text-indigo-900">
+                    فحص معالجة حقوق الملكية — المواد 37–41
+                  </p>
+                  <p className="mt-1 text-[11px] text-indigo-700">
+                    هذا فحص تصنيف ولا يضيف أو يحسم المبلغ مرة أخرى من الوعاء.
+                  </p>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-semibold">
+                      قيمة البند (ر.س)
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={(row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).amount}
+                        onChange={(event) =>
+                          updateEquityTreatment(row, { amount: event.target.value })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      المعالجة النظامية
+                      <select
+                        value={(row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category}
+                        onChange={(event) =>
+                          updateEquityTreatment(row, {
+                            category: event.target.value as EquityTreatmentDetails["category"],
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      >
+                        {Object.entries(EQUITY_TREATMENT_CATEGORIES).map(([key, category]) => (
+                          <option key={key} value={key}>
+                            {category.label} (مادة {category.article})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {((row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category ===
+                    "distributedProfit"
+                      ? [
+                          ["authorityDecision", "صدر قرار التوزيع من صاحب الصلاحية"],
+                          ["paidDuringYear", "تم التوزيع فعلياً خلال العام"],
+                          ["noTaxAvoidancePurpose", "التوزيع ليس بقصد تخفيض الوعاء"],
+                        ]
+                      : (row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category ===
+                          "realizedUnrealizedProfit"
+                        ? [["includedInEquity", "الأرباح مدرجة ضمن حقوق الملكية"]]
+                        : (row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category ===
+                            "employeeShareProgram"
+                          ? [
+                              ["classifiedInEquity", "أسهم الخزينة مخفضة لحقوق الملكية"],
+                              [
+                                "extraordinaryAssemblyApproved",
+                                "موافقة الجمعية غير العادية على الشراء والغرض",
+                              ],
+                              [
+                                "approvedEmployeePolicy",
+                                "سياسة أو لائحة معتمدة لبرنامج أسهم الموظفين",
+                              ],
+                            ]
+                          : [["classifiedInEquity", "البند ظاهر مخفضاً ضمن حقوق الملكية"]]
+                    ).map(([rawKey, label]) => {
+                      const key = rawKey as Exclude<
+                        keyof EquityTreatmentDetails,
+                        "amount" | "category"
+                      >;
+                      return (
+                        <label
+                          key={key}
+                          className="flex items-start gap-2 rounded-lg border border-indigo-100 bg-white p-2 text-xs"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={(row.equityTreatment ?? EMPTY_EQUITY_TREATMENT)[key]}
+                            onChange={(event) =>
+                              updateEquityTreatment(row, { [key]: event.target.checked })
+                            }
+                            className="mt-0.5"
+                          />
+                          <span>{label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {safeEquityTreatment(row.equityTreatment) && (
+                    <p className="mt-2 text-xs text-indigo-900">
+                      النتيجة:{" "}
+                      {safeEquityTreatment(row.equityTreatment)!.accepted
+                        ? "المعالجة متوافقة"
+                        : `غير مكتملة: ${safeEquityTreatment(row.equityTreatment)!.failedConditions.join("، ")}`}
                     </p>
                   )}
                 </div>

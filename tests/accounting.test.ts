@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { strFromU8, unzipSync } from "fflate";
 import {
   DEFAULT_ACCOUNTS,
   DEFAULT_COMPANY,
+  ZAKAT_ACCOUNT_CLASSIFICATIONS,
   balanceSheet,
   completeStatementAccounts,
+  equityChangesStatement,
   incomeStatement,
   parseAmount,
   trialBalanceTotals,
+  validZakatClassification,
 } from "../src/lib/accounting.ts";
-import { buildExportHtml } from "../src/lib/export-doc.ts";
+import { buildDocxArchive, buildExportHtml } from "../src/lib/export-doc.ts";
 import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.ts";
 import {
   DEFAULT_ZAKAT_CERTIFICATION,
@@ -26,6 +30,7 @@ import {
   liabilityAdditionAssessment,
   provisionAdditionAssessment,
   equityEquivalentAssessment,
+  equityTreatmentAssessment,
   receivableDeductionAssessment,
   specialAssetDeductionAssessment,
   zakatRate,
@@ -80,6 +85,92 @@ test("Word and PDF wrapper defines a company cover and hard page breaks", () => 
   assert.match(html, /\.print-page\{page-break-before:always/);
   assert.match(html, /thead\{display:table-header-group/);
   assert.match(html, /class="print-cover"/);
+});
+
+test("equity changes reconcile opening balances, movements and financial position", () => {
+  const statement = equityChangesStatement(DEFAULT_ACCOUNTS);
+  assert.equal(statement.totalOpening, 396_000);
+  assert.equal(statement.totalMovement, 12_000);
+  assert.equal(statement.totalClosing, balanceSheet(DEFAULT_ACCOUNTS).totalEquity);
+});
+
+test("DOCX export is a real OOXML ZIP package with page numbering", () => {
+  const archive = buildDocxArchive(
+    "<w:p><w:r><w:t>قائمة اختبار</w:t></w:r></w:p>",
+    DEFAULT_COMPANY,
+  );
+  assert.equal(String.fromCharCode(...archive.slice(0, 2)), "PK");
+  const files = unzipSync(archive);
+  assert.ok(files["word/document.xml"]);
+  assert.ok(files["word/footer1.xml"]);
+  assert.match(strFromU8(files["word/document.xml"]!), /قائمة اختبار/);
+  assert.match(strFromU8(files["word/footer1.xml"]!), /PAGE/);
+});
+
+test("articles 37 to 41 validate equity treatment without duplicating the zakat base", () => {
+  const details = {
+    amount: "72,000.00",
+    category: "realizedUnrealizedProfit" as const,
+    authorityDecision: false,
+    paidDuringYear: false,
+    noTaxAvoidancePurpose: false,
+    includedInEquity: true,
+    classifiedInEquity: false,
+    extraordinaryAssemblyApproved: false,
+    approvedEmployeePolicy: false,
+  };
+  assert.equal(equityTreatmentAssessment(details).accepted, true);
+  const withoutReview = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, []);
+  const withReview = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [
+    {
+      id: "equity-38",
+      rule: "equityTreatment",
+      amount: "72,000.00",
+      accountId: DEFAULT_ACCOUNTS[10]!.id,
+      evidence: "كشف الأرباح وحقوق الملكية",
+      reviewed: true,
+      equityTreatment: details,
+    },
+  ]);
+  assert.equal(withReview.rawSubtotal, withoutReview.rawSubtotal);
+  assert.ok(!withReview.issues.some((issue) => issue.includes("معالجة حقوق الملكية غير مكتملة")));
+});
+
+test("detailed zakat account classifications cover related parties, finance and inventory use", () => {
+  assert.equal(ZAKAT_ACCOUNT_CLASSIFICATIONS.relatedPartyReceivable.article, "22، 31–34");
+  assert.equal(ZAKAT_ACCOUNT_CLASSIFICATIONS.relatedPartyPayable.article, "22، 29، 30");
+  assert.equal(ZAKAT_ACCOUNT_CLASSIFICATIONS.bankFinanceNonCurrent.article, "25، 29");
+  assert.equal(ZAKAT_ACCOUNT_CLASSIFICATIONS.inventoryForUse.article, "49، 52");
+  assert.equal(validZakatClassification("currentAsset", "relatedPartyReceivable"), true);
+  assert.equal(validZakatClassification("revenue", "relatedPartyReceivable"), false);
+});
+
+test("project snapshots preserve detailed zakat classes and equity reviews", () => {
+  const row: ZakatWorkpaperRow = {
+    id: "equity-review-backup",
+    rule: "equityTreatment",
+    amount: "72,000.00",
+    accountId: DEFAULT_ACCOUNTS[10]!.id,
+    evidence: "كشف حقوق الملكية",
+    reviewed: true,
+    equityTreatment: {
+      amount: "72,000.00",
+      category: "realizedUnrealizedProfit",
+      authorityDecision: false,
+      paidDuringYear: false,
+      noTaxAvoidancePurpose: false,
+      includedInEquity: true,
+      classifiedInEquity: false,
+      extraordinaryAssemblyApproved: false,
+      approvedEmployeePolicy: false,
+    },
+  };
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
+  );
+  assert.equal(restored.schemaVersion, 15);
+  assert.equal(restored.accounts[0]!.zakatClass, "cash");
+  assert.deepEqual(restored.zakatRows[0]!.equityTreatment, row.equityTreatment);
 });
 
 test("unreviewed worksheet cannot return a statutory zakat liability", () => {

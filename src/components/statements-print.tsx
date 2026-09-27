@@ -1,8 +1,10 @@
 import { forwardRef } from "react";
 import {
   TYPE_LABEL,
+  ZAKAT_ACCOUNT_CLASSIFICATIONS,
   balanceSheet,
   completeStatementAccounts,
+  equityChangesStatement,
   fmt,
   incomeStatement,
   parseAmount,
@@ -27,6 +29,7 @@ import {
   liabilityAdditionAssessment,
   provisionAdditionAssessment,
   equityEquivalentAssessment,
+  equityTreatmentAssessment,
   receivableDeductionAssessment,
   specialAssetDeductionAssessment,
   type ZakatCertification,
@@ -103,6 +106,13 @@ const DETAIL_LABELS: Record<string, string> = {
   registeredToTaxpayer: "مسجل باسم المكلف",
   auditedStatements: "قوائم مالية مراجعة",
   classifiedAsLiability: "مصنف محاسبياً كالتزام",
+  authorityDecision: "قرار التوزيع من صاحب الصلاحية",
+  paidDuringYear: "تم التوزيع خلال العام",
+  noTaxAvoidancePurpose: "ليس بقصد تخفيض الوعاء",
+  includedInEquity: "مدرج ضمن حقوق الملكية",
+  classifiedInEquity: "مصنف ضمن حقوق الملكية",
+  extraordinaryAssemblyApproved: "موافقة الجمعية غير العادية",
+  approvedEmployeePolicy: "سياسة برنامج الموظفين معتمدة",
   fixedRepaymentTerm: "له أجل سداد محدد",
   marketRateReturn: "عائده بسعر السوق",
   notSoleControl: "لا يخضع للسيطرة المنفردة",
@@ -165,6 +175,7 @@ function detailObject(row: ZakatWorkpaperRow): object | null {
     row.liabilityAddition ??
     row.provisionAddition ??
     row.equityEquivalent ??
+    row.equityTreatment ??
     row.receivableDeduction ??
     row.specialAssetDeduction ??
     null
@@ -207,6 +218,8 @@ function assessmentSummary(row: ZakatWorkpaperRow) {
     return `التصنيف: ${provisionAdditionAssessment(row.provisionAddition).accepted ? "في حكم حقوق الملكية" : "التزام"}`;
   if (row.equityEquivalent)
     return `التصنيف: ${equityEquivalentAssessment(row.equityEquivalent).accepted ? "في حكم حقوق الملكية" : "غير مؤهل"}`;
+  if (row.equityTreatment)
+    return `نتيجة الفحص: ${equityTreatmentAssessment(row.equityTreatment).accepted ? "المعالجة متوافقة" : "غير مكتملة"}`;
   if (row.receivableDeduction)
     return `نتيجة الحسم: ${receivableDeductionAssessment(row.receivableDeduction).accepted ? "مؤهل" : "غير مؤهل"}`;
   if (row.specialAssetDeduction)
@@ -249,6 +262,7 @@ export const StatementsPrint = forwardRef<
   const tb = trialBalanceTotals(exportAccounts);
   const income = incomeStatement(exportAccounts);
   const position = balanceSheet(exportAccounts);
+  const equityChanges = equityChangesStatement(exportAccounts);
 
   return (
     <div
@@ -323,6 +337,7 @@ export const StatementsPrint = forwardRef<
             <tr>
               <th style={th}>اسم الحساب</th>
               <th style={th}>نوع الحساب</th>
+              <th style={th}>التصنيف الزكوي والمادة</th>
               <th style={th}>مدين</th>
               <th style={th}>دائن</th>
             </tr>
@@ -332,12 +347,17 @@ export const StatementsPrint = forwardRef<
               <tr key={account.id}>
                 <td style={td}>{account.name || "—"}</td>
                 <td style={td}>{TYPE_LABEL[account.type]}</td>
+                <td style={td}>
+                  {ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"].label} —{" "}
+                  {ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"].article}
+                </td>
                 <td style={num}>{fmt(parseAmount(account.debit))}</td>
                 <td style={num}>{fmt(parseAmount(account.credit))}</td>
               </tr>
             ))}
             <tr>
               <td style={strongTd}>الإجمالي</td>
+              <td style={strongTd} />
               <td style={strongTd} />
               <td style={strongNum}>{fmt(tb.totalDebit)}</td>
               <td style={strongNum}>{fmt(tb.totalCredit)}</td>
@@ -425,6 +445,36 @@ export const StatementsPrint = forwardRef<
               amount={position.totalLiabilities + position.totalEquity}
               strong
             />
+          </tbody>
+        </table>
+      </section>
+
+      <section className="print-page" style={page}>
+        <h2 style={h2}>قائمة التغيرات في حقوق الملكية</h2>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={th}>البند</th>
+              <th style={th}>رصيد أول المدة</th>
+              <th style={th}>الحركة خلال الفترة</th>
+              <th style={th}>رصيد آخر المدة</th>
+            </tr>
+          </thead>
+          <tbody>
+            {equityChanges.lines.map((line) => (
+              <tr key={line.id}>
+                <td style={td}>{line.name}</td>
+                <td style={num}>{fmt(line.openingBalance)}</td>
+                <td style={num}>{fmt(line.movement)}</td>
+                <td style={num}>{fmt(line.closingBalance)}</td>
+              </tr>
+            ))}
+            <tr>
+              <td style={strongTd}>الإجمالي</td>
+              <td style={strongNum}>{fmt(equityChanges.totalOpening)}</td>
+              <td style={strongNum}>{fmt(equityChanges.totalMovement)}</td>
+              <td style={strongNum}>{fmt(equityChanges.totalClosing)}</td>
+            </tr>
           </tbody>
         </table>
       </section>
@@ -518,7 +568,9 @@ export const StatementsPrint = forwardRef<
                           ? ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].label
                           : ZAKAT_RULES[row.rule].kind === "addition"
                             ? "إضافة"
-                            : "حسم"}
+                            : ZAKAT_RULES[row.rule].kind === "deduction"
+                              ? "حسم"
+                              : "فحص حقوق ملكية دون أثر مكرر"}
                       </td>
                     </tr>
                     <tr>
