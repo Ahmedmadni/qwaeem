@@ -45,6 +45,8 @@ import {
   EMPTY_EQUITY_TREATMENT,
   EMPTY_RECEIVABLE_DEDUCTION,
   EMPTY_SPECIAL_ASSET_DEDUCTION,
+  FINANCE_NON_ZAKAT_ASSET_FIELDS,
+  FINANCE_SOURCE_FIELDS,
   EXPENSE_CATEGORIES,
   FIXED_ASSET_CATEGORIES,
   INVESTMENT_CATEGORIES,
@@ -79,6 +81,8 @@ import {
   type BadDebtDetails,
   type ExpenseAcceptanceDetails,
   type FixedAssetDeductionDetails,
+  type FinanceNonZakatAssetField,
+  type FinanceSourceField,
   type IntangibleDeductionDetails,
   type InvestmentDeductionDetails,
   type LiabilityAdditionDetails,
@@ -440,6 +444,7 @@ export function QawaemDashboard() {
                   ownershipAllocation: zakatPaper.ownershipAllocation,
                   auditTrail: zakatPaper.auditTrail,
                   auditSummary: zakatPaper.auditSummary,
+                  financeActivity: zakatPaper.financeActivity,
                 }
               : null
           }
@@ -1739,6 +1744,22 @@ function ZakatTab({
       reviewed: false,
     });
   };
+  const updateFinanceSource = (key: FinanceSourceField, value: string) =>
+    onProfileChange({
+      ...profile,
+      financeActivity: {
+        ...profile.financeActivity,
+        sources: { ...profile.financeActivity.sources, [key]: value },
+      },
+    });
+  const updateFinanceAsset = (key: FinanceNonZakatAssetField, value: string) =>
+    onProfileChange({
+      ...profile,
+      financeActivity: {
+        ...profile.financeActivity,
+        nonZakatAssets: { ...profile.financeActivity.nonZakatAssets, [key]: value },
+      },
+    });
   return (
     <div className="space-y-4">
       <Card title="نطاق المكلف والفترة" badge="يحدد مسار القواعد">
@@ -1899,6 +1920,111 @@ function ZakatTab({
             })()}
           </div>
         )}
+        {profile.activity === "finance" && (
+          <div className="mt-4 space-y-4 rounded-xl border border-cyan-200 bg-cyan-50/40 p-4">
+            <div>
+              <p className="text-sm font-bold text-cyan-950">محرك أنشطة التمويل — المواد 66–72</p>
+              <p className="mt-1 text-xs text-slate-600">
+                حقوق الملكية تؤخذ تلقائياً من القوائم، وأدخل بقية مصادر الأموال والأصول غير الزكوية
+                بالقيم الصافية في نهاية الفترة.
+              </p>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-bold text-cyan-950">مصادر الأموال — المادة 68</p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {(Object.keys(FINANCE_SOURCE_FIELDS) as FinanceSourceField[]).map((key) => (
+                  <label key={key} className="text-xs font-semibold">
+                    {FINANCE_SOURCE_FIELDS[key]}
+                    <input
+                      inputMode="decimal"
+                      dir="ltr"
+                      value={profile.financeActivity.sources[key]}
+                      onChange={(event) => updateFinanceSource(key, event.target.value)}
+                      className="mt-1 w-full rounded-lg border p-2"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-bold text-cyan-950">
+                الأصول غير الزكوية والمزكاة — المادة 70
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {(Object.keys(FINANCE_NON_ZAKAT_ASSET_FIELDS) as FinanceNonZakatAssetField[]).map(
+                  (key) => (
+                    <label key={key} className="text-xs font-semibold">
+                      {FINANCE_NON_ZAKAT_ASSET_FIELDS[key]}
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={profile.financeActivity.nonZakatAssets[key]}
+                        onChange={(event) => updateFinanceAsset(key, event.target.value)}
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                  ),
+                )}
+              </div>
+            </div>
+            <label className="block text-xs font-semibold">
+              مرجع القوائم المدققة وجداول التصنيف
+              <input
+                value={profile.financeActivity.evidence}
+                onChange={(event) =>
+                  onProfileChange({
+                    ...profile,
+                    financeActivity: { ...profile.financeActivity, evidence: event.target.value },
+                  })
+                }
+                className="mt-1 w-full rounded-lg border p-2"
+                placeholder="القوائم المدققة وجدول المواد 68 و70"
+              />
+            </label>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(
+                [
+                  ["auditedNetValuesConfirmed", "القيم صافية ومطابقة للقوائم المالية المدققة"],
+                  ["sourceEligibilityReviewed", "تمت مراجعة أهلية مصادر الأموال وفق المادة 68"],
+                  ["assetEligibilityReviewed", "تمت مراجعة أهلية الأصول وفق المادة 70"],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex items-start gap-2 rounded-lg border bg-white p-2 text-xs"
+                >
+                  <input
+                    type="checkbox"
+                    checked={profile.financeActivity[key]}
+                    onChange={(event) =>
+                      onProfileChange({
+                        ...profile,
+                        financeActivity: {
+                          ...profile.financeActivity,
+                          [key]: event.target.checked,
+                        },
+                      })
+                    }
+                    className="mt-0.5"
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            {paper && (
+              <div className="rounded-lg border border-cyan-200 bg-white p-3 text-xs">
+                <Row name="إجمالي مصادر الأموال" amount={paper.financeActivity.sourcesOfFunds} />
+                <Row name="إجمالي الأصول" amount={paper.financeActivity.totalAssets} />
+                <Row
+                  name="الأصول غير الزكوية والمزكاة"
+                  amount={paper.financeActivity.nonZakatAssets}
+                />
+                <Row name="الأصول الزكوية" amount={paper.financeActivity.zakatAssets} />
+                <Row name="الوعاء قبل الحدود" amount={paper.financeActivity.rawBase} strong />
+              </div>
+            )}
+          </div>
+        )}
         {paper && !paper.scope.supported && (
           <div className="mt-3 rounded-lg bg-red-50 p-3 text-xs font-semibold text-red-800">
             هذا المسار غير مدعوم للاحتساب حالياً. {paper.scope.blockers.join(" · ")}
@@ -1989,953 +2115,528 @@ function ZakatTab({
             : ""}
           .
         </p>
-        <div className="space-y-3">
-          {rows.map((row, index) => (
-            <div key={row.id} className="rounded-xl border border-slate-200 bg-white p-3">
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-                <label className="text-xs font-semibold">
-                  التصنيف والمادة
-                  <select
-                    value={row.rule}
-                    onChange={(e) => {
-                      const rule = e.target.value as ZakatWorkpaperRow["rule"];
-                      const positiveAmount = parseAmount(row.amount) < 0 ? "0.00" : row.amount;
-                      onChange(
-                        rows.map((item) => {
-                          if (item.id !== row.id) return item;
-                          const {
-                            profitType: _profitType,
-                            article60: _article60,
-                            article61: _article61,
-                            expenseAcceptance: _expenseAcceptance,
-                            article64: _article64,
-                            badDebt: _badDebt,
-                            fixedAssetDeduction: _fixedAssetDeduction,
-                            intangibleDeduction: _intangibleDeduction,
-                            investmentDeduction: _investmentDeduction,
-                            liabilityAddition: _liabilityAddition,
-                            provisionAddition: _provisionAddition,
-                            equityEquivalent: _equityEquivalent,
-                            equityTreatment: _equityTreatment,
-                            receivableDeduction: _receivableDeduction,
-                            specialAssetDeduction: _specialAssetDeduction,
-                            ...base
-                          } = item;
-                          const next = {
-                            ...base,
-                            rule,
-                            amount: positiveAmount,
-                            reviewed: false,
-                          };
-                          if (rule === "profit")
-                            return {
-                              ...next,
-                              profitType: "unsupportedExpense" as const,
-                              expenseAcceptance: {
-                                ...EMPTY_EXPENSE_ACCEPTANCE,
-                                expenseAmount: positiveAmount,
-                              },
-                            };
-                          if (rule === "fixedAsset")
-                            return {
-                              ...next,
-                              fixedAssetDeduction: {
-                                ...EMPTY_FIXED_ASSET_DEDUCTION,
-                                netBookValue: positiveAmount,
-                              },
-                            };
-                          if (rule === "intangible")
-                            return {
-                              ...next,
-                              intangibleDeduction: {
-                                ...EMPTY_INTANGIBLE_DEDUCTION,
-                                netBookValue: positiveAmount,
-                              },
-                            };
-                          if (rule === "investment")
-                            return {
-                              ...next,
-                              investmentDeduction: {
-                                ...EMPTY_INVESTMENT_DEDUCTION,
-                                carryingAmount: positiveAmount,
-                              },
-                            };
-                          if (rule === "liability")
-                            return {
-                              ...next,
-                              liabilityAddition: {
-                                ...EMPTY_LIABILITY_ADDITION,
-                                closingBalance: positiveAmount,
-                              },
-                            };
-                          if (rule === "provision")
-                            return {
-                              ...next,
-                              provisionAddition: {
-                                ...EMPTY_PROVISION_ADDITION,
-                                closingBalance: positiveAmount,
-                              },
-                            };
-                          if (rule === "equityEquivalent")
-                            return {
-                              ...next,
-                              equityEquivalent: {
-                                ...EMPTY_EQUITY_EQUIVALENT,
-                                closingBalance: positiveAmount,
-                              },
-                            };
-                          if (rule === "equityTreatment")
-                            return {
-                              ...next,
-                              equityTreatment: {
-                                ...EMPTY_EQUITY_TREATMENT,
-                                amount: positiveAmount,
-                              },
-                            };
-                          if (rule === "receivable")
-                            return {
-                              ...next,
-                              receivableDeduction: {
-                                ...EMPTY_RECEIVABLE_DEDUCTION,
-                                carryingAmount: positiveAmount,
-                              },
-                            };
-                          if (rule === "specialAsset")
-                            return {
-                              ...next,
-                              specialAssetDeduction: {
-                                ...EMPTY_SPECIAL_ASSET_DEDUCTION,
-                                carryingAmount: positiveAmount,
-                              },
-                            };
-                          return next;
-                        }),
-                      );
-                    }}
-                    className="mt-1 w-full rounded-lg border p-2"
-                  >
-                    {Object.entries(ZAKAT_RULES).map(([key, rule]) => (
-                      <option key={key} value={key}>
-                        {rule.label} (مادة {rule.article})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {row.rule === "profit" && (
-                  <label className="text-xs font-semibold">
-                    نوع تسوية الربح
-                    <select
-                      value={row.profitType ?? "legacy"}
-                      onChange={(event) => {
-                        const profitType = event.target
-                          .value as keyof typeof ZAKAT_PROFIT_ADJUSTMENTS;
-                        selectProfitType(row, profitType);
-                      }}
-                      className="mt-1 w-full rounded-lg border p-2"
-                    >
-                      {Object.entries(ZAKAT_PROFIT_ADJUSTMENTS).map(([key, adjustment]) => (
-                        <option key={key} value={key} disabled={key === "legacy"}>
-                          {adjustment.label} (مادة {adjustment.article})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                <label className="text-xs font-semibold">
-                  المبلغ (ر.س)
-                  <input
-                    inputMode="decimal"
-                    dir="ltr"
-                    value={row.amount}
-                    readOnly={
-                      row.rule === "fixedAsset" ||
-                      row.rule === "intangible" ||
-                      row.rule === "investment" ||
-                      row.rule === "liability" ||
-                      row.rule === "provision" ||
-                      row.rule === "equityEquivalent" ||
-                      row.rule === "equityTreatment" ||
-                      row.rule === "receivable" ||
-                      row.rule === "specialAsset" ||
-                      row.profitType === "unreportedRevenue" ||
-                      row.profitType === "overstatedExpense" ||
-                      row.profitType === "unsupportedExpense" ||
-                      row.profitType === "revaluation" ||
-                      row.profitType === "badDebtDisallowance"
-                    }
-                    onChange={(e) => {
-                      try {
-                        const amount = parseAmount(e.target.value);
-                        const signed =
-                          row.rule === "profit" &&
-                          ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].sign === "signed";
-                        if (signed || amount >= 0)
-                          patch(row.id, { amount: e.target.value, reviewed: false });
-                      } catch {
-                        /* إدخال غير صالح */
-                      }
-                    }}
-                    className="mt-1 w-full rounded-lg border p-2 read-only:bg-slate-100"
-                  />
-                </label>
-                <label className="text-xs font-semibold">
-                  حساب المصدر
-                  <select
-                    value={row.accountId}
-                    onChange={(e) => patch(row.id, { accountId: e.target.value, reviewed: false })}
-                    className="mt-1 w-full rounded-lg border p-2"
-                  >
-                    <option value="">اختر حساباً</option>
-                    {accounts.map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {account.name || account.id} —{" "}
-                        {ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"].label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-xs font-semibold">
-                  مرجع المستند وسبب المعالجة
-                  <input
-                    value={row.evidence}
-                    onChange={(e) => patch(row.id, { evidence: e.target.value, reviewed: false })}
-                    className="mt-1 w-full rounded-lg border p-2"
-                    placeholder="رقم المستند أو التسوية"
-                  />
-                </label>
-              </div>
-              {row.profitType === "unreportedRevenue" && (
-                <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
-                  <p className="text-xs font-bold text-amber-900">
-                    حاسبة المادة 60 — يثبت المبلغ تلقائياً على الأعلى بين هامش مجمل الربح و15%
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                    {(
-                      [
-                        ["declaredRevenue", "الإيراد المصرح به"],
-                        ["verifiedRevenue", "الإيراد المثبت بالمعلومات"],
-                        ["declaredGrossProfit", "مجمل الربح المصرح به"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label key={key} className="text-xs font-semibold">
-                        {label} (ر.س)
-                        <input
-                          inputMode="decimal"
-                          dir="ltr"
-                          value={(row.article60 ?? EMPTY_ARTICLE_60)[key]}
-                          onChange={(event) => updateArticle60(row, { [key]: event.target.value })}
-                          className="mt-1 w-full rounded-lg border p-2"
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  {safeArticle60(row.article60) ? (
-                    <p className="mt-2 text-xs text-amber-900">
-                      فرق الإيراد: {fmt(safeArticle60(row.article60)!.difference)} ر.س · بهامش مجمل
-                      الربح:{" "}
-                      {safeArticle60(row.article60)!.grossMarginAdjustment === null
-                        ? "غير قابل للاحتساب"
-                        : `${fmt(safeArticle60(row.article60)!.grossMarginAdjustment!)} ر.س`}{" "}
-                      · حد 15%: {fmt(safeArticle60(row.article60)!.minimumAdjustment)} ر.س ·
-                      المعتمد: {fmt(safeArticle60(row.article60)!.adjustment)} ر.س
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-xs text-red-700">أكمل القيم بصيغة رقمية صحيحة.</p>
-                  )}
-                </div>
-              )}
-              {row.profitType === "overstatedExpense" && (
-                <div className="mt-3 rounded-lg border border-orange-200 bg-orange-50 p-3">
-                  <p className="text-xs font-bold text-orange-900">
-                    حاسبة المادة 61 — يضاف الفرق فقط عندما يتجاوز المصروف المصرح به المعلومات
-                    المثبتة
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {(
-                      [
-                        ["declaredExpense", "المصروف المصرح به"],
-                        ["verifiedExpense", "المصروف المثبت بالمعلومات"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label key={key} className="text-xs font-semibold">
-                        {label} (ر.س)
-                        <input
-                          inputMode="decimal"
-                          dir="ltr"
-                          value={(row.article61 ?? EMPTY_ARTICLE_61)[key]}
-                          onChange={(event) => updateArticle61(row, { [key]: event.target.value })}
-                          className="mt-1 w-full rounded-lg border p-2"
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  {safeArticle61(row.article61) ? (
-                    <p className="mt-2 text-xs text-orange-900">
-                      فرق المصروفات المضاف: {fmt(safeArticle61(row.article61)!.adjustment)} ر.س
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-xs text-red-700">أكمل القيم بصيغة رقمية صحيحة.</p>
-                  )}
-                </div>
-              )}
-              {row.profitType === "unsupportedExpense" && (
-                <div className="mt-3 rounded-lg border border-yellow-200 bg-yellow-50 p-3">
-                  <p className="text-xs font-bold text-yellow-900">
-                    فحص المادتين 62 و63 — يسجل البند إضافة فقط عند عدم استيفاء شروط القبول
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {profile.activity === "finance" ? (
+          <div className="rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-xs text-cyan-900">
+            هذا المسار يستخدم مدخلات أنشطة التمويل أعلاه وفق المواد 67–70. بنود الإضافات والحسميات
+            العامة لا تدخل في معادلته.
+          </div>
+        ) : (
+          <>
+            <div className="space-y-3">
+              {rows.map((row, index) => (
+                <div key={row.id} className="rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                     <label className="text-xs font-semibold">
-                      قيمة المصروف المفحوص (ر.س)
-                      <input
-                        inputMode="decimal"
-                        dir="ltr"
-                        value={(row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE).expenseAmount}
-                        onChange={(event) =>
-                          updateExpenseAcceptance(row, { expenseAmount: event.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold">
-                      فئة المصروف
+                      التصنيف والمادة
                       <select
-                        value={(row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE).category}
-                        onChange={(event) =>
-                          updateExpenseAcceptance(row, {
-                            category: event.target.value as ExpenseAcceptanceDetails["category"],
-                            categoryConditionsVerified: false,
-                          })
-                        }
+                        value={row.rule}
+                        onChange={(e) => {
+                          const rule = e.target.value as ZakatWorkpaperRow["rule"];
+                          const positiveAmount = parseAmount(row.amount) < 0 ? "0.00" : row.amount;
+                          onChange(
+                            rows.map((item) => {
+                              if (item.id !== row.id) return item;
+                              const {
+                                profitType: _profitType,
+                                article60: _article60,
+                                article61: _article61,
+                                expenseAcceptance: _expenseAcceptance,
+                                article64: _article64,
+                                badDebt: _badDebt,
+                                fixedAssetDeduction: _fixedAssetDeduction,
+                                intangibleDeduction: _intangibleDeduction,
+                                investmentDeduction: _investmentDeduction,
+                                liabilityAddition: _liabilityAddition,
+                                provisionAddition: _provisionAddition,
+                                equityEquivalent: _equityEquivalent,
+                                equityTreatment: _equityTreatment,
+                                receivableDeduction: _receivableDeduction,
+                                specialAssetDeduction: _specialAssetDeduction,
+                                ...base
+                              } = item;
+                              const next = {
+                                ...base,
+                                rule,
+                                amount: positiveAmount,
+                                reviewed: false,
+                              };
+                              if (rule === "profit")
+                                return {
+                                  ...next,
+                                  profitType: "unsupportedExpense" as const,
+                                  expenseAcceptance: {
+                                    ...EMPTY_EXPENSE_ACCEPTANCE,
+                                    expenseAmount: positiveAmount,
+                                  },
+                                };
+                              if (rule === "fixedAsset")
+                                return {
+                                  ...next,
+                                  fixedAssetDeduction: {
+                                    ...EMPTY_FIXED_ASSET_DEDUCTION,
+                                    netBookValue: positiveAmount,
+                                  },
+                                };
+                              if (rule === "intangible")
+                                return {
+                                  ...next,
+                                  intangibleDeduction: {
+                                    ...EMPTY_INTANGIBLE_DEDUCTION,
+                                    netBookValue: positiveAmount,
+                                  },
+                                };
+                              if (rule === "investment")
+                                return {
+                                  ...next,
+                                  investmentDeduction: {
+                                    ...EMPTY_INVESTMENT_DEDUCTION,
+                                    carryingAmount: positiveAmount,
+                                  },
+                                };
+                              if (rule === "liability")
+                                return {
+                                  ...next,
+                                  liabilityAddition: {
+                                    ...EMPTY_LIABILITY_ADDITION,
+                                    closingBalance: positiveAmount,
+                                  },
+                                };
+                              if (rule === "provision")
+                                return {
+                                  ...next,
+                                  provisionAddition: {
+                                    ...EMPTY_PROVISION_ADDITION,
+                                    closingBalance: positiveAmount,
+                                  },
+                                };
+                              if (rule === "equityEquivalent")
+                                return {
+                                  ...next,
+                                  equityEquivalent: {
+                                    ...EMPTY_EQUITY_EQUIVALENT,
+                                    closingBalance: positiveAmount,
+                                  },
+                                };
+                              if (rule === "equityTreatment")
+                                return {
+                                  ...next,
+                                  equityTreatment: {
+                                    ...EMPTY_EQUITY_TREATMENT,
+                                    amount: positiveAmount,
+                                  },
+                                };
+                              if (rule === "receivable")
+                                return {
+                                  ...next,
+                                  receivableDeduction: {
+                                    ...EMPTY_RECEIVABLE_DEDUCTION,
+                                    carryingAmount: positiveAmount,
+                                  },
+                                };
+                              if (rule === "specialAsset")
+                                return {
+                                  ...next,
+                                  specialAssetDeduction: {
+                                    ...EMPTY_SPECIAL_ASSET_DEDUCTION,
+                                    carryingAmount: positiveAmount,
+                                  },
+                                };
+                              return next;
+                            }),
+                          );
+                        }}
                         className="mt-1 w-full rounded-lg border p-2"
                       >
-                        {Object.entries(EXPENSE_CATEGORIES).map(([key, category]) => (
+                        {Object.entries(ZAKAT_RULES).map(([key, rule]) => (
                           <option key={key} value={key}>
-                            {category.label} (مادة {category.article})
+                            {rule.label} (مادة {rule.article})
                           </option>
                         ))}
                       </select>
                     </label>
-                  </div>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {(
-                      [
-                        ["actual", "المصروف فعلي"],
-                        ["activityRelated", "مرتبط بنشاط المكلف"],
-                        ["documented", "مثبت بمستند تقبله الهيئة"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label
-                        key={key}
-                        className="flex items-start gap-2 rounded-lg border border-yellow-100 bg-white p-2 text-xs"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={(row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE)[key]}
-                          onChange={(event) =>
-                            updateExpenseAcceptance(row, { [key]: event.target.checked })
-                          }
-                          className="mt-0.5"
-                        />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                    {EXPENSE_CATEGORIES[
-                      (row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE).category
-                    ].special && (
-                      <label className="flex items-start gap-2 rounded-lg border border-yellow-100 bg-white p-2 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={
-                            (row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE)
-                              .categoryConditionsVerified
-                          }
-                          onChange={(event) =>
-                            updateExpenseAcceptance(row, {
-                              categoryConditionsVerified: event.target.checked,
-                            })
-                          }
-                          className="mt-0.5"
-                        />
-                        <span>تحققت الشروط النظامية الخاصة بهذه الفئة ومستنداتها</span>
+                    {row.rule === "profit" && (
+                      <label className="text-xs font-semibold">
+                        نوع تسوية الربح
+                        <select
+                          value={row.profitType ?? "legacy"}
+                          onChange={(event) => {
+                            const profitType = event.target
+                              .value as keyof typeof ZAKAT_PROFIT_ADJUSTMENTS;
+                            selectProfitType(row, profitType);
+                          }}
+                          className="mt-1 w-full rounded-lg border p-2"
+                        >
+                          {Object.entries(ZAKAT_PROFIT_ADJUSTMENTS).map(([key, adjustment]) => (
+                            <option key={key} value={key} disabled={key === "legacy"}>
+                              {adjustment.label} (مادة {adjustment.article})
+                            </option>
+                          ))}
+                        </select>
                       </label>
                     )}
-                  </div>
-                  {safeExpenseAcceptance(row.expenseAcceptance) && (
-                    <p className="mt-2 text-xs text-yellow-900">
-                      النتيجة:{" "}
-                      {safeExpenseAcceptance(row.expenseAcceptance)!.accepted
-                        ? "مصروف مقبول"
-                        : "إضافة زكوية"}
-                      {safeExpenseAcceptance(row.expenseAcceptance)!.failedConditions.length
-                        ? ` · غير مستوفى: ${safeExpenseAcceptance(row.expenseAcceptance)!.failedConditions.join("، ")}`
-                        : ""}
-                    </p>
-                  )}
-                </div>
-              )}
-              {row.profitType === "revaluation" && (
-                <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
-                  <p className="text-xs font-bold text-indigo-900">
-                    حاسبة المادة 64 — تقارن القيمة المسجلة بالقيمة الحقيقية المثبتة
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-3">
                     <label className="text-xs font-semibold">
-                      نوع البند
+                      المبلغ (ر.س)
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={row.amount}
+                        readOnly={
+                          row.rule === "fixedAsset" ||
+                          row.rule === "intangible" ||
+                          row.rule === "investment" ||
+                          row.rule === "liability" ||
+                          row.rule === "provision" ||
+                          row.rule === "equityEquivalent" ||
+                          row.rule === "equityTreatment" ||
+                          row.rule === "receivable" ||
+                          row.rule === "specialAsset" ||
+                          row.profitType === "unreportedRevenue" ||
+                          row.profitType === "overstatedExpense" ||
+                          row.profitType === "unsupportedExpense" ||
+                          row.profitType === "revaluation" ||
+                          row.profitType === "badDebtDisallowance"
+                        }
+                        onChange={(e) => {
+                          try {
+                            const amount = parseAmount(e.target.value);
+                            const signed =
+                              row.rule === "profit" &&
+                              ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].sign ===
+                                "signed";
+                            if (signed || amount >= 0)
+                              patch(row.id, { amount: e.target.value, reviewed: false });
+                          } catch {
+                            /* إدخال غير صالح */
+                          }
+                        }}
+                        className="mt-1 w-full rounded-lg border p-2 read-only:bg-slate-100"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      حساب المصدر
                       <select
-                        value={(row.article64 ?? EMPTY_ARTICLE_64).itemKind}
-                        onChange={(event) =>
-                          updateArticle64(row, {
-                            itemKind: event.target.value as Article64Details["itemKind"],
-                          })
+                        value={row.accountId}
+                        onChange={(e) =>
+                          patch(row.id, { accountId: e.target.value, reviewed: false })
                         }
                         className="mt-1 w-full rounded-lg border p-2"
                       >
-                        <option value="revenue">إيراد</option>
-                        <option value="expense">مصروف</option>
-                      </select>
-                    </label>
-                    {(
-                      [
-                        ["recordedAmount", "القيمة المسجلة"],
-                        ["trueAmount", "القيمة الحقيقية"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label key={key} className="text-xs font-semibold">
-                        {label} (ر.س)
-                        <input
-                          inputMode="decimal"
-                          dir="ltr"
-                          value={(row.article64 ?? EMPTY_ARTICLE_64)[key]}
-                          onChange={(event) => updateArticle64(row, { [key]: event.target.value })}
-                          className="mt-1 w-full rounded-lg border p-2"
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <label className="mt-2 block text-xs font-semibold">
-                    أساس تحديد القيمة الحقيقية والمستند المؤيد
-                    <input
-                      value={(row.article64 ?? EMPTY_ARTICLE_64).valuationBasis}
-                      onChange={(event) =>
-                        updateArticle64(row, { valuationBasis: event.target.value })
-                      }
-                      className="mt-1 w-full rounded-lg border p-2"
-                      placeholder="مثال: عقد، فاتورة، تقييم مستقل أو مطابقة خارجية"
-                    />
-                  </label>
-                  {safeArticle64(row.article64) ? (
-                    <p className="mt-2 text-xs text-indigo-900">
-                      فرق إعادة التقييم: {fmt(safeArticle64(row.article64)!.adjustment)} ر.س ·{" "}
-                      {safeArticle64(row.article64)!.adjustment > 0
-                        ? "زيادة في صافي الربح المعدل"
-                        : safeArticle64(row.article64)!.adjustment < 0
-                          ? "تخفيض في صافي الربح المعدل"
-                          : "لا توجد تسوية"}
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-xs text-red-700">أكمل القيم بصيغة رقمية صحيحة.</p>
-                  )}
-                </div>
-              )}
-              {row.profitType === "badDebtDisallowance" && (
-                <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3">
-                  <p className="text-xs font-bold text-rose-900">
-                    قائمة تحقق المادة 65 — يسجل البند إضافة فقط عند عدم استيفاء شروط القبول
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <label className="text-xs font-semibold">
-                      قيمة الدين المعدوم (ر.س)
-                      <input
-                        inputMode="decimal"
-                        dir="ltr"
-                        value={(row.badDebt ?? EMPTY_BAD_DEBT).debtAmount}
-                        onChange={(event) => updateBadDebt(row, { debtAmount: event.target.value })}
-                        className="mt-1 w-full rounded-lg border p-2"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold">
-                      إيرادات السنة (ر.س)
-                      <input
-                        inputMode="decimal"
-                        dir="ltr"
-                        value={(row.badDebt ?? EMPTY_BAD_DEBT).annualRevenue}
-                        onChange={(event) =>
-                          updateBadDebt(row, { annualRevenue: event.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      />
-                    </label>
-                  </div>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {(
-                      [
-                        ["auditorCertificate", "شهادة محاسب قانوني تؤكد قرار صاحب الصلاحية"],
-                        ["revenueRecognized", "سبق الاعتراف بالإيراد في سنة استحقاقه"],
-                        ["businessRelated", "الدين ناتج عن ممارسة النشاط"],
-                        ["notRelatedParty", "المدين ليس جهة مرتبطة"],
-                        ["finalInsolvencyJudgment", "حكم نهائي بإفلاس المدين أو إعساره"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label
-                        key={key}
-                        className="flex items-start gap-2 rounded-lg border border-rose-100 bg-white p-2 text-xs"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={(row.badDebt ?? EMPTY_BAD_DEBT)[key]}
-                          onChange={(event) => updateBadDebt(row, { [key]: event.target.checked })}
-                          className="mt-0.5"
-                        />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                  </div>
-                  {safeBadDebt(row.badDebt) && (
-                    <p className="mt-2 text-xs text-rose-900">
-                      حد 1%: {safeBadDebt(row.badDebt)!.withinOnePercent ? "متحقق" : "غير متحقق"} ·
-                      حالة شهادة المحاسب:{" "}
-                      {safeBadDebt(row.badDebt)!.certificateSatisfied ? "مستوفاة/معفاة" : "مطلوبة"}{" "}
-                      · النتيجة:{" "}
-                      {safeBadDebt(row.badDebt)!.accepted ? "مصروف مقبول" : "إضافة زكوية"}
-                    </p>
-                  )}
-                </div>
-              )}
-              {row.rule === "liability" && (
-                <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
-                  <p className="text-xs font-bold text-amber-900">
-                    فحص إضافة الالتزام — المادتان 29 و30
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <label className="text-xs font-semibold">
-                      رصيد آخر المدة (ر.س)
-                      <input
-                        inputMode="decimal"
-                        dir="ltr"
-                        value={(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).closingBalance}
-                        onChange={(event) =>
-                          updateLiabilityAddition(row, { closingBalance: event.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold">
-                      نوع الالتزام
-                      <select
-                        value={(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category}
-                        onChange={(event) =>
-                          updateLiabilityAddition(row, {
-                            category: event.target.value as LiabilityAdditionDetails["category"],
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      >
-                        {Object.entries(LIABILITY_CATEGORIES).map(([key, category]) => (
-                          <option key={key} value={key}>
-                            {category.label} (مادة {category.article})
+                        <option value="">اختر حساباً</option>
+                        {accounts.map((account) => (
+                          <option key={account.id} value={account.id}>
+                            {account.name || account.id} —{" "}
+                            {
+                              ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"]
+                                .label
+                            }
                           </option>
                         ))}
                       </select>
                     </label>
+                    <label className="text-xs font-semibold">
+                      مرجع المستند وسبب المعالجة
+                      <input
+                        value={row.evidence}
+                        onChange={(e) =>
+                          patch(row.id, { evidence: e.target.value, reviewed: false })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                        placeholder="رقم المستند أو التسوية"
+                      />
+                    </label>
                   </div>
-                  {(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category ===
-                    "currentLiabilityExcess" && (
-                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                      {(
-                        [
-                          ["currentAssets", "إجمالي الأصول المتداولة"],
-                          ["currentLiabilities", "إجمالي الالتزامات المتداولة"],
-                        ] as const
-                      ).map(([key, label]) => (
-                        <label key={key} className="text-xs font-semibold">
-                          {label} (ر.س)
+                  {row.profitType === "unreportedRevenue" && (
+                    <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                      <p className="text-xs font-bold text-amber-900">
+                        حاسبة المادة 60 — يثبت المبلغ تلقائياً على الأعلى بين هامش مجمل الربح و15%
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                        {(
+                          [
+                            ["declaredRevenue", "الإيراد المصرح به"],
+                            ["verifiedRevenue", "الإيراد المثبت بالمعلومات"],
+                            ["declaredGrossProfit", "مجمل الربح المصرح به"],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <label key={key} className="text-xs font-semibold">
+                            {label} (ر.س)
+                            <input
+                              inputMode="decimal"
+                              dir="ltr"
+                              value={(row.article60 ?? EMPTY_ARTICLE_60)[key]}
+                              onChange={(event) =>
+                                updateArticle60(row, { [key]: event.target.value })
+                              }
+                              className="mt-1 w-full rounded-lg border p-2"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      {safeArticle60(row.article60) ? (
+                        <p className="mt-2 text-xs text-amber-900">
+                          فرق الإيراد: {fmt(safeArticle60(row.article60)!.difference)} ر.س · بهامش
+                          مجمل الربح:{" "}
+                          {safeArticle60(row.article60)!.grossMarginAdjustment === null
+                            ? "غير قابل للاحتساب"
+                            : `${fmt(safeArticle60(row.article60)!.grossMarginAdjustment!)} ر.س`}{" "}
+                          · حد 15%: {fmt(safeArticle60(row.article60)!.minimumAdjustment)} ر.س ·
+                          المعتمد: {fmt(safeArticle60(row.article60)!.adjustment)} ر.س
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-xs text-red-700">أكمل القيم بصيغة رقمية صحيحة.</p>
+                      )}
+                    </div>
+                  )}
+                  {row.profitType === "overstatedExpense" && (
+                    <div className="mt-3 rounded-lg border border-orange-200 bg-orange-50 p-3">
+                      <p className="text-xs font-bold text-orange-900">
+                        حاسبة المادة 61 — يضاف الفرق فقط عندما يتجاوز المصروف المصرح به المعلومات
+                        المثبتة
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {(
+                          [
+                            ["declaredExpense", "المصروف المصرح به"],
+                            ["verifiedExpense", "المصروف المثبت بالمعلومات"],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <label key={key} className="text-xs font-semibold">
+                            {label} (ر.س)
+                            <input
+                              inputMode="decimal"
+                              dir="ltr"
+                              value={(row.article61 ?? EMPTY_ARTICLE_61)[key]}
+                              onChange={(event) =>
+                                updateArticle61(row, { [key]: event.target.value })
+                              }
+                              className="mt-1 w-full rounded-lg border p-2"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      {safeArticle61(row.article61) ? (
+                        <p className="mt-2 text-xs text-orange-900">
+                          فرق المصروفات المضاف: {fmt(safeArticle61(row.article61)!.adjustment)} ر.س
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-xs text-red-700">أكمل القيم بصيغة رقمية صحيحة.</p>
+                      )}
+                    </div>
+                  )}
+                  {row.profitType === "unsupportedExpense" && (
+                    <div className="mt-3 rounded-lg border border-yellow-200 bg-yellow-50 p-3">
+                      <p className="text-xs font-bold text-yellow-900">
+                        فحص المادتين 62 و63 — يسجل البند إضافة فقط عند عدم استيفاء شروط القبول
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="text-xs font-semibold">
+                          قيمة المصروف المفحوص (ر.س)
                           <input
                             inputMode="decimal"
                             dir="ltr"
-                            value={(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION)[key]}
+                            value={
+                              (row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE).expenseAmount
+                            }
                             onChange={(event) =>
-                              updateLiabilityAddition(row, { [key]: event.target.value })
+                              updateExpenseAcceptance(row, { expenseAmount: event.target.value })
                             }
                             className="mt-1 w-full rounded-lg border p-2"
                           />
                         </label>
-                      ))}
-                    </div>
-                  )}
-                  {(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category ===
-                    "renewedCurrentDebt" && (
-                    <label className="mt-2 flex items-start gap-2 rounded-lg border border-amber-100 bg-white p-2 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={
-                          (row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION)
-                            .renewedSameCreditorPurpose
-                        }
-                        onChange={(event) =>
-                          updateLiabilityAddition(row, {
-                            renewedSameCreditorPurpose: event.target.checked,
-                          })
-                        }
-                        className="mt-0.5"
-                      />
-                      <span>جُدد أو أعيدت جدولته مع الدائن نفسه وللغرض ذاته</span>
-                    </label>
-                  )}
-                  {(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category ===
-                    "partnerLoan" && (
-                    <PartnerLoanFields
-                      details={row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION}
-                      includeNotApplicable
-                      onChange={(changes) => updateLiabilityAddition(row, changes)}
-                    />
-                  )}
-                  {safeLiabilityAddition(row.liabilityAddition) && (
-                    <p className="mt-2 text-xs text-amber-900">
-                      النتيجة:{" "}
-                      {safeLiabilityAddition(row.liabilityAddition)!.accepted
-                        ? "إضافة مؤهلة قبل تنسيب المادة 25"
-                        : `غير مؤهلة: ${safeLiabilityAddition(row.liabilityAddition)!.failedConditions.join("، ")}`}
-                    </p>
-                  )}
-                </div>
-              )}
-              {row.rule === "provision" && (
-                <div className="mt-3 rounded-lg border border-fuchsia-200 bg-fuchsia-50 p-3">
-                  <p className="text-xs font-bold text-fuchsia-900">
-                    فحص معاملة المخصص كحقوق ملكية — المادة 24
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <label className="text-xs font-semibold">
-                      رصيد آخر المدة (ر.س)
-                      <input
-                        inputMode="decimal"
-                        dir="ltr"
-                        value={(row.provisionAddition ?? EMPTY_PROVISION_ADDITION).closingBalance}
-                        onChange={(event) =>
-                          updateProvisionAddition(row, { closingBalance: event.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold">
-                      نوع المخصص
-                      <select
-                        value={(row.provisionAddition ?? EMPTY_PROVISION_ADDITION).category}
-                        onChange={(event) =>
-                          updateProvisionAddition(row, {
-                            category: event.target.value as ProvisionAdditionDetails["category"],
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      >
-                        {Object.entries(PROVISION_CATEGORIES).map(([key, category]) => (
-                          <option key={key} value={key}>
-                            {category.label} (مادة {category.article})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  {safeProvisionAddition(row.provisionAddition) && (
-                    <p className="mt-2 text-xs text-fuchsia-900">
-                      النتيجة:{" "}
-                      {safeProvisionAddition(row.provisionAddition)!.accepted
-                        ? "يعامل كحقوق ملكية"
-                        : `يعامل كالتزام غير متداول: ${safeProvisionAddition(row.provisionAddition)!.failedConditions.join("، ")}`}
-                    </p>
-                  )}
-                </div>
-              )}
-              {row.rule === "equityEquivalent" && (
-                <div className="mt-3 rounded-lg border border-purple-200 bg-purple-50 p-3">
-                  <p className="text-xs font-bold text-purple-900">
-                    فحص البند في حكم حقوق الملكية — المواد 28 و30 و36
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <label className="text-xs font-semibold">
-                      رصيد آخر المدة (ر.س)
-                      <input
-                        inputMode="decimal"
-                        dir="ltr"
-                        value={(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).closingBalance}
-                        onChange={(event) =>
-                          updateEquityEquivalent(row, { closingBalance: event.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold">
-                      نوع البند
-                      <select
-                        value={(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category}
-                        onChange={(event) =>
-                          updateEquityEquivalent(row, {
-                            category: event.target.value as EquityEquivalentDetails["category"],
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      >
-                        {Object.entries(EQUITY_EQUIVALENT_CATEGORIES).map(([key, category]) => (
-                          <option key={key} value={key}>
-                            {category.label} (مادة {category.article})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  {(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category === "partnerLoan" && (
-                    <PartnerLoanFields
-                      details={row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT}
-                      onChange={(changes) =>
-                        updateEquityEquivalent(row, changes as Partial<EquityEquivalentDetails>)
-                      }
-                    />
-                  )}
-                  {(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category ===
-                    "pendingDistribution" && (
-                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                      {(
-                        [
-                          ["authorityDistributionDecision", "صدر قرار صاحب الصلاحية بالتوزيع"],
-                          ["depositedDuringYear", "أودعت الأرباح في حسابات المساهمين خلال العام"],
-                        ] as const
-                      ).map(([key, label]) => (
-                        <label
-                          key={key}
-                          className="flex items-start gap-2 rounded-lg border border-purple-100 bg-white p-2 text-xs"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT)[key]}
+                        <label className="text-xs font-semibold">
+                          فئة المصروف
+                          <select
+                            value={(row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE).category}
                             onChange={(event) =>
-                              updateEquityEquivalent(row, { [key]: event.target.checked })
+                              updateExpenseAcceptance(row, {
+                                category: event.target
+                                  .value as ExpenseAcceptanceDetails["category"],
+                                categoryConditionsVerified: false,
+                              })
                             }
-                            className="mt-0.5"
-                          />
-                          <span>{label}</span>
+                            className="mt-1 w-full rounded-lg border p-2"
+                          >
+                            {Object.entries(EXPENSE_CATEGORIES).map(([key, category]) => (
+                              <option key={key} value={key}>
+                                {category.label} (مادة {category.article})
+                              </option>
+                            ))}
+                          </select>
                         </label>
-                      ))}
-                    </div>
-                  )}
-                  {(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category ===
-                    "otherReclassified" && (
-                    <label className="mt-2 block text-xs font-semibold">
-                      أساس إعادة التصنيف
-                      <input
-                        value={
-                          (row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).classificationBasis
-                        }
-                        onChange={(event) =>
-                          updateEquityEquivalent(row, { classificationBasis: event.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                        placeholder="طبيعة البند والمعيار أو المستند المؤيد"
-                      />
-                    </label>
-                  )}
-                  {safeEquityEquivalent(row.equityEquivalent) && (
-                    <p className="mt-2 text-xs text-purple-900">
-                      النتيجة:{" "}
-                      {safeEquityEquivalent(row.equityEquivalent)!.accepted
-                        ? "يعامل كحقوق ملكية"
-                        : `غير مؤهل: ${safeEquityEquivalent(row.equityEquivalent)!.failedConditions.join("، ")}`}
-                    </p>
-                  )}
-                </div>
-              )}
-              {row.rule === "equityTreatment" && (
-                <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
-                  <p className="text-xs font-bold text-indigo-900">
-                    فحص معالجة حقوق الملكية — المواد 37–41
-                  </p>
-                  <p className="mt-1 text-[11px] text-indigo-700">
-                    هذا فحص تصنيف ولا يضيف أو يحسم المبلغ مرة أخرى من الوعاء.
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <label className="text-xs font-semibold">
-                      قيمة البند (ر.س)
-                      <input
-                        inputMode="decimal"
-                        dir="ltr"
-                        value={(row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).amount}
-                        onChange={(event) =>
-                          updateEquityTreatment(row, { amount: event.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold">
-                      المعالجة النظامية
-                      <select
-                        value={(row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category}
-                        onChange={(event) =>
-                          updateEquityTreatment(row, {
-                            category: event.target.value as EquityTreatmentDetails["category"],
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      >
-                        {Object.entries(EQUITY_TREATMENT_CATEGORIES).map(([key, category]) => (
-                          <option key={key} value={key}>
-                            {category.label} (مادة {category.article})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {((row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category ===
-                    "distributedProfit"
-                      ? [
-                          ["authorityDecision", "صدر قرار التوزيع من صاحب الصلاحية"],
-                          ["paidDuringYear", "تم التوزيع فعلياً خلال العام"],
-                          ["noTaxAvoidancePurpose", "التوزيع ليس بقصد تخفيض الوعاء"],
-                        ]
-                      : (row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category ===
-                          "realizedUnrealizedProfit"
-                        ? [["includedInEquity", "الأرباح مدرجة ضمن حقوق الملكية"]]
-                        : (row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category ===
-                            "employeeShareProgram"
-                          ? [
-                              ["classifiedInEquity", "أسهم الخزينة مخفضة لحقوق الملكية"],
-                              [
-                                "extraordinaryAssemblyApproved",
-                                "موافقة الجمعية غير العادية على الشراء والغرض",
-                              ],
-                              [
-                                "approvedEmployeePolicy",
-                                "سياسة أو لائحة معتمدة لبرنامج أسهم الموظفين",
-                              ],
-                            ]
-                          : [["classifiedInEquity", "البند ظاهر مخفضاً ضمن حقوق الملكية"]]
-                    ).map(([rawKey, label]) => {
-                      const key = rawKey as Exclude<
-                        keyof EquityTreatmentDetails,
-                        "amount" | "category"
-                      >;
-                      return (
-                        <label
-                          key={key}
-                          className="flex items-start gap-2 rounded-lg border border-indigo-100 bg-white p-2 text-xs"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={(row.equityTreatment ?? EMPTY_EQUITY_TREATMENT)[key]}
-                            onChange={(event) =>
-                              updateEquityTreatment(row, { [key]: event.target.checked })
-                            }
-                            className="mt-0.5"
-                          />
-                          <span>{label}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                  {safeEquityTreatment(row.equityTreatment) && (
-                    <p className="mt-2 text-xs text-indigo-900">
-                      النتيجة:{" "}
-                      {safeEquityTreatment(row.equityTreatment)!.accepted
-                        ? "المعالجة متوافقة"
-                        : `غير مكتملة: ${safeEquityTreatment(row.equityTreatment)!.failedConditions.join("، ")}`}
-                    </p>
-                  )}
-                </div>
-              )}
-              {row.rule === "receivable" && (
-                <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3">
-                  <p className="text-xs font-bold text-sky-900">
-                    فحص حسم الرصيد المدين — المواد 31–35
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <label className="text-xs font-semibold">
-                      القيمة الدفترية (ر.س)
-                      <input
-                        inputMode="decimal"
-                        dir="ltr"
-                        value={
-                          (row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).carryingAmount
-                        }
-                        onChange={(event) =>
-                          updateReceivableDeduction(row, { carryingAmount: event.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold">
-                      نوع الرصيد
-                      <select
-                        value={(row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).category}
-                        onChange={(event) =>
-                          updateReceivableDeduction(row, {
-                            category: event.target.value as ReceivableDeductionDetails["category"],
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      >
-                        {Object.entries(RECEIVABLE_CATEGORIES).map(([key, category]) => (
-                          <option key={key} value={key}>
-                            {category.label} (مادة {category.article})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <label className="mt-2 flex items-start gap-2 rounded-lg border border-sky-100 bg-white p-2 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={
-                        (row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).noOffsetApplied
-                      }
-                      onChange={(event) =>
-                        updateReceivableDeduction(row, { noOffsetApplied: event.target.checked })
-                      }
-                      className="mt-0.5"
-                    />
-                    <span>لم تجر مقاصة مع رصيد دائن ولو كان الطرف نفسه — المادة 34</span>
-                  </label>
-                  {(row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).category ===
-                    "partnerLoan" && (
-                    <div className="mt-2">
-                      <label className="block text-xs font-semibold">
-                        نوع الجهة المدينة
-                        <select
-                          value={
-                            (row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).borrowerKind
-                          }
-                          onChange={(event) =>
-                            updateReceivableDeduction(row, {
-                              borrowerKind: event.target
-                                .value as ReceivableDeductionDetails["borrowerKind"],
-                            })
-                          }
-                          className="mt-1 w-full rounded-lg border p-2"
-                        >
-                          <option value="notApplicable">غير محدد</option>
-                          <option value="listed">شركة مدرجة</option>
-                          <option value="unlisted">شركة غير مدرجة أو شركة أشخاص</option>
-                          <option value="singleOwner">شركة شخص واحد أو مؤسسة فردية</option>
-                        </select>
-                      </label>
+                      </div>
                       <div className="mt-2 grid gap-2 sm:grid-cols-2">
                         {(
                           [
-                            ["borrowerSubjectToZakat", "المدين خاضع لجباية الزكاة لدى الهيئة"],
-                            ["borrowerFinancialStatements", "توجد قوائم مالية للجهة الممنوحة"],
-                            ["repaymentTermUnspecified", "مدة السداد غير محددة في العقد"],
-                            ["returnNotMarketRate", "العائد غير متوافق مع سعر السوق"],
-                            ["taxpayerFullControl", "الجهة الممنوحة تحت السيطرة التامة للمكلف"],
-                            ["borrowerRegistered", "المدين مسجل لدى الهيئة"],
+                            ["actual", "المصروف فعلي"],
+                            ["activityRelated", "مرتبط بنشاط المكلف"],
+                            ["documented", "مثبت بمستند تقبله الهيئة"],
                           ] as const
                         ).map(([key, label]) => (
                           <label
                             key={key}
-                            className="flex items-start gap-2 rounded-lg border border-sky-100 bg-white p-2 text-xs"
+                            className="flex items-start gap-2 rounded-lg border border-yellow-100 bg-white p-2 text-xs"
                           >
                             <input
                               type="checkbox"
-                              checked={(row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION)[key]}
+                              checked={(row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE)[key]}
                               onChange={(event) =>
-                                updateReceivableDeduction(row, { [key]: event.target.checked })
+                                updateExpenseAcceptance(row, { [key]: event.target.checked })
+                              }
+                              className="mt-0.5"
+                            />
+                            <span>{label}</span>
+                          </label>
+                        ))}
+                        {EXPENSE_CATEGORIES[
+                          (row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE).category
+                        ].special && (
+                          <label className="flex items-start gap-2 rounded-lg border border-yellow-100 bg-white p-2 text-xs">
+                            <input
+                              type="checkbox"
+                              checked={
+                                (row.expenseAcceptance ?? EMPTY_EXPENSE_ACCEPTANCE)
+                                  .categoryConditionsVerified
+                              }
+                              onChange={(event) =>
+                                updateExpenseAcceptance(row, {
+                                  categoryConditionsVerified: event.target.checked,
+                                })
+                              }
+                              className="mt-0.5"
+                            />
+                            <span>تحققت الشروط النظامية الخاصة بهذه الفئة ومستنداتها</span>
+                          </label>
+                        )}
+                      </div>
+                      {safeExpenseAcceptance(row.expenseAcceptance) && (
+                        <p className="mt-2 text-xs text-yellow-900">
+                          النتيجة:{" "}
+                          {safeExpenseAcceptance(row.expenseAcceptance)!.accepted
+                            ? "مصروف مقبول"
+                            : "إضافة زكوية"}
+                          {safeExpenseAcceptance(row.expenseAcceptance)!.failedConditions.length
+                            ? ` · غير مستوفى: ${safeExpenseAcceptance(row.expenseAcceptance)!.failedConditions.join("، ")}`
+                            : ""}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {row.profitType === "revaluation" && (
+                    <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+                      <p className="text-xs font-bold text-indigo-900">
+                        حاسبة المادة 64 — تقارن القيمة المسجلة بالقيمة الحقيقية المثبتة
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                        <label className="text-xs font-semibold">
+                          نوع البند
+                          <select
+                            value={(row.article64 ?? EMPTY_ARTICLE_64).itemKind}
+                            onChange={(event) =>
+                              updateArticle64(row, {
+                                itemKind: event.target.value as Article64Details["itemKind"],
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          >
+                            <option value="revenue">إيراد</option>
+                            <option value="expense">مصروف</option>
+                          </select>
+                        </label>
+                        {(
+                          [
+                            ["recordedAmount", "القيمة المسجلة"],
+                            ["trueAmount", "القيمة الحقيقية"],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <label key={key} className="text-xs font-semibold">
+                            {label} (ر.س)
+                            <input
+                              inputMode="decimal"
+                              dir="ltr"
+                              value={(row.article64 ?? EMPTY_ARTICLE_64)[key]}
+                              onChange={(event) =>
+                                updateArticle64(row, { [key]: event.target.value })
+                              }
+                              className="mt-1 w-full rounded-lg border p-2"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <label className="mt-2 block text-xs font-semibold">
+                        أساس تحديد القيمة الحقيقية والمستند المؤيد
+                        <input
+                          value={(row.article64 ?? EMPTY_ARTICLE_64).valuationBasis}
+                          onChange={(event) =>
+                            updateArticle64(row, { valuationBasis: event.target.value })
+                          }
+                          className="mt-1 w-full rounded-lg border p-2"
+                          placeholder="مثال: عقد، فاتورة، تقييم مستقل أو مطابقة خارجية"
+                        />
+                      </label>
+                      {safeArticle64(row.article64) ? (
+                        <p className="mt-2 text-xs text-indigo-900">
+                          فرق إعادة التقييم: {fmt(safeArticle64(row.article64)!.adjustment)} ر.س ·{" "}
+                          {safeArticle64(row.article64)!.adjustment > 0
+                            ? "زيادة في صافي الربح المعدل"
+                            : safeArticle64(row.article64)!.adjustment < 0
+                              ? "تخفيض في صافي الربح المعدل"
+                              : "لا توجد تسوية"}
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-xs text-red-700">أكمل القيم بصيغة رقمية صحيحة.</p>
+                      )}
+                    </div>
+                  )}
+                  {row.profitType === "badDebtDisallowance" && (
+                    <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3">
+                      <p className="text-xs font-bold text-rose-900">
+                        قائمة تحقق المادة 65 — يسجل البند إضافة فقط عند عدم استيفاء شروط القبول
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="text-xs font-semibold">
+                          قيمة الدين المعدوم (ر.س)
+                          <input
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={(row.badDebt ?? EMPTY_BAD_DEBT).debtAmount}
+                            onChange={(event) =>
+                              updateBadDebt(row, { debtAmount: event.target.value })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          />
+                        </label>
+                        <label className="text-xs font-semibold">
+                          إيرادات السنة (ر.س)
+                          <input
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={(row.badDebt ?? EMPTY_BAD_DEBT).annualRevenue}
+                            onChange={(event) =>
+                              updateBadDebt(row, { annualRevenue: event.target.value })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          />
+                        </label>
+                      </div>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {(
+                          [
+                            ["auditorCertificate", "شهادة محاسب قانوني تؤكد قرار صاحب الصلاحية"],
+                            ["revenueRecognized", "سبق الاعتراف بالإيراد في سنة استحقاقه"],
+                            ["businessRelated", "الدين ناتج عن ممارسة النشاط"],
+                            ["notRelatedParty", "المدين ليس جهة مرتبطة"],
+                            ["finalInsolvencyJudgment", "حكم نهائي بإفلاس المدين أو إعساره"],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <label
+                            key={key}
+                            className="flex items-start gap-2 rounded-lg border border-rose-100 bg-white p-2 text-xs"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={(row.badDebt ?? EMPTY_BAD_DEBT)[key]}
+                              onChange={(event) =>
+                                updateBadDebt(row, { [key]: event.target.checked })
                               }
                               className="mt-0.5"
                             />
@@ -2943,526 +2644,1027 @@ function ZakatTab({
                           </label>
                         ))}
                       </div>
+                      {safeBadDebt(row.badDebt) && (
+                        <p className="mt-2 text-xs text-rose-900">
+                          حد 1%:{" "}
+                          {safeBadDebt(row.badDebt)!.withinOnePercent ? "متحقق" : "غير متحقق"} ·
+                          حالة شهادة المحاسب:{" "}
+                          {safeBadDebt(row.badDebt)!.certificateSatisfied
+                            ? "مستوفاة/معفاة"
+                            : "مطلوبة"}{" "}
+                          · النتيجة:{" "}
+                          {safeBadDebt(row.badDebt)!.accepted ? "مصروف مقبول" : "إضافة زكوية"}
+                        </p>
+                      )}
                     </div>
                   )}
-                  {(row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).category ===
-                    "governmentOverdue" && (
-                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                      {(
-                        [
-                          ["governmentDelayProven", "ثبت أن سبب التأخر يرجع إلى الجهة الحكومية"],
-                          ["entitlementDocuments", "توجد مستندات الاستحقاق وتأخر الصرف"],
-                          ["classifiedCurrent", "مصنف ضمن الأصول المتداولة"],
-                        ] as const
-                      ).map(([key, label]) => (
-                        <label
-                          key={key}
-                          className="flex items-start gap-2 rounded-lg border border-sky-100 bg-white p-2 text-xs"
-                        >
+                  {row.rule === "liability" && (
+                    <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                      <p className="text-xs font-bold text-amber-900">
+                        فحص إضافة الالتزام — المادتان 29 و30
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="text-xs font-semibold">
+                          رصيد آخر المدة (ر.س)
+                          <input
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={
+                              (row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).closingBalance
+                            }
+                            onChange={(event) =>
+                              updateLiabilityAddition(row, { closingBalance: event.target.value })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          />
+                        </label>
+                        <label className="text-xs font-semibold">
+                          نوع الالتزام
+                          <select
+                            value={(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category}
+                            onChange={(event) =>
+                              updateLiabilityAddition(row, {
+                                category: event.target
+                                  .value as LiabilityAdditionDetails["category"],
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          >
+                            {Object.entries(LIABILITY_CATEGORIES).map(([key, category]) => (
+                              <option key={key} value={key}>
+                                {category.label} (مادة {category.article})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      {(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category ===
+                        "currentLiabilityExcess" && (
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          {(
+                            [
+                              ["currentAssets", "إجمالي الأصول المتداولة"],
+                              ["currentLiabilities", "إجمالي الالتزامات المتداولة"],
+                            ] as const
+                          ).map(([key, label]) => (
+                            <label key={key} className="text-xs font-semibold">
+                              {label} (ر.س)
+                              <input
+                                inputMode="decimal"
+                                dir="ltr"
+                                value={(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION)[key]}
+                                onChange={(event) =>
+                                  updateLiabilityAddition(row, { [key]: event.target.value })
+                                }
+                                className="mt-1 w-full rounded-lg border p-2"
+                              />
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      {(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category ===
+                        "renewedCurrentDebt" && (
+                        <label className="mt-2 flex items-start gap-2 rounded-lg border border-amber-100 bg-white p-2 text-xs">
                           <input
                             type="checkbox"
-                            checked={(row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION)[key]}
+                            checked={
+                              (row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION)
+                                .renewedSameCreditorPurpose
+                            }
                             onChange={(event) =>
-                              updateReceivableDeduction(row, { [key]: event.target.checked })
+                              updateLiabilityAddition(row, {
+                                renewedSameCreditorPurpose: event.target.checked,
+                              })
                             }
                             className="mt-0.5"
                           />
-                          <span>{label}</span>
+                          <span>جُدد أو أعيدت جدولته مع الدائن نفسه وللغرض ذاته</span>
                         </label>
-                      ))}
+                      )}
+                      {(row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION).category ===
+                        "partnerLoan" && (
+                        <PartnerLoanFields
+                          details={row.liabilityAddition ?? EMPTY_LIABILITY_ADDITION}
+                          includeNotApplicable
+                          onChange={(changes) => updateLiabilityAddition(row, changes)}
+                        />
+                      )}
+                      {safeLiabilityAddition(row.liabilityAddition) && (
+                        <p className="mt-2 text-xs text-amber-900">
+                          النتيجة:{" "}
+                          {safeLiabilityAddition(row.liabilityAddition)!.accepted
+                            ? "إضافة مؤهلة قبل تنسيب المادة 25"
+                            : `غير مؤهلة: ${safeLiabilityAddition(row.liabilityAddition)!.failedConditions.join("، ")}`}
+                        </p>
+                      )}
                     </div>
                   )}
-                  {(row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).category ===
-                    "financeLeaseAsset" && (
-                    <label className="mt-2 flex items-start gap-2 rounded-lg border border-sky-100 bg-white p-2 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={
-                          (row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION)
-                            .financeLeaseBotProject
-                        }
-                        onChange={(event) =>
-                          updateReceivableDeduction(row, {
-                            financeLeaseBotProject: event.target.checked,
-                          })
-                        }
-                        className="mt-0.5"
-                      />
-                      <span>الأصل ضمن مشروع بناء وتشغيل وتحويل مستوفٍ للمادة 74</span>
-                    </label>
-                  )}
-                  {safeReceivableDeduction(row.receivableDeduction) && (
-                    <p className="mt-2 text-xs text-sky-900">
-                      النتيجة:{" "}
-                      {safeReceivableDeduction(row.receivableDeduction)!.accepted
-                        ? "حسم مؤهل"
-                        : `غير مؤهل: ${safeReceivableDeduction(row.receivableDeduction)!.failedConditions.join("، ")}`}
-                    </p>
-                  )}
-                </div>
-              )}
-              {row.rule === "specialAsset" && (
-                <div className="mt-3 rounded-lg border border-teal-200 bg-teal-50 p-3">
-                  <p className="text-xs font-bold text-teal-900">
-                    فحص حسم الأصول الخاصة — المواد 26 و51–56
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <label className="text-xs font-semibold">
-                      القيمة الدفترية (ر.س)
-                      <input
-                        inputMode="decimal"
-                        dir="ltr"
-                        value={
-                          (row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION)
-                            .carryingAmount
-                        }
-                        onChange={(event) =>
-                          updateSpecialAssetDeduction(row, { carryingAmount: event.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold">
-                      فئة الأصل
-                      <select
-                        value={
-                          (row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION).category
-                        }
-                        onChange={(event) =>
-                          updateSpecialAssetDeduction(row, {
-                            category: event.target
-                              .value as SpecialAssetDeductionDetails["category"],
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      >
-                        {Object.entries(SPECIAL_ASSET_CATEGORIES).map(([key, category]) => (
-                          <option key={key} value={key}>
-                            {category.label} (مادة {category.article})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <SpecialAssetChecks
-                    details={row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION}
-                    checks={specialAssetChecks(
-                      (row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION).category,
-                    )}
-                    onChange={(changes) => updateSpecialAssetDeduction(row, changes)}
-                  />
-                  {safeSpecialAssetDeduction(row.specialAssetDeduction) && (
-                    <p className="mt-2 text-xs text-teal-900">
-                      النتيجة:{" "}
-                      {safeSpecialAssetDeduction(row.specialAssetDeduction)!.accepted
-                        ? "حسم مؤهل"
-                        : `غير مؤهل: ${safeSpecialAssetDeduction(row.specialAssetDeduction)!.failedConditions.join("، ")}`}
-                    </p>
-                  )}
-                </div>
-              )}
-              {row.rule === "fixedAsset" && (
-                <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
-                  <p className="text-xs font-bold text-emerald-900">
-                    فحص حسم الأصل غير المتداول — المواد 48 و49
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <label className="text-xs font-semibold">
-                      صافي القيمة الظاهرة في القوائم (ر.س)
-                      <input
-                        inputMode="decimal"
-                        dir="ltr"
-                        value={
-                          (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION).netBookValue
-                        }
-                        onChange={(event) =>
-                          updateFixedAssetDeduction(row, { netBookValue: event.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold">
-                      فئة الأصل
-                      <select
-                        value={(row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION).category}
-                        onChange={(event) =>
-                          updateFixedAssetDeduction(row, {
-                            category: event.target.value as FixedAssetDeductionDetails["category"],
-                            categoryConditionsVerified: false,
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      >
-                        {Object.entries(FIXED_ASSET_CATEGORIES).map(([key, category]) => (
-                          <option
-                            key={key}
-                            value={key}
-                            disabled={key === "spareParts" || key === "employeeHousing"}
+                  {row.rule === "provision" && (
+                    <div className="mt-3 rounded-lg border border-fuchsia-200 bg-fuchsia-50 p-3">
+                      <p className="text-xs font-bold text-fuchsia-900">
+                        فحص معاملة المخصص كحقوق ملكية — المادة 24
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="text-xs font-semibold">
+                          رصيد آخر المدة (ر.س)
+                          <input
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={
+                              (row.provisionAddition ?? EMPTY_PROVISION_ADDITION).closingBalance
+                            }
+                            onChange={(event) =>
+                              updateProvisionAddition(row, { closingBalance: event.target.value })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          />
+                        </label>
+                        <label className="text-xs font-semibold">
+                          نوع المخصص
+                          <select
+                            value={(row.provisionAddition ?? EMPTY_PROVISION_ADDITION).category}
+                            onChange={(event) =>
+                              updateProvisionAddition(row, {
+                                category: event.target
+                                  .value as ProvisionAdditionDetails["category"],
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
                           >
-                            {category.label} (مادة {category.article})
-                            {key === "spareParts" || key === "employeeHousing"
-                              ? " — استخدم مسار الأصول الخاصة"
-                              : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {(
-                      [
-                        ["listedInStatements", "الأصل مدرج في القوائم المالية"],
-                        ["heldForUse", "مقتنى للاستخدام وليس لإعادة البيع"],
-                        ["registeredToTaxpayer", "الأصل مسجل باسم المكلف"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label
-                        key={key}
-                        className="flex items-start gap-2 rounded-lg border border-emerald-100 bg-white p-2 text-xs"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={(row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)[key]}
-                          onChange={(event) =>
-                            updateFixedAssetDeduction(row, { [key]: event.target.checked })
+                            {Object.entries(PROVISION_CATEGORIES).map(([key, category]) => (
+                              <option key={key} value={key}>
+                                {category.label} (مادة {category.article})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      {safeProvisionAddition(row.provisionAddition) && (
+                        <p className="mt-2 text-xs text-fuchsia-900">
+                          النتيجة:{" "}
+                          {safeProvisionAddition(row.provisionAddition)!.accepted
+                            ? "يعامل كحقوق ملكية"
+                            : `يعامل كالتزام غير متداول: ${safeProvisionAddition(row.provisionAddition)!.failedConditions.join("، ")}`}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {row.rule === "equityEquivalent" && (
+                    <div className="mt-3 rounded-lg border border-purple-200 bg-purple-50 p-3">
+                      <p className="text-xs font-bold text-purple-900">
+                        فحص البند في حكم حقوق الملكية — المواد 28 و30 و36
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="text-xs font-semibold">
+                          رصيد آخر المدة (ر.س)
+                          <input
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).closingBalance}
+                            onChange={(event) =>
+                              updateEquityEquivalent(row, { closingBalance: event.target.value })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          />
+                        </label>
+                        <label className="text-xs font-semibold">
+                          نوع البند
+                          <select
+                            value={(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category}
+                            onChange={(event) =>
+                              updateEquityEquivalent(row, {
+                                category: event.target.value as EquityEquivalentDetails["category"],
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          >
+                            {Object.entries(EQUITY_EQUIVALENT_CATEGORIES).map(([key, category]) => (
+                              <option key={key} value={key}>
+                                {category.label} (مادة {category.article})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      {(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category ===
+                        "partnerLoan" && (
+                        <PartnerLoanFields
+                          details={row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT}
+                          onChange={(changes) =>
+                            updateEquityEquivalent(row, changes as Partial<EquityEquivalentDetails>)
                           }
-                          className="mt-0.5"
                         />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                    {FIXED_ASSET_CATEGORIES[
-                      (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION).category
-                    ].special && (
-                      <label className="flex items-start gap-2 rounded-lg border border-emerald-100 bg-white p-2 text-xs">
+                      )}
+                      {(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category ===
+                        "pendingDistribution" && (
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          {(
+                            [
+                              ["authorityDistributionDecision", "صدر قرار صاحب الصلاحية بالتوزيع"],
+                              [
+                                "depositedDuringYear",
+                                "أودعت الأرباح في حسابات المساهمين خلال العام",
+                              ],
+                            ] as const
+                          ).map(([key, label]) => (
+                            <label
+                              key={key}
+                              className="flex items-start gap-2 rounded-lg border border-purple-100 bg-white p-2 text-xs"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT)[key]}
+                                onChange={(event) =>
+                                  updateEquityEquivalent(row, { [key]: event.target.checked })
+                                }
+                                className="mt-0.5"
+                              />
+                              <span>{label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      {(row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).category ===
+                        "otherReclassified" && (
+                        <label className="mt-2 block text-xs font-semibold">
+                          أساس إعادة التصنيف
+                          <input
+                            value={
+                              (row.equityEquivalent ?? EMPTY_EQUITY_EQUIVALENT).classificationBasis
+                            }
+                            onChange={(event) =>
+                              updateEquityEquivalent(row, {
+                                classificationBasis: event.target.value,
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                            placeholder="طبيعة البند والمعيار أو المستند المؤيد"
+                          />
+                        </label>
+                      )}
+                      {safeEquityEquivalent(row.equityEquivalent) && (
+                        <p className="mt-2 text-xs text-purple-900">
+                          النتيجة:{" "}
+                          {safeEquityEquivalent(row.equityEquivalent)!.accepted
+                            ? "يعامل كحقوق ملكية"
+                            : `غير مؤهل: ${safeEquityEquivalent(row.equityEquivalent)!.failedConditions.join("، ")}`}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {row.rule === "equityTreatment" && (
+                    <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+                      <p className="text-xs font-bold text-indigo-900">
+                        فحص معالجة حقوق الملكية — المواد 37–41
+                      </p>
+                      <p className="mt-1 text-[11px] text-indigo-700">
+                        هذا فحص تصنيف ولا يضيف أو يحسم المبلغ مرة أخرى من الوعاء.
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="text-xs font-semibold">
+                          قيمة البند (ر.س)
+                          <input
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={(row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).amount}
+                            onChange={(event) =>
+                              updateEquityTreatment(row, { amount: event.target.value })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          />
+                        </label>
+                        <label className="text-xs font-semibold">
+                          المعالجة النظامية
+                          <select
+                            value={(row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category}
+                            onChange={(event) =>
+                              updateEquityTreatment(row, {
+                                category: event.target.value as EquityTreatmentDetails["category"],
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          >
+                            {Object.entries(EQUITY_TREATMENT_CATEGORIES).map(([key, category]) => (
+                              <option key={key} value={key}>
+                                {category.label} (مادة {category.article})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {((row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category ===
+                        "distributedProfit"
+                          ? [
+                              ["authorityDecision", "صدر قرار التوزيع من صاحب الصلاحية"],
+                              ["paidDuringYear", "تم التوزيع فعلياً خلال العام"],
+                              ["noTaxAvoidancePurpose", "التوزيع ليس بقصد تخفيض الوعاء"],
+                            ]
+                          : (row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category ===
+                              "realizedUnrealizedProfit"
+                            ? [["includedInEquity", "الأرباح مدرجة ضمن حقوق الملكية"]]
+                            : (row.equityTreatment ?? EMPTY_EQUITY_TREATMENT).category ===
+                                "employeeShareProgram"
+                              ? [
+                                  ["classifiedInEquity", "أسهم الخزينة مخفضة لحقوق الملكية"],
+                                  [
+                                    "extraordinaryAssemblyApproved",
+                                    "موافقة الجمعية غير العادية على الشراء والغرض",
+                                  ],
+                                  [
+                                    "approvedEmployeePolicy",
+                                    "سياسة أو لائحة معتمدة لبرنامج أسهم الموظفين",
+                                  ],
+                                ]
+                              : [["classifiedInEquity", "البند ظاهر مخفضاً ضمن حقوق الملكية"]]
+                        ).map(([rawKey, label]) => {
+                          const key = rawKey as Exclude<
+                            keyof EquityTreatmentDetails,
+                            "amount" | "category"
+                          >;
+                          return (
+                            <label
+                              key={key}
+                              className="flex items-start gap-2 rounded-lg border border-indigo-100 bg-white p-2 text-xs"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={(row.equityTreatment ?? EMPTY_EQUITY_TREATMENT)[key]}
+                                onChange={(event) =>
+                                  updateEquityTreatment(row, { [key]: event.target.checked })
+                                }
+                                className="mt-0.5"
+                              />
+                              <span>{label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      {safeEquityTreatment(row.equityTreatment) && (
+                        <p className="mt-2 text-xs text-indigo-900">
+                          النتيجة:{" "}
+                          {safeEquityTreatment(row.equityTreatment)!.accepted
+                            ? "المعالجة متوافقة"
+                            : `غير مكتملة: ${safeEquityTreatment(row.equityTreatment)!.failedConditions.join("، ")}`}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {row.rule === "receivable" && (
+                    <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3">
+                      <p className="text-xs font-bold text-sky-900">
+                        فحص حسم الرصيد المدين — المواد 31–35
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="text-xs font-semibold">
+                          القيمة الدفترية (ر.س)
+                          <input
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={
+                              (row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).carryingAmount
+                            }
+                            onChange={(event) =>
+                              updateReceivableDeduction(row, { carryingAmount: event.target.value })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          />
+                        </label>
+                        <label className="text-xs font-semibold">
+                          نوع الرصيد
+                          <select
+                            value={(row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).category}
+                            onChange={(event) =>
+                              updateReceivableDeduction(row, {
+                                category: event.target
+                                  .value as ReceivableDeductionDetails["category"],
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          >
+                            {Object.entries(RECEIVABLE_CATEGORIES).map(([key, category]) => (
+                              <option key={key} value={key}>
+                                {category.label} (مادة {category.article})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <label className="mt-2 flex items-start gap-2 rounded-lg border border-sky-100 bg-white p-2 text-xs">
                         <input
                           type="checkbox"
                           checked={
-                            (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)
-                              .categoryConditionsVerified
+                            (row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).noOffsetApplied
                           }
                           onChange={(event) =>
-                            updateFixedAssetDeduction(row, {
-                              categoryConditionsVerified: event.target.checked,
+                            updateReceivableDeduction(row, {
+                              noOffsetApplied: event.target.checked,
                             })
                           }
                           className="mt-0.5"
                         />
-                        <span>تحققت الشروط الخاصة بهذه الفئة ومستنداتها</span>
+                        <span>لم تجر مقاصة مع رصيد دائن ولو كان الطرف نفسه — المادة 34</span>
                       </label>
-                    )}
-                  </div>
-                  {!(row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)
-                    .registeredToTaxpayer && (
-                    <label className="mt-2 block text-xs font-semibold">
-                      حالة السماح للأصل غير المسجل باسم المكلف
-                      <select
-                        value={
-                          (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)
-                            .unregisteredException
-                        }
-                        onChange={(event) =>
-                          updateFixedAssetDeduction(row, {
-                            unregisteredException: event.target
-                              .value as FixedAssetDeductionDetails["unregisteredException"],
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      >
-                        <option value="none">لا توجد حالة مثبتة</option>
-                        <option value="transferObstacle">يوجد مانع حال دون نقل الملكية</option>
-                        <option value="businessUse">الأصل مستخدم في نشاط الشركة</option>
-                        <option value="capitalContribution">الأصل حصة عينية في رأس المال</option>
-                        <option value="recognizedIncomeExpense">
-                          إيرادات الأصل أو مصروفاته معترف بها في القوائم
-                        </option>
-                      </select>
-                    </label>
-                  )}
-                  {safeFixedAssetDeduction(row.fixedAssetDeduction) && (
-                    <p className="mt-2 text-xs text-emerald-900">
-                      النتيجة:{" "}
-                      {safeFixedAssetDeduction(row.fixedAssetDeduction)!.accepted
-                        ? "حسم مؤهل"
-                        : `غير مؤهل: ${safeFixedAssetDeduction(row.fixedAssetDeduction)!.failedConditions.join("، ")}`}
-                    </p>
-                  )}
-                </div>
-              )}
-              {row.rule === "intangible" && (
-                <div className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3">
-                  <p className="text-xs font-bold text-cyan-900">
-                    فحص حسم الأصل غير الملموس — المادة 50
-                  </p>
-                  <label className="mt-2 block text-xs font-semibold">
-                    صافي القيمة الظاهرة في القوائم (ر.س)
-                    <input
-                      inputMode="decimal"
-                      dir="ltr"
-                      value={(row.intangibleDeduction ?? EMPTY_INTANGIBLE_DEDUCTION).netBookValue}
-                      onChange={(event) =>
-                        updateIntangibleDeduction(row, { netBookValue: event.target.value })
-                      }
-                      className="mt-1 w-full rounded-lg border p-2"
-                    />
-                  </label>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {(
-                      [
-                        ["listedInStatements", "الأصل مدرج في القوائم المالية"],
-                        ["heldForNonTrading", "محتفظ به لغير غرض المتاجرة"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label
-                        key={key}
-                        className="flex items-start gap-2 rounded-lg border border-cyan-100 bg-white p-2 text-xs"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={(row.intangibleDeduction ?? EMPTY_INTANGIBLE_DEDUCTION)[key]}
-                          onChange={(event) =>
-                            updateIntangibleDeduction(row, { [key]: event.target.checked })
-                          }
-                          className="mt-0.5"
-                        />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                  </div>
-                  {safeIntangibleDeduction(row.intangibleDeduction) && (
-                    <p className="mt-2 text-xs text-cyan-900">
-                      النتيجة:{" "}
-                      {safeIntangibleDeduction(row.intangibleDeduction)!.accepted
-                        ? "حسم مؤهل"
-                        : `غير مؤهل: ${safeIntangibleDeduction(row.intangibleDeduction)!.failedConditions.join("، ")}`}
-                    </p>
-                  )}
-                </div>
-              )}
-              {row.rule === "investment" && (
-                <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3">
-                  <p className="text-xs font-bold text-violet-900">
-                    فحص حسم الاستثمار — المواد 42–47 و77
-                  </p>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    <label className="text-xs font-semibold">
-                      القيمة الدفترية الظاهرة في القوائم (ر.س)
-                      <input
-                        inputMode="decimal"
-                        dir="ltr"
-                        value={
-                          (row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).carryingAmount
-                        }
-                        onChange={(event) =>
-                          updateInvestmentDeduction(row, { carryingAmount: event.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold">
-                      نوع الاستثمار
-                      <select
-                        value={(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category}
-                        onChange={(event) =>
-                          updateInvestmentDeduction(row, {
-                            category: event.target.value as InvestmentDeductionDetails["category"],
-                            article46Alternative: false,
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border p-2"
-                      >
-                        {Object.entries(INVESTMENT_CATEGORIES).map(([key, category]) => (
-                          <option key={key} value={key}>
-                            {category.label} (مادة {category.article})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {(
-                      [
-                        ["classifiedNonCurrent", "مصنف أصلاً غير متداول في القوائم المالية"],
-                        ["heldForNonTrading", "محتفظ به لغير غرض المتاجرة وفق مؤشرات المادة 42"],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <label
-                        key={key}
-                        className="flex items-start gap-2 rounded-lg border border-violet-100 bg-white p-2 text-xs"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)[key]}
-                          onChange={(event) =>
-                            updateInvestmentDeduction(row, { [key]: event.target.checked })
-                          }
-                          className="mt-0.5"
-                        />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                  </div>
-                  {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
-                    "localEntity" && (
-                    <InvestmentChecks
-                      details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
-                      checks={[
-                        ["investeeRegistered", "المنشأة المستثمر فيها مسجلة لدى الهيئة"],
-                        ["investeeSubjectToZakat", "المنشأة المستثمر فيها خاضعة لجباية الزكاة"],
-                      ]}
-                      onChange={(changes) => updateInvestmentDeduction(row, changes)}
-                    />
-                  )}
-                  {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
-                    "foreignEntity" && (
-                    <>
-                      <label className="mt-2 flex items-start gap-2 rounded-lg border border-violet-100 bg-white p-2 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={
-                            (row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)
-                              .article46Alternative
-                          }
-                          onChange={(event) =>
-                            updateInvestmentDeduction(row, {
-                              article46Alternative: event.target.checked,
-                            })
-                          }
-                          className="mt-0.5"
-                        />
-                        <span>تطبيق المسار البديل للمادة 46 لتعذر الاحتساب التفصيلي</span>
-                      </label>
-                      {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)
-                        .article46Alternative ? (
-                        <>
-                          <label className="mt-2 block text-xs font-semibold">
-                            نسبة الملكية (%)
-                            <input
-                              inputMode="decimal"
-                              dir="ltr"
+                      {(row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).category ===
+                        "partnerLoan" && (
+                        <div className="mt-2">
+                          <label className="block text-xs font-semibold">
+                            نوع الجهة المدينة
+                            <select
                               value={
-                                (row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)
-                                  .ownershipPercent
+                                (row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).borrowerKind
                               }
                               onChange={(event) =>
-                                updateInvestmentDeduction(row, {
-                                  ownershipPercent: event.target.value,
+                                updateReceivableDeduction(row, {
+                                  borrowerKind: event.target
+                                    .value as ReceivableDeductionDetails["borrowerKind"],
                                 })
                               }
                               className="mt-1 w-full rounded-lg border p-2"
-                            />
+                            >
+                              <option value="notApplicable">غير محدد</option>
+                              <option value="listed">شركة مدرجة</option>
+                              <option value="unlisted">شركة غير مدرجة أو شركة أشخاص</option>
+                              <option value="singleOwner">شركة شخص واحد أو مؤسسة فردية</option>
+                            </select>
                           </label>
-                          <InvestmentChecks
-                            details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
-                            checks={[
-                              ["unableCalculateZakat", "تعذر حساب الزكاة وفق أحكام اللائحة"],
+                          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                            {(
                               [
-                                "unableAccessDetails",
-                                "تعذر الوصول للبيانات التفصيلية للمستثمر فيها",
+                                ["borrowerSubjectToZakat", "المدين خاضع لجباية الزكاة لدى الهيئة"],
+                                ["borrowerFinancialStatements", "توجد قوائم مالية للجهة الممنوحة"],
+                                ["repaymentTermUnspecified", "مدة السداد غير محددة في العقد"],
+                                ["returnNotMarketRate", "العائد غير متوافق مع سعر السوق"],
+                                ["taxpayerFullControl", "الجهة الممنوحة تحت السيطرة التامة للمكلف"],
+                                ["borrowerRegistered", "المدين مسجل لدى الهيئة"],
+                              ] as const
+                            ).map(([key, label]) => (
+                              <label
+                                key={key}
+                                className="flex items-start gap-2 rounded-lg border border-sky-100 bg-white p-2 text-xs"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={
+                                    (row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION)[key]
+                                  }
+                                  onChange={(event) =>
+                                    updateReceivableDeduction(row, { [key]: event.target.checked })
+                                  }
+                                  className="mt-0.5"
+                                />
+                                <span>{label}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {(row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).category ===
+                        "governmentOverdue" && (
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          {(
+                            [
+                              [
+                                "governmentDelayProven",
+                                "ثبت أن سبب التأخر يرجع إلى الجهة الحكومية",
                               ],
-                              ["unableProvideAuditor", "تعذر تزويد المحاسب القانوني بالبيانات"],
-                            ]}
-                            onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                              ["entitlementDocuments", "توجد مستندات الاستحقاق وتأخر الصرف"],
+                              ["classifiedCurrent", "مصنف ضمن الأصول المتداولة"],
+                            ] as const
+                          ).map(([key, label]) => (
+                            <label
+                              key={key}
+                              className="flex items-start gap-2 rounded-lg border border-sky-100 bg-white p-2 text-xs"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={
+                                  (row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION)[key]
+                                }
+                                onChange={(event) =>
+                                  updateReceivableDeduction(row, { [key]: event.target.checked })
+                                }
+                                className="mt-0.5"
+                              />
+                              <span>{label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
+                      {(row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION).category ===
+                        "financeLeaseAsset" && (
+                        <label className="mt-2 flex items-start gap-2 rounded-lg border border-sky-100 bg-white p-2 text-xs">
+                          <input
+                            type="checkbox"
+                            checked={
+                              (row.receivableDeduction ?? EMPTY_RECEIVABLE_DEDUCTION)
+                                .financeLeaseBotProject
+                            }
+                            onChange={(event) =>
+                              updateReceivableDeduction(row, {
+                                financeLeaseBotProject: event.target.checked,
+                              })
+                            }
+                            className="mt-0.5"
                           />
-                        </>
-                      ) : (
+                          <span>الأصل ضمن مشروع بناء وتشغيل وتحويل مستوفٍ للمادة 74</span>
+                        </label>
+                      )}
+                      {safeReceivableDeduction(row.receivableDeduction) && (
+                        <p className="mt-2 text-xs text-sky-900">
+                          النتيجة:{" "}
+                          {safeReceivableDeduction(row.receivableDeduction)!.accepted
+                            ? "حسم مؤهل"
+                            : `غير مؤهل: ${safeReceivableDeduction(row.receivableDeduction)!.failedConditions.join("، ")}`}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {row.rule === "specialAsset" && (
+                    <div className="mt-3 rounded-lg border border-teal-200 bg-teal-50 p-3">
+                      <p className="text-xs font-bold text-teal-900">
+                        فحص حسم الأصول الخاصة — المواد 26 و51–56
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="text-xs font-semibold">
+                          القيمة الدفترية (ر.س)
+                          <input
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={
+                              (row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION)
+                                .carryingAmount
+                            }
+                            onChange={(event) =>
+                              updateSpecialAssetDeduction(row, {
+                                carryingAmount: event.target.value,
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          />
+                        </label>
+                        <label className="text-xs font-semibold">
+                          فئة الأصل
+                          <select
+                            value={
+                              (row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION).category
+                            }
+                            onChange={(event) =>
+                              updateSpecialAssetDeduction(row, {
+                                category: event.target
+                                  .value as SpecialAssetDeductionDetails["category"],
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          >
+                            {Object.entries(SPECIAL_ASSET_CATEGORIES).map(([key, category]) => (
+                              <option key={key} value={key}>
+                                {category.label} (مادة {category.article})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <SpecialAssetChecks
+                        details={row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION}
+                        checks={specialAssetChecks(
+                          (row.specialAssetDeduction ?? EMPTY_SPECIAL_ASSET_DEDUCTION).category,
+                        )}
+                        onChange={(changes) => updateSpecialAssetDeduction(row, changes)}
+                      />
+                      {safeSpecialAssetDeduction(row.specialAssetDeduction) && (
+                        <p className="mt-2 text-xs text-teal-900">
+                          النتيجة:{" "}
+                          {safeSpecialAssetDeduction(row.specialAssetDeduction)!.accepted
+                            ? "حسم مؤهل"
+                            : `غير مؤهل: ${safeSpecialAssetDeduction(row.specialAssetDeduction)!.failedConditions.join("، ")}`}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {row.rule === "fixedAsset" && (
+                    <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                      <p className="text-xs font-bold text-emerald-900">
+                        فحص حسم الأصل غير المتداول — المواد 48 و49
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="text-xs font-semibold">
+                          صافي القيمة الظاهرة في القوائم (ر.س)
+                          <input
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={
+                              (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION).netBookValue
+                            }
+                            onChange={(event) =>
+                              updateFixedAssetDeduction(row, { netBookValue: event.target.value })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          />
+                        </label>
+                        <label className="text-xs font-semibold">
+                          فئة الأصل
+                          <select
+                            value={
+                              (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION).category
+                            }
+                            onChange={(event) =>
+                              updateFixedAssetDeduction(row, {
+                                category: event.target
+                                  .value as FixedAssetDeductionDetails["category"],
+                                categoryConditionsVerified: false,
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          >
+                            {Object.entries(FIXED_ASSET_CATEGORIES).map(([key, category]) => (
+                              <option
+                                key={key}
+                                value={key}
+                                disabled={key === "spareParts" || key === "employeeHousing"}
+                              >
+                                {category.label} (مادة {category.article})
+                                {key === "spareParts" || key === "employeeHousing"
+                                  ? " — استخدم مسار الأصول الخاصة"
+                                  : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {(
+                          [
+                            ["listedInStatements", "الأصل مدرج في القوائم المالية"],
+                            ["heldForUse", "مقتنى للاستخدام وليس لإعادة البيع"],
+                            ["registeredToTaxpayer", "الأصل مسجل باسم المكلف"],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <label
+                            key={key}
+                            className="flex items-start gap-2 rounded-lg border border-emerald-100 bg-white p-2 text-xs"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={
+                                (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)[key]
+                              }
+                              onChange={(event) =>
+                                updateFixedAssetDeduction(row, { [key]: event.target.checked })
+                              }
+                              className="mt-0.5"
+                            />
+                            <span>{label}</span>
+                          </label>
+                        ))}
+                        {FIXED_ASSET_CATEGORIES[
+                          (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION).category
+                        ].special && (
+                          <label className="flex items-start gap-2 rounded-lg border border-emerald-100 bg-white p-2 text-xs">
+                            <input
+                              type="checkbox"
+                              checked={
+                                (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)
+                                  .categoryConditionsVerified
+                              }
+                              onChange={(event) =>
+                                updateFixedAssetDeduction(row, {
+                                  categoryConditionsVerified: event.target.checked,
+                                })
+                              }
+                              className="mt-0.5"
+                            />
+                            <span>تحققت الشروط الخاصة بهذه الفئة ومستنداتها</span>
+                          </label>
+                        )}
+                      </div>
+                      {!(row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)
+                        .registeredToTaxpayer && (
+                        <label className="mt-2 block text-xs font-semibold">
+                          حالة السماح للأصل غير المسجل باسم المكلف
+                          <select
+                            value={
+                              (row.fixedAssetDeduction ?? EMPTY_FIXED_ASSET_DEDUCTION)
+                                .unregisteredException
+                            }
+                            onChange={(event) =>
+                              updateFixedAssetDeduction(row, {
+                                unregisteredException: event.target
+                                  .value as FixedAssetDeductionDetails["unregisteredException"],
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          >
+                            <option value="none">لا توجد حالة مثبتة</option>
+                            <option value="transferObstacle">يوجد مانع حال دون نقل الملكية</option>
+                            <option value="businessUse">الأصل مستخدم في نشاط الشركة</option>
+                            <option value="capitalContribution">
+                              الأصل حصة عينية في رأس المال
+                            </option>
+                            <option value="recognizedIncomeExpense">
+                              إيرادات الأصل أو مصروفاته معترف بها في القوائم
+                            </option>
+                          </select>
+                        </label>
+                      )}
+                      {safeFixedAssetDeduction(row.fixedAssetDeduction) && (
+                        <p className="mt-2 text-xs text-emerald-900">
+                          النتيجة:{" "}
+                          {safeFixedAssetDeduction(row.fixedAssetDeduction)!.accepted
+                            ? "حسم مؤهل"
+                            : `غير مؤهل: ${safeFixedAssetDeduction(row.fixedAssetDeduction)!.failedConditions.join("، ")}`}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {row.rule === "intangible" && (
+                    <div className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3">
+                      <p className="text-xs font-bold text-cyan-900">
+                        فحص حسم الأصل غير الملموس — المادة 50
+                      </p>
+                      <label className="mt-2 block text-xs font-semibold">
+                        صافي القيمة الظاهرة في القوائم (ر.س)
+                        <input
+                          inputMode="decimal"
+                          dir="ltr"
+                          value={
+                            (row.intangibleDeduction ?? EMPTY_INTANGIBLE_DEDUCTION).netBookValue
+                          }
+                          onChange={(event) =>
+                            updateIntangibleDeduction(row, { netBookValue: event.target.value })
+                          }
+                          className="mt-1 w-full rounded-lg border p-2"
+                        />
+                      </label>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {(
+                          [
+                            ["listedInStatements", "الأصل مدرج في القوائم المالية"],
+                            ["heldForNonTrading", "محتفظ به لغير غرض المتاجرة"],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <label
+                            key={key}
+                            className="flex items-start gap-2 rounded-lg border border-cyan-100 bg-white p-2 text-xs"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={(row.intangibleDeduction ?? EMPTY_INTANGIBLE_DEDUCTION)[key]}
+                              onChange={(event) =>
+                                updateIntangibleDeduction(row, { [key]: event.target.checked })
+                              }
+                              className="mt-0.5"
+                            />
+                            <span>{label}</span>
+                          </label>
+                        ))}
+                      </div>
+                      {safeIntangibleDeduction(row.intangibleDeduction) && (
+                        <p className="mt-2 text-xs text-cyan-900">
+                          النتيجة:{" "}
+                          {safeIntangibleDeduction(row.intangibleDeduction)!.accepted
+                            ? "حسم مؤهل"
+                            : `غير مؤهل: ${safeIntangibleDeduction(row.intangibleDeduction)!.failedConditions.join("، ")}`}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {row.rule === "investment" && (
+                    <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3">
+                      <p className="text-xs font-bold text-violet-900">
+                        فحص حسم الاستثمار — المواد 42–47 و77
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label className="text-xs font-semibold">
+                          القيمة الدفترية الظاهرة في القوائم (ر.س)
+                          <input
+                            inputMode="decimal"
+                            dir="ltr"
+                            value={
+                              (row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).carryingAmount
+                            }
+                            onChange={(event) =>
+                              updateInvestmentDeduction(row, { carryingAmount: event.target.value })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          />
+                        </label>
+                        <label className="text-xs font-semibold">
+                          نوع الاستثمار
+                          <select
+                            value={(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category}
+                            onChange={(event) =>
+                              updateInvestmentDeduction(row, {
+                                category: event.target
+                                  .value as InvestmentDeductionDetails["category"],
+                                article46Alternative: false,
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border p-2"
+                          >
+                            {Object.entries(INVESTMENT_CATEGORIES).map(([key, category]) => (
+                              <option key={key} value={key}>
+                                {category.label} (مادة {category.article})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {(
+                          [
+                            ["classifiedNonCurrent", "مصنف أصلاً غير متداول في القوائم المالية"],
+                            [
+                              "heldForNonTrading",
+                              "محتفظ به لغير غرض المتاجرة وفق مؤشرات المادة 42",
+                            ],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <label
+                            key={key}
+                            className="flex items-start gap-2 rounded-lg border border-violet-100 bg-white p-2 text-xs"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)[key]}
+                              onChange={(event) =>
+                                updateInvestmentDeduction(row, { [key]: event.target.checked })
+                              }
+                              className="mt-0.5"
+                            />
+                            <span>{label}</span>
+                          </label>
+                        ))}
+                      </div>
+                      {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
+                        "localEntity" && (
                         <InvestmentChecks
                           details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
                           checks={[
-                            ["zakatPaidSeparately", "حُسبت وسُددت الزكاة عن الاستثمار مستقلاً"],
+                            ["investeeRegistered", "المنشأة المستثمر فيها مسجلة لدى الهيئة"],
+                            ["investeeSubjectToZakat", "المنشأة المستثمر فيها خاضعة لجباية الزكاة"],
+                          ]}
+                          onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                        />
+                      )}
+                      {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
+                        "foreignEntity" && (
+                        <>
+                          <label className="mt-2 flex items-start gap-2 rounded-lg border border-violet-100 bg-white p-2 text-xs">
+                            <input
+                              type="checkbox"
+                              checked={
+                                (row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)
+                                  .article46Alternative
+                              }
+                              onChange={(event) =>
+                                updateInvestmentDeduction(row, {
+                                  article46Alternative: event.target.checked,
+                                })
+                              }
+                              className="mt-0.5"
+                            />
+                            <span>تطبيق المسار البديل للمادة 46 لتعذر الاحتساب التفصيلي</span>
+                          </label>
+                          {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)
+                            .article46Alternative ? (
+                            <>
+                              <label className="mt-2 block text-xs font-semibold">
+                                نسبة الملكية (%)
+                                <input
+                                  inputMode="decimal"
+                                  dir="ltr"
+                                  value={
+                                    (row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION)
+                                      .ownershipPercent
+                                  }
+                                  onChange={(event) =>
+                                    updateInvestmentDeduction(row, {
+                                      ownershipPercent: event.target.value,
+                                    })
+                                  }
+                                  className="mt-1 w-full rounded-lg border p-2"
+                                />
+                              </label>
+                              <InvestmentChecks
+                                details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
+                                checks={[
+                                  ["unableCalculateZakat", "تعذر حساب الزكاة وفق أحكام اللائحة"],
+                                  [
+                                    "unableAccessDetails",
+                                    "تعذر الوصول للبيانات التفصيلية للمستثمر فيها",
+                                  ],
+                                  ["unableProvideAuditor", "تعذر تزويد المحاسب القانوني بالبيانات"],
+                                ]}
+                                onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                              />
+                            </>
+                          ) : (
+                            <InvestmentChecks
+                              details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
+                              checks={[
+                                ["zakatPaidSeparately", "حُسبت وسُددت الزكاة عن الاستثمار مستقلاً"],
+                                ["auditorCertified", "الاحتساب معتمد من محاسب قانوني مرخص"],
+                                ["minimumBaseApplied", "رُوعي الحد الأدنى للوعاء وفق المادة 27"],
+                              ]}
+                              onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                            />
+                          )}
+                        </>
+                      )}
+                      {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
+                        "domesticFund" && (
+                        <InvestmentChecks
+                          details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
+                          checks={[
+                            ["zakatPaidSeparately", "حُسبت وسُددت زكاة مالك الوحدة عن الاستثمار"],
+                            ["auditorCertified", "القوائم أو الشهادة معتمدة من محاسب قانوني"],
+                            [
+                              "fundOwnerZakatIncluded",
+                              "تتضمن القوائم أو الشهادة احتساب زكاة المالك",
+                            ],
+                          ]}
+                          onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                        />
+                      )}
+                      {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
+                        "nonSubjectEntity" && (
+                        <InvestmentChecks
+                          details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
+                          checks={[
+                            ["zakatPaidSeparately", "حُسبت وسُددت زكاة الاستثمار مستقلاً"],
                             ["auditorCertified", "الاحتساب معتمد من محاسب قانوني مرخص"],
                             ["minimumBaseApplied", "رُوعي الحد الأدنى للوعاء وفق المادة 27"],
                           ]}
                           onChange={(changes) => updateInvestmentDeduction(row, changes)}
                         />
                       )}
-                    </>
+                      {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
+                        "foreignWhollyZakatOwned" && (
+                        <InvestmentChecks
+                          details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
+                          checks={[
+                            ["whollyOwnedByZakatTaxpayers", "مملوكة بالكامل لمكلفين خاضعين للزكاة"],
+                            [
+                              "investeeSubjectToZakat",
+                              "تحققت معاملة الاستثمار المحلي وشروط الخضوع",
+                            ],
+                          ]}
+                          onChange={(changes) => updateInvestmentDeduction(row, changes)}
+                        />
+                      )}
+                      {safeInvestmentDeduction(row.investmentDeduction) && (
+                        <p className="mt-2 text-xs text-violet-900">
+                          النتيجة:{" "}
+                          {safeInvestmentDeduction(row.investmentDeduction)!.accepted
+                            ? "حسم مؤهل"
+                            : `غير مؤهل: ${safeInvestmentDeduction(row.investmentDeduction)!.failedConditions.join("، ")}`}
+                        </p>
+                      )}
+                    </div>
                   )}
-                  {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
-                    "domesticFund" && (
-                    <InvestmentChecks
-                      details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
-                      checks={[
-                        ["zakatPaidSeparately", "حُسبت وسُددت زكاة مالك الوحدة عن الاستثمار"],
-                        ["auditorCertified", "القوائم أو الشهادة معتمدة من محاسب قانوني"],
-                        ["fundOwnerZakatIncluded", "تتضمن القوائم أو الشهادة احتساب زكاة المالك"],
-                      ]}
-                      onChange={(changes) => updateInvestmentDeduction(row, changes)}
-                    />
-                  )}
-                  {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
-                    "nonSubjectEntity" && (
-                    <InvestmentChecks
-                      details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
-                      checks={[
-                        ["zakatPaidSeparately", "حُسبت وسُددت زكاة الاستثمار مستقلاً"],
-                        ["auditorCertified", "الاحتساب معتمد من محاسب قانوني مرخص"],
-                        ["minimumBaseApplied", "رُوعي الحد الأدنى للوعاء وفق المادة 27"],
-                      ]}
-                      onChange={(changes) => updateInvestmentDeduction(row, changes)}
-                    />
-                  )}
-                  {(row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION).category ===
-                    "foreignWhollyZakatOwned" && (
-                    <InvestmentChecks
-                      details={row.investmentDeduction ?? EMPTY_INVESTMENT_DEDUCTION}
-                      checks={[
-                        ["whollyOwnedByZakatTaxpayers", "مملوكة بالكامل لمكلفين خاضعين للزكاة"],
-                        ["investeeSubjectToZakat", "تحققت معاملة الاستثمار المحلي وشروط الخضوع"],
-                      ]}
-                      onChange={(changes) => updateInvestmentDeduction(row, changes)}
-                    />
-                  )}
-                  {safeInvestmentDeduction(row.investmentDeduction) && (
-                    <p className="mt-2 text-xs text-violet-900">
-                      النتيجة:{" "}
-                      {safeInvestmentDeduction(row.investmentDeduction)!.accepted
-                        ? "حسم مؤهل"
-                        : `غير مؤهل: ${safeInvestmentDeduction(row.investmentDeduction)!.failedConditions.join("، ")}`}
-                    </p>
-                  )}
+                  <div className="mt-2 flex items-center justify-between text-xs">
+                    <label className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={row.reviewed}
+                        onChange={(e) => patch(row.id, { reviewed: e.target.checked })}
+                      />
+                      راجعه المختص
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
+                      className="text-red-700"
+                    >
+                      حذف البند {index + 1}
+                    </button>
+                  </div>
                 </div>
-              )}
-              <div className="mt-2 flex items-center justify-between text-xs">
-                <label className="inline-flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={row.reviewed}
-                    onChange={(e) => patch(row.id, { reviewed: e.target.checked })}
-                  />
-                  راجعه المختص
-                </label>
-                <button
-                  type="button"
-                  onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
-                  className="text-red-700"
-                >
-                  حذف البند {index + 1}
-                </button>
-              </div>
+              ))}
             </div>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() =>
-            onChange([
-              ...rows,
-              {
-                id: uid(),
-                rule: "liability",
-                amount: "0.00",
-                accountId: "",
-                evidence: "",
-                reviewed: false,
-                liabilityAddition: { ...EMPTY_LIABILITY_ADDITION },
-              },
-            ])
-          }
-          className="mt-3 rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold"
-        >
-          + إضافة بند للورقة
-        </button>
+            <button
+              type="button"
+              onClick={() =>
+                onChange([
+                  ...rows,
+                  {
+                    id: uid(),
+                    rule: "liability",
+                    amount: "0.00",
+                    accountId: "",
+                    evidence: "",
+                    reviewed: false,
+                    liabilityAddition: { ...EMPTY_LIABILITY_ADDITION },
+                  },
+                ])
+              }
+              className="mt-3 rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold"
+            >
+              + إضافة بند للورقة
+            </button>
+          </>
+        )}
       </Card>
       <Card title="مطابقة حسابية أولية وحالة الأدلة">
         {error ? (
@@ -3470,15 +3672,32 @@ function ZakatTab({
         ) : (
           paper && (
             <>
-              <Row name="حقوق الملكية وفق القائمة" amount={paper.equity} />
-              <Row
-                name="صافي الربح/الخسارة الدفتري بعد الزكاة والضريبة"
-                amount={paper.bookResult}
-              />
-              <Row name="صافي تسويات نتيجة النشاط" amount={paper.profitAdjustment} />
-              <Row name="صافي الربح/الخسارة المعدل الأولي" amount={paper.adjustedResult} strong />
-              <Row name="مجموع بنود الإضافة المدخلة" amount={paper.additions} />
-              <Row name="مجموع بنود الحسم المدخلة" amount={-paper.deductions} />
+              {paper.calculationMode === "finance" ? (
+                <>
+                  <Row name="حقوق الملكية وفق القائمة" amount={paper.financeActivity.equity} />
+                  <Row
+                    name="صافي الربح قبل أثر مخصص الزكاة"
+                    amount={paper.financeActivity.netProfitBeforeZakat}
+                  />
+                  <Row name="إجمالي الربح" amount={paper.financeActivity.grossProfit} />
+                </>
+              ) : (
+                <>
+                  <Row name="حقوق الملكية وفق القائمة" amount={paper.equity} />
+                  <Row
+                    name="صافي الربح/الخسارة الدفتري بعد الزكاة والضريبة"
+                    amount={paper.bookResult}
+                  />
+                  <Row name="صافي تسويات نتيجة النشاط" amount={paper.profitAdjustment} />
+                  <Row
+                    name="صافي الربح/الخسارة المعدل الأولي"
+                    amount={paper.adjustedResult}
+                    strong
+                  />
+                  <Row name="مجموع بنود الإضافة المدخلة" amount={paper.additions} />
+                  <Row name="مجموع بنود الحسم المدخلة" amount={-paper.deductions} />
+                </>
+              )}
               <p className="py-2 text-xs text-slate-600">
                 نسبة الزكاة للفترة:{" "}
                 {(paper.rate * 100).toLocaleString("ar-SA", {
@@ -3491,69 +3710,126 @@ function ZakatTab({
                   : " (سنة هجرية كاملة)"}
               </p>
               <Row
-                name="نتيجة الجمع الأولي — ليست الوعاء النظامي"
+                name={
+                  paper.calculationMode === "finance"
+                    ? "الوعاء وفق معادلة المادة 67 قبل الحدود"
+                    : "نتيجة الجمع الأولي — ليست الوعاء النظامي"
+                }
                 amount={paper.rawSubtotal}
                 strong
               />
-              <div className="mt-4 rounded-lg border border-slate-200 p-3 text-xs">
-                <p className="mb-2 font-bold">اختبار تنسيب الالتزامات غير المتداولة — المادة 25</p>
-                <Row
-                  name="إجمالي الأصول غير المتداولة"
-                  amount={paper.liabilityAllocation.nonCurrentAssets}
-                />
-                <Row
-                  name="الحسميات غير المتداولة المؤهلة أولياً"
-                  amount={paper.liabilityAllocation.eligibleNonCurrentDeductions}
-                />
-                <Row
-                  name="التزامات مستبعدة بالتنسيب"
-                  amount={-paper.liabilityAllocation.excludedLiabilities}
-                />
-                <Row
-                  name="الحد الأقصى الأولي لإضافة الالتزامات"
-                  amount={paper.liabilityAllocation.maximumLiabilityAddition}
-                  strong
-                />
-                <Row
-                  name="إضافات الالتزامات المدخلة"
-                  amount={paper.liabilityAllocation.enteredLiabilityAddition}
-                />
-                <Row
-                  name="حسميات الأصول المتداولة"
-                  amount={paper.liabilityAllocation.currentAssetDeductions}
-                />
-                <Row
-                  name="إضافة الالتزامات المتداولة التلقائية"
-                  amount={paper.liabilityAllocation.automaticCurrentLiabilityAddition}
-                />
-                <Row
-                  name="إضافات الالتزامات المقبولة في الحساب الأولي"
-                  amount={paper.liabilityAllocation.allowedLiabilityAddition}
-                />
-              </div>
-              <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-xs">
-                <p className="mb-2 font-bold text-blue-900">
-                  اختبار الحدين الأدنى والأعلى — المادتان 27 و28
-                </p>
-                <Row name="الوعاء قبل الحدين" amount={paper.baseLimits.calculatedBase} />
-                <Row name="الأصول غير المحسومة" amount={paper.baseLimits.nonDeductedAssets} />
-                <Row
-                  name="الوعاء البديل للحد الأدنى"
-                  amount={paper.baseLimits.minimumAlternative}
-                />
-                <Row
-                  name={`الوعاء بعد الحد الأدنى${paper.baseLimits.minimumApplied ? " — مطبق" : ""}`}
-                  amount={paper.baseLimits.afterMinimum}
-                />
-                <Row name="الحد الأعلى للوعاء" amount={paper.baseLimits.upperLimit} />
-                <Row
-                  name={`الوعاء الأولي بعد الحدين${
-                    paper.baseLimits.upperLimitApplied ? " — طُبق الحد الأعلى" : ""
-                  }`}
-                  amount={paper.baseLimits.preliminaryBase}
-                  strong
-                />
-              </div>
+              {paper.calculationMode === "standard" ? (
+                <>
+                  <div className="mt-4 rounded-lg border border-slate-200 p-3 text-xs">
+                    <p className="mb-2 font-bold">
+                      اختبار تنسيب الالتزامات غير المتداولة — المادة 25
+                    </p>
+                    <Row
+                      name="إجمالي الأصول غير المتداولة"
+                      amount={paper.liabilityAllocation.nonCurrentAssets}
+                    />
+                    <Row
+                      name="الحسميات غير المتداولة المؤهلة أولياً"
+                      amount={paper.liabilityAllocation.eligibleNonCurrentDeductions}
+                    />
+                    <Row
+                      name="التزامات مستبعدة بالتنسيب"
+                      amount={-paper.liabilityAllocation.excludedLiabilities}
+                    />
+                    <Row
+                      name="الحد الأقصى الأولي لإضافة الالتزامات"
+                      amount={paper.liabilityAllocation.maximumLiabilityAddition}
+                      strong
+                    />
+                    <Row
+                      name="إضافات الالتزامات المدخلة"
+                      amount={paper.liabilityAllocation.enteredLiabilityAddition}
+                    />
+                    <Row
+                      name="حسميات الأصول المتداولة"
+                      amount={paper.liabilityAllocation.currentAssetDeductions}
+                    />
+                    <Row
+                      name="إضافة الالتزامات المتداولة التلقائية"
+                      amount={paper.liabilityAllocation.automaticCurrentLiabilityAddition}
+                    />
+                    <Row
+                      name="إضافات الالتزامات المقبولة في الحساب الأولي"
+                      amount={paper.liabilityAllocation.allowedLiabilityAddition}
+                    />
+                  </div>
+                  <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50/40 p-3 text-xs">
+                    <p className="mb-2 font-bold text-blue-900">
+                      اختبار الحدين الأدنى والأعلى — المادتان 27 و28
+                    </p>
+                    <Row name="الوعاء قبل الحدين" amount={paper.baseLimits.calculatedBase} />
+                    <Row name="الأصول غير المحسومة" amount={paper.baseLimits.nonDeductedAssets} />
+                    <Row
+                      name="الوعاء البديل للحد الأدنى"
+                      amount={paper.baseLimits.minimumAlternative}
+                    />
+                    <Row
+                      name={`الوعاء بعد الحد الأدنى${paper.baseLimits.minimumApplied ? " — مطبق" : ""}`}
+                      amount={paper.baseLimits.afterMinimum}
+                    />
+                    <Row name="الحد الأعلى للوعاء" amount={paper.baseLimits.upperLimit} />
+                    <Row
+                      name={`الوعاء الأولي بعد الحدين${
+                        paper.baseLimits.upperLimitApplied ? " — طُبق الحد الأعلى" : ""
+                      }`}
+                      amount={paper.baseLimits.preliminaryBase}
+                      strong
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="mt-4 rounded-lg border border-cyan-200 bg-cyan-50/40 p-3 text-xs">
+                  <p className="mb-2 font-bold text-cyan-950">
+                    احتساب أنشطة التمويل — المواد 67–72
+                  </p>
+                  <Row name="حقوق الملكية" amount={paper.financeActivity.equity} />
+                  <Row name="مصادر الأموال الأخرى" amount={paper.financeActivity.otherSources} />
+                  <Row
+                    name="إجمالي مصادر الأموال — المادة 68"
+                    amount={paper.financeActivity.sourcesOfFunds}
+                    strong
+                  />
+                  <Row name="إجمالي الأصول" amount={paper.financeActivity.totalAssets} />
+                  <Row
+                    name="الأصول غير الزكوية والمزكاة — المادة 70"
+                    amount={-paper.financeActivity.nonZakatAssets}
+                  />
+                  <Row
+                    name="الأصول الزكوية — المادة 69"
+                    amount={paper.financeActivity.zakatAssets}
+                  />
+                  <p className="py-2 text-slate-600">
+                    نسبة الأصول الزكوية:{" "}
+                    {(paper.financeActivity.zakatAssetRatio * 100).toLocaleString("ar-SA", {
+                      maximumFractionDigits: 6,
+                    })}
+                    %
+                  </p>
+                  <Row name="الوعاء وفق معادلة المادة 67" amount={paper.financeActivity.rawBase} />
+                  {paper.financeActivity.minimumBase !== null && (
+                    <Row
+                      name={`الحد الأدنى — المادة 71${paper.financeActivity.minimumApplied ? " (مطبق)" : ""}`}
+                      amount={paper.financeActivity.minimumBase}
+                    />
+                  )}
+                  {paper.financeActivity.maximumBase !== null && (
+                    <Row
+                      name={`الحد الأعلى — المادة 71${paper.financeActivity.maximumApplied ? " (مطبق)" : ""}`}
+                      amount={paper.financeActivity.maximumBase}
+                    />
+                  )}
+                  <Row
+                    name="الوعاء بعد حدود أنشطة التمويل"
+                    amount={paper.financeActivity.finalBase}
+                    strong
+                  />
+                </div>
+              )}
               <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 text-xs">
                 <p className="mb-2 font-bold text-indigo-950">توزيع الوعاء حسب الملكية</p>
                 <Row
@@ -3592,7 +3868,11 @@ function ZakatTab({
                 </div>
                 {paper.auditTrail.length === 0 ? (
                   <p className="rounded-lg bg-white p-3 text-slate-500">
-                    أضف بنود ورقة الزكاة ليظهر تقرير التدقيق التفصيلي.
+                    {paper.calculationMode === "finance"
+                      ? paper.financeActivity.accepted
+                        ? "اكتملت مراجعة مدخلات مصادر الأموال والأصول التمويلية وفق المواد 67–70."
+                        : `نواقص مسار التمويل: ${paper.financeActivity.failedConditions.join("؛ ")}`
+                      : "أضف بنود ورقة الزكاة ليظهر تقرير التدقيق التفصيلي."}
                   </p>
                 ) : (
                   <div className="space-y-3">
