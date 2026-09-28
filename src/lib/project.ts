@@ -11,6 +11,7 @@ import {
   DEFAULT_FINANCE_ACTIVITY,
   DEFAULT_ESTIMATED_ACTIVITY,
   DEFAULT_CONSOLIDATED_FILING,
+  DEFAULT_MERGER_DETAILS,
   DEFAULT_ZAKAT_CERTIFICATION,
   CONSOLIDATED_ELIMINATION_CATEGORIES,
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
@@ -34,7 +35,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 19;
+  schemaVersion: 20;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -135,6 +136,29 @@ function validConsolidatedFiling(value: unknown): boolean {
   );
 }
 
+function validMergerDetails(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value["parties"])) return false;
+  return (
+    ["newEntity", "acquisition"].includes(String(value["transactionType"])) &&
+    typeof value["effectiveDate"] === "string" &&
+    typeof value["legalReference"] === "string" &&
+    value["parties"].every(
+      (party: unknown) =>
+        record(party) &&
+        typeof party["id"] === "string" &&
+        typeof party["name"] === "string" &&
+        typeof party["registrationNumber"] === "string" &&
+        ["acquirer", "predecessor"].includes(String(party["role"])) &&
+        typeof party["lastFiledReturnDate"] === "string",
+    ) &&
+    typeof value["newEntityDocumentsVerified"] === "boolean" &&
+    typeof value["fiscalYearVerified"] === "boolean" &&
+    typeof value["lastReturnVerified"] === "boolean" &&
+    typeof value["balancesTransferredAndReconciled"] === "boolean" &&
+    typeof value["ownershipAtYearEndReviewed"] === "boolean"
+  );
+}
+
 export function validateProject(company: CompanyProfile, accounts: Account[]): void {
   if (!company.name.trim()) throw new Error("اسم المنشأة مطلوب");
   if (!validDate(company.periodStart) || !validDate(company.periodEnd))
@@ -176,7 +200,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 19,
+    schemaVersion: 20,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -213,6 +237,10 @@ export function createProjectSnapshot(
           ...elimination,
         })),
       },
+      mergerDetails: {
+        ...zakatProfile.mergerDetails,
+        parties: zakatProfile.mergerDetails.parties.map((party) => ({ ...party })),
+      },
     },
     zakatCertification: { ...zakatCertification },
   };
@@ -222,7 +250,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].includes(
       value["schemaVersion"] as number,
     ) ||
     !record(value["company"]) ||
@@ -451,6 +479,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const sourceConsolidatedFiling = record(sourceProfile)
     ? sourceProfile["consolidatedFiling"]
     : null;
+  const sourceMergerDetails = record(sourceProfile) ? sourceProfile["mergerDetails"] : null;
   const profile: unknown = record(sourceProfile)
     ? {
         ...DEFAULT_ZAKAT_PROFILE,
@@ -485,6 +514,15 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
                 : [],
             }
           : DEFAULT_CONSOLIDATED_FILING,
+        mergerDetails: record(sourceMergerDetails)
+          ? {
+              ...DEFAULT_MERGER_DETAILS,
+              ...sourceMergerDetails,
+              parties: Array.isArray(sourceMergerDetails["parties"])
+                ? sourceMergerDetails["parties"]
+                : [],
+            }
+          : DEFAULT_MERGER_DETAILS,
       }
     : sourceProfile;
   if (
@@ -501,6 +539,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     !validFinanceActivity(profile["financeActivity"]) ||
     !validEstimatedActivity(profile["estimatedActivity"]) ||
     !validConsolidatedFiling(profile["consolidatedFiling"]) ||
+    !validMergerDetails(profile["mergerDetails"]) ||
     !["standalone", "consolidated"].includes(String(profile["filing"])) ||
     !["normal", "first", "final", "merger"].includes(String(profile["periodKind"])) ||
     !["gregorian", "hijri"].includes(String(profile["yearBasis"]))

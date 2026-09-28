@@ -32,6 +32,7 @@ import {
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
   DEFAULT_CONSOLIDATED_FILING,
+  DEFAULT_MERGER_DETAILS,
   EMPTY_ARTICLE_60,
   EMPTY_ARTICLE_61,
   EMPTY_ARTICLE_64,
@@ -86,6 +87,7 @@ import {
   type EstimatedActivityDetails,
   type ConsolidatedGroupMember,
   type ConsolidatedElimination,
+  type MergerParty,
   type FixedAssetDeductionDetails,
   type FinanceNonZakatAssetField,
   type FinanceSourceField,
@@ -453,6 +455,7 @@ export function QawaemDashboard() {
                   financeActivity: zakatPaper.financeActivity,
                   estimatedActivity: zakatPaper.estimatedActivity,
                   consolidatedFiling: zakatPaper.consolidatedFiling,
+                  merger: zakatPaper.merger,
                 }
               : null
           }
@@ -1802,6 +1805,16 @@ function ZakatTab({
         ),
       },
     });
+  const updateMergerParty = (id: string, changes: Partial<MergerParty>) =>
+    onProfileChange({
+      ...profile,
+      mergerDetails: {
+        ...profile.mergerDetails,
+        parties: profile.mergerDetails.parties.map((party) =>
+          party.id === id ? { ...party, ...changes } : party,
+        ),
+      },
+    });
   return (
     <div className="space-y-4">
       <Card title="نطاق المكلف والفترة" badge="يحدد مسار القواعد">
@@ -1907,9 +1920,37 @@ function ZakatTab({
           <ProfileSelect
             label="حالة الفترة"
             value={profile.periodKind}
-            onChange={(value) =>
-              onProfileChange({ ...profile, periodKind: value as ZakatProfile["periodKind"] })
-            }
+            onChange={(value) => {
+              const periodKind = value as ZakatProfile["periodKind"];
+              const needsParties =
+                periodKind === "merger" && profile.mergerDetails.parties.length === 0;
+              onProfileChange({
+                ...profile,
+                periodKind,
+                mergerDetails: needsParties
+                  ? {
+                      ...DEFAULT_MERGER_DETAILS,
+                      effectiveDate: company.periodStart,
+                      parties: [
+                        {
+                          id: uid(),
+                          name: company.name,
+                          registrationNumber: company.crNumber,
+                          role: "predecessor",
+                          lastFiledReturnDate: "",
+                        },
+                        {
+                          id: uid(),
+                          name: "",
+                          registrationNumber: "",
+                          role: "predecessor",
+                          lastFiledReturnDate: "",
+                        },
+                      ],
+                    }
+                  : profile.mergerDetails,
+              });
+            }}
             options={[
               ["normal", "عادية"],
               ["first", "أول نشاط"],
@@ -2003,6 +2044,231 @@ function ZakatTab({
                 </p>
               );
             })()}
+          </div>
+        )}
+        {profile.periodKind === "merger" && (
+          <div className="mt-4 space-y-4 rounded-xl border border-cyan-200 bg-cyan-50/40 p-4">
+            <div>
+              <p className="text-sm font-bold text-cyan-950">معالجة الاندماج — المادة 14</p>
+              <p className="mt-1 text-xs text-slate-600">
+                يحدد نوع العملية ما إذا كانت الفترة تحتسب سنة أو سنتين كاملتين، أو تتبع السنة
+                المالية للمكلف المستحوذ.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <ProfileSelect
+                label="نوع الاندماج"
+                value={profile.mergerDetails.transactionType}
+                onChange={(value) => {
+                  const transactionType = value as "newEntity" | "acquisition";
+                  onProfileChange({
+                    ...profile,
+                    mergerDetails: {
+                      ...profile.mergerDetails,
+                      transactionType,
+                      parties: profile.mergerDetails.parties.map((party, index) => ({
+                        ...party,
+                        role:
+                          transactionType === "acquisition" && index === 0
+                            ? "acquirer"
+                            : "predecessor",
+                        lastFiledReturnDate:
+                          transactionType === "acquisition" && index === 0
+                            ? party.lastFiledReturnDate
+                            : "",
+                      })),
+                    },
+                  });
+                }}
+                options={[
+                  ["newEntity", "كيان جديد"],
+                  ["acquisition", "استحواذ مكلف على آخر"],
+                ]}
+              />
+              <label className="text-xs font-semibold">
+                تاريخ نفاذ الاندماج
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={profile.mergerDetails.effectiveDate}
+                  onChange={(event) =>
+                    onProfileChange({
+                      ...profile,
+                      mergerDetails: {
+                        ...profile.mergerDetails,
+                        effectiveDate: event.target.value,
+                      },
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border p-2"
+                />
+              </label>
+              <label className="text-xs font-semibold">
+                مرجع قرار/عقد الاندماج
+                <input
+                  value={profile.mergerDetails.legalReference}
+                  onChange={(event) =>
+                    onProfileChange({
+                      ...profile,
+                      mergerDetails: {
+                        ...profile.mergerDetails,
+                        legalReference: event.target.value,
+                      },
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border p-2"
+                  placeholder="رقم القرار وتاريخه أو شهادة النفاذ"
+                />
+              </label>
+            </div>
+            <div className="space-y-2">
+              {profile.mergerDetails.parties.map((party, index) => (
+                <div
+                  key={party.id}
+                  className="grid gap-2 rounded-lg border bg-white p-3 sm:grid-cols-2 lg:grid-cols-5"
+                >
+                  <label className="text-xs font-semibold">
+                    اسم الطرف
+                    <input
+                      value={party.name}
+                      onChange={(event) =>
+                        updateMergerParty(party.id, { name: event.target.value })
+                      }
+                      className="mt-1 w-full rounded-lg border p-2"
+                    />
+                  </label>
+                  <label className="text-xs font-semibold">
+                    السجل/التسجيل
+                    <input
+                      dir="ltr"
+                      value={party.registrationNumber}
+                      onChange={(event) =>
+                        updateMergerParty(party.id, { registrationNumber: event.target.value })
+                      }
+                      className="mt-1 w-full rounded-lg border p-2"
+                    />
+                  </label>
+                  <ProfileSelect
+                    label="الدور"
+                    value={party.role}
+                    disabled={profile.mergerDetails.transactionType === "newEntity"}
+                    onChange={(value) =>
+                      updateMergerParty(party.id, {
+                        role: value as MergerParty["role"],
+                        lastFiledReturnDate: value === "acquirer" ? party.lastFiledReturnDate : "",
+                      })
+                    }
+                    options={[
+                      ["acquirer", "مكلف مستحوذ"],
+                      ["predecessor", "مكلف مندمج/سابق"],
+                    ]}
+                  />
+                  <label className="text-xs font-semibold">
+                    آخر إقرار للمستحوذ
+                    <input
+                      type="date"
+                      dir="ltr"
+                      disabled={party.role !== "acquirer"}
+                      value={party.lastFiledReturnDate}
+                      onChange={(event) =>
+                        updateMergerParty(party.id, { lastFiledReturnDate: event.target.value })
+                      }
+                      className="mt-1 w-full rounded-lg border p-2 disabled:bg-slate-100"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={profile.mergerDetails.parties.length <= 2}
+                    onClick={() =>
+                      onProfileChange({
+                        ...profile,
+                        mergerDetails: {
+                          ...profile.mergerDetails,
+                          parties: profile.mergerDetails.parties.filter(
+                            (item) => item.id !== party.id,
+                          ),
+                        },
+                      })
+                    }
+                    className="self-end rounded-lg border px-3 py-2 text-xs text-rose-700 disabled:opacity-40"
+                  >
+                    حذف الطرف {index + 1}
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  onProfileChange({
+                    ...profile,
+                    mergerDetails: {
+                      ...profile.mergerDetails,
+                      parties: [
+                        ...profile.mergerDetails.parties,
+                        {
+                          id: uid(),
+                          name: "",
+                          registrationNumber: "",
+                          role: "predecessor",
+                          lastFiledReturnDate: "",
+                        },
+                      ],
+                    },
+                  })
+                }
+                className="rounded-lg border border-cyan-300 bg-white px-3 py-2 text-xs font-bold text-cyan-900"
+              >
+                إضافة طرف اندماج
+              </button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {(
+                [
+                  ["newEntityDocumentsVerified", "تم التحقق من نشأة الكيان الجديد ومستندات النفاذ"],
+                  ["fiscalYearVerified", "تم التحقق من السنة المالية للكيان الجديد"],
+                  ["lastReturnVerified", "تم التحقق من آخر إقرار للمكلف المستحوذ"],
+                  ["balancesTransferredAndReconciled", "تمت مطابقة الأرصدة المنقولة والإقفالات"],
+                  ["ownershipAtYearEndReviewed", "تمت مراجعة الملكية في نهاية الفترة"],
+                ] as const
+              ).map(([key, label]) => {
+                const disabled =
+                  (key === "lastReturnVerified" &&
+                    profile.mergerDetails.transactionType !== "acquisition") ||
+                  ((key === "newEntityDocumentsVerified" || key === "fiscalYearVerified") &&
+                    profile.mergerDetails.transactionType !== "newEntity");
+                return (
+                  <label
+                    key={key}
+                    className="flex items-start gap-2 rounded-lg border bg-white p-2 text-xs"
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={disabled}
+                      checked={disabled ? false : profile.mergerDetails[key]}
+                      onChange={(event) =>
+                        onProfileChange({
+                          ...profile,
+                          mergerDetails: {
+                            ...profile.mergerDetails,
+                            [key]: event.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    <span>{label}</span>
+                  </label>
+                );
+              })}
+            </div>
+            {paper && (
+              <p
+                className={`rounded-lg p-3 text-xs font-semibold ${paper.merger.accepted ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}
+              >
+                {paper.merger.accepted
+                  ? `المعالجة مكتملة مبدئياً: ${paper.merger.statutoryYears} سنة نظامية، ومعدل ${(paper.merger.effectiveRate * 100).toFixed(6)}%.`
+                  : paper.merger.failedConditions.join(" · ")}
+              </p>
+            )}
           </div>
         )}
         {profile.filing === "consolidated" && (

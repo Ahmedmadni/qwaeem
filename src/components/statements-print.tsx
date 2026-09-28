@@ -31,6 +31,7 @@ import {
   financeActivityAssessment,
   estimatedActivityAssessment,
   consolidatedFilingAssessment,
+  mergerAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
   liabilityAdditionAssessment,
@@ -267,6 +268,7 @@ export interface ZakatPrintSummary {
   financeActivity: ReturnType<typeof financeActivityAssessment>;
   estimatedActivity: ReturnType<typeof estimatedActivityAssessment>;
   consolidatedFiling: ReturnType<typeof consolidatedFilingAssessment>;
+  merger: ReturnType<typeof mergerAssessment>;
 }
 
 export const StatementsPrint = forwardRef<
@@ -547,6 +549,61 @@ export const StatementsPrint = forwardRef<
               </tr>
             </tbody>
           </table>
+        )}
+        {zakatProfile.periodKind === "merger" && (
+          <>
+            <h3 style={{ fontSize: 14 }}>معالجة الاندماج — المادة 14</h3>
+            <table style={table}>
+              <tbody>
+                <tr>
+                  <td style={strongTd}>نوع العملية</td>
+                  <td style={td}>
+                    {zakatProfile.mergerDetails.transactionType === "newEntity"
+                      ? "اندماج منشئ لكيان جديد"
+                      : "استحواذ مكلف على مكلف آخر"}
+                  </td>
+                  <td style={strongTd}>تاريخ النفاذ</td>
+                  <td style={td}>{zakatProfile.mergerDetails.effectiveDate || "—"}</td>
+                </tr>
+                <tr>
+                  <td style={strongTd}>السنوات النظامية المحتسبة</td>
+                  <td style={num}>{zakatSummary?.merger.statutoryYears ?? 0}</td>
+                  <td style={strongTd}>المعدل الفعلي</td>
+                  <td style={num}>
+                    {((zakatSummary?.merger.effectiveRate ?? 0) * 100).toFixed(6)}%
+                  </td>
+                </tr>
+                <tr>
+                  <td style={strongTd}>مرجع الاندماج</td>
+                  <td style={td} colSpan={3}>
+                    {zakatProfile.mergerDetails.legalReference || "—"}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <table style={table}>
+              <thead>
+                <tr>
+                  <th style={th}>الطرف</th>
+                  <th style={th}>السجل/التسجيل</th>
+                  <th style={th}>الدور</th>
+                  <th style={th}>آخر إقرار</th>
+                </tr>
+              </thead>
+              <tbody>
+                {zakatProfile.mergerDetails.parties.map((party) => (
+                  <tr key={party.id}>
+                    <td style={td}>{party.name || "—"}</td>
+                    <td style={td}>{party.registrationNumber || "—"}</td>
+                    <td style={td}>
+                      {party.role === "acquirer" ? "مكلف مستحوذ" : "مكلف مندمج/سابق"}
+                    </td>
+                    <td style={td}>{party.lastFiledReturnDate || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
         {zakatProfile.filing === "consolidated" && (
           <>

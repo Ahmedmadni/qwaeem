@@ -710,6 +710,38 @@ export const DEFAULT_CONSOLIDATED_FILING: ConsolidatedFilingDetails = {
   evidence: "",
 };
 
+export interface MergerParty {
+  id: string;
+  name: string;
+  registrationNumber: string;
+  role: "acquirer" | "predecessor";
+  lastFiledReturnDate: string;
+}
+
+export interface MergerDetails {
+  transactionType: "newEntity" | "acquisition";
+  effectiveDate: string;
+  legalReference: string;
+  parties: MergerParty[];
+  newEntityDocumentsVerified: boolean;
+  fiscalYearVerified: boolean;
+  lastReturnVerified: boolean;
+  balancesTransferredAndReconciled: boolean;
+  ownershipAtYearEndReviewed: boolean;
+}
+
+export const DEFAULT_MERGER_DETAILS: MergerDetails = {
+  transactionType: "newEntity",
+  effectiveDate: "",
+  legalReference: "",
+  parties: [],
+  newEntityDocumentsVerified: false,
+  fiscalYearVerified: false,
+  lastReturnVerified: false,
+  balancesTransferredAndReconciled: false,
+  ownershipAtYearEndReviewed: false,
+};
+
 export interface ZakatProfile {
   method: "accounts" | "estimated";
   activity: "standard" | "finance";
@@ -723,6 +755,7 @@ export interface ZakatProfile {
   financeActivity: FinanceActivityDetails;
   estimatedActivity: EstimatedActivityDetails;
   consolidatedFiling: ConsolidatedFilingDetails;
+  mergerDetails: MergerDetails;
   filing: "standalone" | "consolidated";
   periodKind: "normal" | "first" | "final" | "merger";
   yearBasis: "gregorian" | "hijri";
@@ -749,6 +782,7 @@ export const DEFAULT_ZAKAT_PROFILE: ZakatProfile = {
     members: [],
     eliminations: [],
   },
+  mergerDetails: { ...DEFAULT_MERGER_DETAILS, parties: [] },
   filing: "standalone",
   periodKind: "normal",
   yearBasis: "gregorian",
@@ -964,6 +998,98 @@ export function consolidatedFilingAssessment(details: ConsolidatedFilingDetails)
   };
 }
 
+export function mergerAssessment(
+  details: MergerDetails,
+  company: CompanyProfile,
+  yearBasis: ZakatProfile["yearBasis"],
+  days: number,
+) {
+  const failedConditions: string[] = [];
+  const ids = new Set<string>();
+  const registrations = new Set<string>();
+  if (details.parties.length < 2) failedConditions.push("يجب إدراج طرفي اندماج على الأقل");
+  if (!validReviewDate(details.effectiveDate)) failedConditions.push("تاريخ نفاذ الاندماج مطلوب");
+  else if (details.effectiveDate < company.periodStart || details.effectiveDate > company.periodEnd)
+    failedConditions.push("تاريخ نفاذ الاندماج يجب أن يقع داخل الفترة المالية");
+  if (!details.legalReference.trim())
+    failedConditions.push("مرجع قرار الاندماج وعقده أو شهادة نفاذه مطلوب");
+  details.parties.forEach((party, index) => {
+    const label = party.name.trim() || `الطرف رقم ${index + 1}`;
+    if (!party.id || ids.has(party.id)) failedConditions.push(`معرّف ${label} فارغ أو مكرر`);
+    ids.add(party.id);
+    if (!party.name.trim()) failedConditions.push(`اسم الطرف رقم ${index + 1} مطلوب`);
+    if (!party.registrationNumber.trim()) failedConditions.push(`رقم تسجيل ${label} مطلوب`);
+    else if (registrations.has(party.registrationNumber.trim()))
+      failedConditions.push(`رقم تسجيل ${label} مكرر`);
+    registrations.add(party.registrationNumber.trim());
+  });
+  const acquirers = details.parties.filter((party) => party.role === "acquirer");
+  const predecessors = details.parties.filter((party) => party.role === "predecessor");
+  if (details.transactionType === "newEntity") {
+    if (acquirers.length)
+      failedConditions.push("الكيان الجديد لا يصنف أحد الأطراف السابقة كمكلف مستحوذ");
+    if (predecessors.length !== details.parties.length)
+      failedConditions.push("جميع أطراف الاندماج المنشئ لكيان جديد يجب تصنيفهم كسابقين");
+    if (!details.newEntityDocumentsVerified)
+      failedConditions.push("التحقق من نشأة كيان جديد ومستندات النفاذ مطلوب");
+    if (!details.fiscalYearVerified)
+      failedConditions.push("التحقق من بداية ونهاية السنة المالية للكيان الجديد مطلوب");
+    if (validReviewDate(details.effectiveDate) && details.effectiveDate !== company.periodStart)
+      failedConditions.push("بداية الفترة المالية للكيان الجديد يجب أن تطابق تاريخ نفاذ الاندماج");
+  } else {
+    if (acquirers.length !== 1)
+      failedConditions.push("الاندماج بطريق الاستحواذ يتطلب مكلفاً مستحوذاً واحداً");
+    if (!predecessors.length) failedConditions.push("يجب إدراج مكلف مندمج واحد على الأقل");
+    const acquirer = acquirers[0];
+    if (!acquirer || !validReviewDate(acquirer.lastFiledReturnDate))
+      failedConditions.push("تاريخ آخر إقرار للمكلف المستحوذ مطلوب");
+    else if (
+      validReviewDate(details.effectiveDate) &&
+      acquirer.lastFiledReturnDate > details.effectiveDate
+    )
+      failedConditions.push("تاريخ آخر إقرار للمستحوذ لا يجوز أن يلي تاريخ نفاذ الاندماج");
+    if (!details.lastReturnVerified)
+      failedConditions.push("التحقق من آخر إقرار مقدم للهيئة للمكلف المستحوذ مطلوب");
+  }
+  if (!details.balancesTransferredAndReconciled)
+    failedConditions.push("مطابقة الأرصدة المنقولة وإقفال حسابات الأطراف مطلوبة");
+  if (!details.ownershipAtYearEndReviewed)
+    failedConditions.push("مراجعة الملكية الخاضعة في نهاية الفترة بعد الاندماج مطلوبة");
+  const periodStart = new Date(`${company.periodStart}T00:00:00Z`);
+  const nextGregorianAnniversary = Date.UTC(
+    periodStart.getUTCFullYear() + 1,
+    periodStart.getUTCMonth(),
+    periodStart.getUTCDate(),
+  );
+  const gregorianYearDays = Math.round(
+    (nextGregorianAnniversary - periodStart.getTime()) / 86_400_000,
+  );
+  const standardYearDays = yearBasis === "hijri" ? 354 : gregorianYearDays;
+  const statutoryYears = details.transactionType === "newEntity" && days > standardYearDays ? 2 : 1;
+  const rateNumerator =
+    details.transactionType === "newEntity"
+      ? yearBasis === "hijri"
+        ? 25 * statutoryYears
+        : 25 * 365 * statutoryYears
+      : 25 * days;
+  const rateDenominator =
+    details.transactionType === "newEntity" && yearBasis === "hijri" ? 1_000 : 354_000;
+  return {
+    accepted: failedConditions.length === 0,
+    failedConditions,
+    transactionType: details.transactionType,
+    partyCount: details.parties.length,
+    statutoryYears,
+    standardYearDays,
+    periodClassification:
+      days < standardYearDays ? "short" : days > standardYearDays ? "long" : "normal",
+    rateNumerator,
+    rateDenominator,
+    effectiveRate: rateNumerator / rateDenominator,
+    acquirer: acquirers[0] ?? null,
+  };
+}
+
 export function zakatScope(profile: ZakatProfile, days: number) {
   const blockers: string[] = [];
   const ownership = ownershipAssessment(profile);
@@ -976,7 +1102,6 @@ export function zakatScope(profile: ZakatProfile, days: number) {
     blockers.push(
       `بيانات الإقرار الموحد غير مكتملة: ${consolidatedFiling.failedConditions.join("، ")}`,
     );
-  if (profile.periodKind === "merger") blockers.push("فترة الاندماج تحتاج معالجة المادة 14");
   const finalShortPeriodNotSubject = profile.periodKind === "final" && days < 354;
   const firstShortEstimatedPeriodNotSubject =
     profile.method === "estimated" && profile.periodKind === "first" && days < 354;
@@ -1843,8 +1968,15 @@ export function zakatWorkpaper(
     profile.method === "estimated" || profile.activity === "finance" ? [] : rows;
   const days = financialPeriodDays(company);
   const scope = zakatScope(profile, days);
-  const effectiveRate = scope.shortPeriodNotSubject ? 0 : zakatRate(profile, days);
+  const merger = mergerAssessment(profile.mergerDetails, company, profile.yearBasis, days);
+  const effectiveRate = scope.shortPeriodNotSubject
+    ? 0
+    : profile.periodKind === "merger"
+      ? merger.effectiveRate
+      : zakatRate(profile, days);
   issues.push(...scope.blockers);
+  if (profile.periodKind === "merger" && !merger.accepted)
+    issues.push(`بيانات معالجة الاندماج غير مكتملة: ${merger.failedConditions.join("، ")}`);
   if (profile.filing === "consolidated" && profile.consolidatedFiling.structure === "holding") {
     const parent = profile.consolidatedFiling.members.find((member) => member.role === "parent");
     const hasFinanceSubsidiary = profile.consolidatedFiling.members.some(
@@ -1865,6 +1997,16 @@ export function zakatWorkpaper(
     warnings.push("الفترة الأولى لمكلف التقديري أقل من 354 يوماً؛ لا تخضع وفق المادة 85");
   if (profile.method === "accounts" && profile.periodKind === "first" && days < 354)
     warnings.push("الفترة الأولى الأقل من 354 يوماً تخضع وفق المادة 15/3");
+  if (profile.periodKind === "merger" && merger.transactionType === "newEntity")
+    warnings.push(
+      merger.statutoryYears === 2
+        ? "فترة الكيان الجديد أطول من سنة معيارية؛ احتسبت كسنتين كاملتين وفق المادة 14/1، ولا يطبق استثناء الفترة النهائية القصيرة"
+        : "فترة الكيان الجديد احتسبت كسنة كاملة وفق المادة 14/1، ولا يطبق استثناء الفترة النهائية القصيرة",
+    );
+  if (profile.periodKind === "merger" && merger.transactionType === "acquisition")
+    warnings.push(
+      "اتبع الاحتساب السنة المالية للمكلف المستحوذ؛ يجب مطابقة بدايتها مع آخر إقرار مقدم للهيئة وفق المادة 14/2",
+    );
   if (profile.method === "accounts" && (!trial.balanced || !assets.balanced))
     issues.push("القوائم غير متوازنة");
   if (company.periodStart < "2024-01-01")
@@ -2386,7 +2528,10 @@ export function zakatWorkpaper(
   let zakatDueCents: number | null = null;
   if (ready) {
     if (profile.method === "estimated") {
-      const calculatedEstimatedZakatCents = multiplyDivideCents(zakatShareBaseCents, 25, 1_000);
+      const calculatedEstimatedZakatCents =
+        profile.periodKind === "merger" && merger.transactionType === "newEntity"
+          ? multiplyDivideCents(zakatShareBaseCents, 25 * merger.statutoryYears, 1_000)
+          : multiplyDivideCents(zakatShareBaseCents, 25, 1_000);
       zakatDueCents = Math.max(
         calculatedEstimatedZakatCents,
         500 * 100,
@@ -2394,9 +2539,11 @@ export function zakatWorkpaper(
       );
     } else {
       zakatDueCents =
-        profile.yearBasis === "hijri" && profile.periodKind === "normal"
-          ? multiplyDivideCents(zakatShareBaseCents, 25, 1_000)
-          : multiplyDivideCents(zakatShareBaseCents, 25 * days, 354_000);
+        profile.periodKind === "merger"
+          ? multiplyDivideCents(zakatShareBaseCents, merger.rateNumerator, merger.rateDenominator)
+          : profile.yearBasis === "hijri" && profile.periodKind === "normal"
+            ? multiplyDivideCents(zakatShareBaseCents, 25, 1_000)
+            : multiplyDivideCents(zakatShareBaseCents, 25 * days, 354_000);
     }
   }
   if (
@@ -2437,6 +2584,7 @@ export function zakatWorkpaper(
     rate: effectiveRate,
     rateBasisDays:
       profile.method === "estimated" ||
+      (profile.periodKind === "merger" && profile.yearBasis === "hijri") ||
       (profile.yearBasis === "hijri" && profile.periodKind === "normal")
         ? null
         : 354,
@@ -2508,6 +2656,7 @@ export function zakatWorkpaper(
     financeActivity,
     estimatedActivity,
     consolidatedFiling: scope.consolidatedFiling,
+    merger,
     ownershipAllocation: {
       ownership: profile.ownership,
       zakatPercent: scope.ownership.zakatPercent,
