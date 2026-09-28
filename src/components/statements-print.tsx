@@ -32,6 +32,7 @@ import {
   estimatedActivityAssessment,
   consolidatedFilingAssessment,
   mergerAssessment,
+  filingComplianceAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
   liabilityAdditionAssessment,
@@ -269,6 +270,7 @@ export interface ZakatPrintSummary {
   estimatedActivity: ReturnType<typeof estimatedActivityAssessment>;
   consolidatedFiling: ReturnType<typeof consolidatedFilingAssessment>;
   merger: ReturnType<typeof mergerAssessment>;
+  filingCompliance: ReturnType<typeof filingComplianceAssessment>;
 }
 
 export const StatementsPrint = forwardRef<
@@ -706,6 +708,51 @@ export const StatementsPrint = forwardRef<
             </table>
           </>
         )}
+        <h3 style={{ fontSize: 14 }}>فحص ما قبل تقديم الإقرار</h3>
+        <table style={table}>
+          <tbody>
+            <tr>
+              <td style={strongTd}>حالة الجاهزية</td>
+              <td style={td}>
+                {zakatSummary?.filingCompliance.readyToFile ? "جاهز للتقديم" : "غير جاهز"}
+              </td>
+              <td style={strongTd}>الموعد النظامي الأولي</td>
+              <td style={td}>{zakatSummary?.filingCompliance.initialDeadline ?? "—"}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>التقديم المخطط</td>
+              <td style={td}>{zakatProfile.filingCompliance.plannedSubmissionDate || "—"}</td>
+              <td style={strongTd}>مقدم الإقرار</td>
+              <td style={td}>{zakatProfile.filingCompliance.authorizedSubmitterName || "—"}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>مرجع المرفقات</td>
+              <td style={td} colSpan={3}>
+                {zakatProfile.filingCompliance.attachmentReference || "—"}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={th}>الفحص</th>
+              <th style={th}>المادة</th>
+              <th style={th}>النتيجة</th>
+              <th style={th}>التفصيل</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(zakatSummary?.filingCompliance.checks ?? []).map((check) => (
+              <tr key={check.key}>
+                <td style={td}>{check.label}</td>
+                <td style={td}>{check.article}</td>
+                <td style={td}>{check.passed ? "مكتمل" : "غير مكتمل"}</td>
+                <td style={td}>{check.detail}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         {zakatProfile.method === "estimated" && (
           <>
             <h3 style={{ fontSize: 14 }}>احتساب المكلف التقديري — المواد 82–91</h3>

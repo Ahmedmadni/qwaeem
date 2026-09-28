@@ -1330,6 +1330,26 @@ export function exportWorkbook(
     ],
   ];
 
+  const filingComplianceRows: Row[] = [
+    ...companyRows(company, "فحص ما قبل تقديم الإقرار الزكوي"),
+    ["حالة الجاهزية", zakatPaper.filingCompliance.readyToFile ? "جاهز للتقديم" : "غير جاهز"],
+    ["الموعد النظامي الأولي", zakatPaper.filingCompliance.initialDeadline],
+    ["الموعد النهائي المستخدم", zakatPaper.filingCompliance.finalDeadline],
+    ["تاريخ التقديم المخطط", zakatProfile.filingCompliance.plannedSubmissionDate || "—"],
+    ["مقدم الإقرار المفوض", zakatProfile.filingCompliance.authorizedSubmitterName || "—"],
+    ["مرجع حزمة المرفقات", zakatProfile.filingCompliance.attachmentReference || "—"],
+    ["الفحوص الناجحة", zakatPaper.filingCompliance.passedCount],
+    ["الفحوص غير المكتملة", zakatPaper.filingCompliance.failedCount],
+    [""],
+    ["الفحص", "المادة", "النتيجة", "التفصيل"],
+    ...zakatPaper.filingCompliance.checks.map((check) => [
+      check.label,
+      check.article,
+      check.passed ? "مكتمل" : "غير مكتمل",
+      check.detail,
+    ]),
+  ];
+
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 42, 16, 16, 16]), "ميزان المراجعة");
@@ -1354,6 +1374,11 @@ export function exportWorkbook(
     );
   if (zakatProfile.periodKind === "merger")
     XLSX.utils.book_append_sheet(wb, sheetFrom(mergerRows, [42, 30, 26, 24]), "معالجة الاندماج");
+  XLSX.utils.book_append_sheet(
+    wb,
+    sheetFrom(filingComplianceRows, [48, 16, 18, 80]),
+    "فحص ما قبل التقديم",
+  );
   if (notes.length) {
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),

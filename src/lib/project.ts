@@ -12,6 +12,7 @@ import {
   DEFAULT_ESTIMATED_ACTIVITY,
   DEFAULT_CONSOLIDATED_FILING,
   DEFAULT_MERGER_DETAILS,
+  DEFAULT_FILING_COMPLIANCE,
   DEFAULT_ZAKAT_CERTIFICATION,
   CONSOLIDATED_ELIMINATION_CATEGORIES,
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
@@ -35,7 +36,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 20;
+  schemaVersion: 21;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -159,6 +160,27 @@ function validMergerDetails(value: unknown): boolean {
   );
 }
 
+function validFilingCompliance(value: unknown): boolean {
+  if (!record(value)) return false;
+  return (
+    [
+      "plannedSubmissionDate",
+      "authorityDeadline",
+      "attachmentReference",
+      "authorizedSubmitterName",
+    ].every((key) => typeof value[key] === "string") &&
+    [
+      "portalReturnReconciled",
+      "supportingDocumentsComplete",
+      "arabicDocumentsConfirmed",
+      "authorizedCapacityConfirmed",
+      "paymentReady",
+      "recordsRetentionConfirmed",
+      "accuracyRepresentationConfirmed",
+    ].every((key) => typeof value[key] === "boolean")
+  );
+}
+
 export function validateProject(company: CompanyProfile, accounts: Account[]): void {
   if (!company.name.trim()) throw new Error("اسم المنشأة مطلوب");
   if (!validDate(company.periodStart) || !validDate(company.periodEnd))
@@ -200,7 +222,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 20,
+    schemaVersion: 21,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -241,6 +263,7 @@ export function createProjectSnapshot(
         ...zakatProfile.mergerDetails,
         parties: zakatProfile.mergerDetails.parties.map((party) => ({ ...party })),
       },
+      filingCompliance: { ...zakatProfile.filingCompliance },
     },
     zakatCertification: { ...zakatCertification },
   };
@@ -250,7 +273,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].includes(
       value["schemaVersion"] as number,
     ) ||
     !record(value["company"]) ||
@@ -480,6 +503,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     ? sourceProfile["consolidatedFiling"]
     : null;
   const sourceMergerDetails = record(sourceProfile) ? sourceProfile["mergerDetails"] : null;
+  const sourceFilingCompliance = record(sourceProfile) ? sourceProfile["filingCompliance"] : null;
   const profile: unknown = record(sourceProfile)
     ? {
         ...DEFAULT_ZAKAT_PROFILE,
@@ -523,6 +547,9 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
                 : [],
             }
           : DEFAULT_MERGER_DETAILS,
+        filingCompliance: record(sourceFilingCompliance)
+          ? { ...DEFAULT_FILING_COMPLIANCE, ...sourceFilingCompliance }
+          : DEFAULT_FILING_COMPLIANCE,
       }
     : sourceProfile;
   if (
@@ -540,6 +567,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     !validEstimatedActivity(profile["estimatedActivity"]) ||
     !validConsolidatedFiling(profile["consolidatedFiling"]) ||
     !validMergerDetails(profile["mergerDetails"]) ||
+    !validFilingCompliance(profile["filingCompliance"]) ||
     !["standalone", "consolidated"].includes(String(profile["filing"])) ||
     !["normal", "first", "final", "merger"].includes(String(profile["periodKind"])) ||
     !["gregorian", "hijri"].includes(String(profile["yearBasis"]))

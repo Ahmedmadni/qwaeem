@@ -456,6 +456,7 @@ export function QawaemDashboard() {
                   estimatedActivity: zakatPaper.estimatedActivity,
                   consolidatedFiling: zakatPaper.consolidatedFiling,
                   merger: zakatPaper.merger,
+                  filingCompliance: zakatPaper.filingCompliance,
                 }
               : null
           }
@@ -2993,6 +2994,146 @@ function ZakatTab({
             الاعتماد غير مكتمل:{" "}
             {paper.readiness.missingApprovals.join(" · ") || "توجد ملاحظات مانعة"}
           </p>
+        )}
+      </Card>
+      <Card
+        title="فحص ما قبل تقديم الإقرار"
+        badge={paper?.filingCompliance.readyToFile ? "جاهز للتقديم" : "غير جاهز للتقديم"}
+      >
+        <p className="mb-3 text-xs text-slate-600">
+          بوابة مستقلة عن احتساب الزكاة وفق المواد 98 و99 و102 و110 و111. الموعد الأولي المحسوب هو{" "}
+          {paper?.filingCompliance.initialDeadline ?? "—"}، ويجب التحقق من بوابة الهيئة إذا صادف
+          الموعد إجازة رسمية.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="text-xs font-semibold">
+            تاريخ التقديم المخطط
+            <input
+              type="date"
+              dir="ltr"
+              value={profile.filingCompliance.plannedSubmissionDate}
+              onChange={(event) =>
+                onProfileChange({
+                  ...profile,
+                  filingCompliance: {
+                    ...profile.filingCompliance,
+                    plannedSubmissionDate: event.target.value,
+                  },
+                })
+              }
+              className="mt-1 w-full rounded-lg border p-2"
+            />
+          </label>
+          <label className="text-xs font-semibold">
+            موعد الهيئة المعدل — إن وجد
+            <input
+              type="date"
+              dir="ltr"
+              value={profile.filingCompliance.authorityDeadline}
+              onChange={(event) =>
+                onProfileChange({
+                  ...profile,
+                  filingCompliance: {
+                    ...profile.filingCompliance,
+                    authorityDeadline: event.target.value,
+                  },
+                })
+              }
+              className="mt-1 w-full rounded-lg border p-2"
+            />
+          </label>
+          <label className="text-xs font-semibold">
+            مرجع حزمة المرفقات
+            <input
+              value={profile.filingCompliance.attachmentReference}
+              onChange={(event) =>
+                onProfileChange({
+                  ...profile,
+                  filingCompliance: {
+                    ...profile.filingCompliance,
+                    attachmentReference: event.target.value,
+                  },
+                })
+              }
+              className="mt-1 w-full rounded-lg border p-2"
+              placeholder="مسار الأرشيف/رقم الحزمة"
+            />
+          </label>
+          <label className="text-xs font-semibold">
+            مقدم الإقرار المفوض
+            <input
+              value={profile.filingCompliance.authorizedSubmitterName}
+              onChange={(event) =>
+                onProfileChange({
+                  ...profile,
+                  filingCompliance: {
+                    ...profile.filingCompliance,
+                    authorizedSubmitterName: event.target.value,
+                  },
+                })
+              }
+              className="mt-1 w-full rounded-lg border p-2"
+              placeholder="الاسم والصفة"
+            />
+          </label>
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {(
+            [
+              ["portalReturnReconciled", "تمت مطابقة نموذج البوابة مع ورقة العمل"],
+              ["supportingDocumentsComplete", "اكتملت مستندات ومرفقات الإقرار"],
+              ["arabicDocumentsConfirmed", "جميع المستندات والإيضاحات باللغة العربية"],
+              ["authorizedCapacityConfirmed", "مقدم الإقرار مخول وذو صفة"],
+              ["paymentReady", "وسيلة أداء المستحق الزكوي جاهزة"],
+              ["recordsRetentionConfirmed", "حفظ المستندات داخل المملكة عشر سنوات"],
+              ["accuracyRepresentationConfirmed", "اعتمدت الإدارة صحة البيانات وقابليتها للإثبات"],
+            ] as const
+          ).map(([key, label]) => (
+            <label
+              key={key}
+              className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-xs font-semibold"
+            >
+              <input
+                type="checkbox"
+                checked={profile.filingCompliance[key]}
+                onChange={(event) =>
+                  onProfileChange({
+                    ...profile,
+                    filingCompliance: {
+                      ...profile.filingCompliance,
+                      [key]: event.target.checked,
+                    },
+                  })
+                }
+                className="mt-0.5"
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+        {paper && (
+          <div className="mt-4 space-y-2">
+            <div
+              className={`rounded-lg p-3 text-xs font-bold ${paper.filingCompliance.readyToFile ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}
+            >
+              {paper.filingCompliance.readyToFile
+                ? `جاهز للتقديم: نجحت المطابقات ${paper.filingCompliance.passedCount}/${paper.filingCompliance.checks.length}.`
+                : `غير جاهز للتقديم: ${paper.filingCompliance.failedCount} متطلبات غير مكتملة.`}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {paper.filingCompliance.checks.map((check) => (
+                <div
+                  key={check.key}
+                  className={`rounded-lg border p-3 text-xs ${check.passed ? "border-emerald-200 bg-emerald-50/60" : "border-amber-200 bg-amber-50/60"}`}
+                >
+                  <p className="font-bold">
+                    {check.passed ? "✓" : "!"} {check.label} — مادة {check.article}
+                  </p>
+                  <p className="mt-1 text-slate-600">{check.detail}</p>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </Card>
       <Card
