@@ -13,6 +13,7 @@ import {
   TYPE_BADGE,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
   balanceSheet,
+  cashFlowStatement,
   classificationDefaults,
   downloadImportTemplate,
   equityChangesStatement,
@@ -32,6 +33,7 @@ import {
   zakatClassificationsForType,
   type Account,
   type AccountType,
+  type CashFlowLine,
   type CompanyProfile,
   type FinancialNote,
   type StatementLine,
@@ -117,13 +119,14 @@ import {
   type ZakatWorkpaperRow,
 } from "@/lib/zakat-workpaper";
 
-type TabKey = "trial" | "income" | "balance" | "equity" | "zakat" | "notes";
+type TabKey = "trial" | "income" | "balance" | "equity" | "cashflow" | "zakat" | "notes";
 
 const TABS: { key: TabKey; label: string; sub: string }[] = [
   { key: "trial", label: "ميزان المراجعة", sub: "إدخال الحسابات" },
   { key: "income", label: "قائمة الدخل", sub: "مجمل وتشغيلي" },
   { key: "balance", label: "قائمة المركز المالي", sub: "تُحتسب تلقائيًا" },
   { key: "equity", label: "التغيرات في الملكية", sub: "أول المدة والحركة" },
+  { key: "cashflow", label: "التدفقات النقدية", sub: "حالي ومقارن" },
   { key: "zakat", label: "ورقة الزكاة", sub: "حساب واعتماد" },
   { key: "notes", label: "الإيضاحات المتممة", sub: "مسودة آلية" },
 ];
@@ -275,6 +278,7 @@ export function QawaemDashboard() {
   const is = useMemo(() => incomeStatement(accounts), [accounts]);
   const bs = useMemo(() => balanceSheet(accounts), [accounts]);
   const equityChanges = useMemo(() => equityChangesStatement(accounts), [accounts]);
+  const cashFlow = useMemo(() => cashFlowStatement(accounts), [accounts]);
   const zakatPaper = useMemo(() => {
     try {
       return zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
@@ -643,6 +647,7 @@ export function QawaemDashboard() {
         {tab === "income" && <IncomeTab is={is} />}
         {tab === "balance" && <BalanceTab bs={bs} />}
         {tab === "equity" && <EquityChangesTab statement={equityChanges} />}
+        {tab === "cashflow" && <CashFlowTab statement={cashFlow} />}
         {tab === "zakat" && (
           <ZakatTab
             company={company}
@@ -1504,6 +1509,87 @@ function EquityChangesTab({ statement }: { statement: ReturnType<typeof equityCh
         </table>
       </div>
     </Card>
+  );
+}
+
+const cashFlowRows = (lines: CashFlowLine[]) =>
+  lines.map((line) => <Row key={line.id} name={line.name} amount={line.amount} />);
+
+function CashFlowTab({ statement }: { statement: ReturnType<typeof cashFlowStatement> }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="lg:col-span-2">
+        <Card
+          title="قائمة التدفقات النقدية — الطريقة غير المباشرة"
+          badge={statement.balanced ? "متصالحة مع النقد" : "مسودة تحتاج مراجعة"}
+        >
+          <SectionLabel text="التدفقات من الأنشطة التشغيلية" />
+          <Row name="صافي ربح (خسارة) الفترة" amount={statement.netIncome} />
+          <SectionLabel text="تسويات البنود غير النقدية" />
+          {cashFlowRows(statement.nonCashAdjustments)}
+          <Row name="إجمالي تسويات البنود غير النقدية" amount={statement.totalNonCashAdjustments} />
+          <SectionLabel text="التغيرات في رأس المال العامل" />
+          {cashFlowRows(statement.workingCapitalChanges)}
+          <Row
+            name="إجمالي التغيرات في رأس المال العامل"
+            amount={statement.totalWorkingCapitalChanges}
+          />
+          <Row
+            name="صافي النقد من الأنشطة التشغيلية"
+            amount={statement.netOperatingCashFlow}
+            strong
+          />
+
+          <SectionLabel text="التدفقات من الأنشطة الاستثمارية" />
+          {cashFlowRows(statement.investingActivities)}
+          <Row
+            name="صافي النقد من الأنشطة الاستثمارية"
+            amount={statement.netInvestingCashFlow}
+            strong
+          />
+
+          <SectionLabel text="التدفقات من الأنشطة التمويلية" />
+          {cashFlowRows(statement.financingActivities)}
+          <Row
+            name="صافي النقد من الأنشطة التمويلية"
+            amount={statement.netFinancingCashFlow}
+            strong
+          />
+          <Row name="صافي التغير في النقد وما في حكمه" amount={statement.netCashChange} strong />
+        </Card>
+      </div>
+      <div className="space-y-4">
+        <Card title="مطابقة النقد" badge={statement.balanced ? "متطابق" : "غير متطابق"}>
+          <Row name="النقد أول الفترة" amount={statement.cashAtBeginning} />
+          <Row name="صافي التغير المحتسب" amount={statement.netCashChange} />
+          <Row name="النقد آخر الفترة" amount={statement.cashAtEnd} />
+          <Row
+            name="فرق المطابقة"
+            amount={statement.reconciliationVariance}
+            strong
+            tone={statement.balanced ? "good" : "bad"}
+          />
+        </Card>
+        <Card title="فحوص الاعتماد">
+          {statement.issues.length ? (
+            <div className="space-y-2">
+              {statement.issues.map((issue) => (
+                <p
+                  key={issue}
+                  className="rounded-lg bg-amber-50 p-3 text-xs font-semibold text-amber-900"
+                >
+                  {issue}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-lg bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
+              تمت مطابقة القائمة مع حركة النقد، ولا توجد ملاحظات تصنيف مانعة.
+            </p>
+          )}
+        </Card>
+      </div>
+    </div>
   );
 }
 
