@@ -742,6 +742,34 @@ export const DEFAULT_MERGER_DETAILS: MergerDetails = {
   ownershipAtYearEndReviewed: false,
 };
 
+export interface FilingComplianceDetails {
+  plannedSubmissionDate: string;
+  authorityDeadline: string;
+  attachmentReference: string;
+  authorizedSubmitterName: string;
+  portalReturnReconciled: boolean;
+  supportingDocumentsComplete: boolean;
+  arabicDocumentsConfirmed: boolean;
+  authorizedCapacityConfirmed: boolean;
+  paymentReady: boolean;
+  recordsRetentionConfirmed: boolean;
+  accuracyRepresentationConfirmed: boolean;
+}
+
+export const DEFAULT_FILING_COMPLIANCE: FilingComplianceDetails = {
+  plannedSubmissionDate: "",
+  authorityDeadline: "",
+  attachmentReference: "",
+  authorizedSubmitterName: "",
+  portalReturnReconciled: false,
+  supportingDocumentsComplete: false,
+  arabicDocumentsConfirmed: false,
+  authorizedCapacityConfirmed: false,
+  paymentReady: false,
+  recordsRetentionConfirmed: false,
+  accuracyRepresentationConfirmed: false,
+};
+
 export interface ZakatProfile {
   method: "accounts" | "estimated";
   activity: "standard" | "finance";
@@ -756,6 +784,7 @@ export interface ZakatProfile {
   estimatedActivity: EstimatedActivityDetails;
   consolidatedFiling: ConsolidatedFilingDetails;
   mergerDetails: MergerDetails;
+  filingCompliance: FilingComplianceDetails;
   filing: "standalone" | "consolidated";
   periodKind: "normal" | "first" | "final" | "merger";
   yearBasis: "gregorian" | "hijri";
@@ -783,6 +812,7 @@ export const DEFAULT_ZAKAT_PROFILE: ZakatProfile = {
     eliminations: [],
   },
   mergerDetails: { ...DEFAULT_MERGER_DETAILS, parties: [] },
+  filingCompliance: { ...DEFAULT_FILING_COMPLIANCE },
   filing: "standalone",
   periodKind: "normal",
   yearBasis: "gregorian",
@@ -1937,6 +1967,164 @@ function validReviewDate(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+function addUtcDays(value: string, days: number): string {
+  const date = new Date(`${value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function filingComplianceAssessment(
+  details: FilingComplianceDetails,
+  company: CompanyProfile,
+  accounts: Account[],
+  context: {
+    trialBalanced: boolean;
+    statementsBalanced: boolean;
+    calculationReady: boolean;
+    blockingIssues: string[];
+    incompleteAuditItems: number;
+    zakatDue: number | null;
+    method: ZakatProfile["method"];
+  },
+) {
+  const initialDeadline = addUtcDays(company.periodEnd, 120);
+  const authorityDeadlineValid =
+    !details.authorityDeadline ||
+    (validReviewDate(details.authorityDeadline) && details.authorityDeadline >= initialDeadline);
+  const finalDeadline =
+    authorityDeadlineValid && details.authorityDeadline
+      ? details.authorityDeadline
+      : initialDeadline;
+  const unclassifiedAccounts =
+    context.method === "accounts"
+      ? accounts.filter(
+          (account) =>
+            Math.abs(parseAmount(account.debit) - parseAmount(account.credit)) >= 0.005 &&
+            (!account.zakatClass || account.zakatClass === "unclassified"),
+        )
+      : [];
+  const checks = [
+    {
+      key: "calculation",
+      label: "اكتمال احتساب واعتماد ورقة الزكاة",
+      article: "98، 102",
+      passed:
+        context.calculationReady &&
+        context.blockingIssues.length === 0 &&
+        context.zakatDue !== null,
+      detail:
+        context.blockingIssues.join("؛ ") ||
+        (context.zakatDue === null ? "لم ينتج مبلغ زكاة معتمد" : "الاحتساب الداخلي مكتمل"),
+    },
+    {
+      key: "statements",
+      label: "توازن ميزان المراجعة والقوائم المالية",
+      article: "98، 111",
+      passed:
+        context.method === "estimated" || (context.trialBalanced && context.statementsBalanced),
+      detail:
+        context.method === "estimated"
+          ? "لا يعتمد المسار التقديري على ميزان مكلف الحسابات"
+          : context.trialBalanced && context.statementsBalanced
+            ? "الميزان والقوائم متوازنة"
+            : "يوجد فرق في ميزان المراجعة أو المركز المالي",
+    },
+    {
+      key: "classification",
+      label: "تصنيف جميع الحسابات ذات الرصيد زكوياً",
+      article: "98، 111",
+      passed: unclassifiedAccounts.length === 0,
+      detail: unclassifiedAccounts.length
+        ? `حسابات غير مصنفة: ${unclassifiedAccounts.map((account) => account.name).join("، ")}`
+        : "لا توجد أرصدة غير مصنفة",
+    },
+    {
+      key: "audit",
+      label: "اكتمال فحص بنود الإضافات والحسميات",
+      article: "98، 111",
+      passed: context.incompleteAuditItems === 0,
+      detail: context.incompleteAuditItems
+        ? `${context.incompleteAuditItems} بند تدقيق غير مكتمل`
+        : "سجل التدقيق مكتمل",
+    },
+    {
+      key: "portal",
+      label: "مطابقة نموذج بوابة الهيئة مع ورقة العمل",
+      article: "102",
+      passed: details.portalReturnReconciled,
+      detail: details.portalReturnReconciled ? "تمت المطابقة" : "يلزم تأكيد المطابقة",
+    },
+    {
+      key: "attachments",
+      label: "اكتمال مستندات الإقرار ومرجع حزمة المرفقات",
+      article: "98، 102",
+      passed: details.supportingDocumentsComplete && Boolean(details.attachmentReference.trim()),
+      detail: details.attachmentReference.trim() || "مرجع حزمة المرفقات غير مسجل",
+    },
+    {
+      key: "arabic",
+      label: "المستندات والإيضاحات باللغة العربية",
+      article: "99",
+      passed: details.arabicDocumentsConfirmed,
+      detail: details.arabicDocumentsConfirmed ? "مؤكد" : "يلزم التأكيد",
+    },
+    {
+      key: "authorized",
+      label: "التقديم من ذي صفة",
+      article: "99",
+      passed:
+        details.authorizedCapacityConfirmed && Boolean(details.authorizedSubmitterName.trim()),
+      detail: details.authorizedSubmitterName.trim() || "اسم مقدم الإقرار غير مسجل",
+    },
+    {
+      key: "payment",
+      label: "جاهزية أداء المستحقات الزكوية",
+      article: "98، 102",
+      passed: details.paymentReady,
+      detail: details.paymentReady ? "مؤكد" : "يلزم تأكيد وسيلة السداد",
+    },
+    {
+      key: "retention",
+      label: "الاحتفاظ بمستندات الإقرار داخل المملكة عشر سنوات",
+      article: "110",
+      passed: details.recordsRetentionConfirmed,
+      detail: details.recordsRetentionConfirmed ? "مؤكد" : "يلزم التأكيد",
+    },
+    {
+      key: "accuracy",
+      label: "إقرار الإدارة بصحة البيانات وقابليتها للإثبات",
+      article: "111",
+      passed: details.accuracyRepresentationConfirmed,
+      detail: details.accuracyRepresentationConfirmed ? "مؤكد" : "يلزم اعتماد الإدارة",
+    },
+    {
+      key: "deadline",
+      label: "موعد التقديم ضمن المهلة النظامية",
+      article: "102",
+      passed:
+        authorityDeadlineValid &&
+        validReviewDate(details.plannedSubmissionDate) &&
+        details.plannedSubmissionDate <= finalDeadline,
+      detail: !authorityDeadlineValid
+        ? "الموعد المعتمد من الهيئة لا يجوز أن يسبق الموعد النظامي الأولي"
+        : !validReviewDate(details.plannedSubmissionDate)
+          ? `حدد تاريخ التقديم المخطط قبل ${finalDeadline}`
+          : details.plannedSubmissionDate <= finalDeadline
+            ? `التقديم مخطط في ${details.plannedSubmissionDate} قبل الموعد ${finalDeadline}`
+            : `تاريخ التقديم المخطط يتجاوز الموعد ${finalDeadline}`,
+    },
+  ];
+  return {
+    readyToFile: checks.every((check) => check.passed),
+    initialDeadline,
+    finalDeadline,
+    authorityDeadlineApplied: Boolean(details.authorityDeadline && authorityDeadlineValid),
+    passedCount: checks.filter((check) => check.passed).length,
+    failedCount: checks.filter((check) => !check.passed).length,
+    checks,
+  };
+}
+
 export function zakatWorkpaper(
   company: CompanyProfile,
   accounts: Account[],
@@ -2578,6 +2766,15 @@ export function zakatWorkpaper(
     ].every(Number.isSafeInteger)
   )
     throw new Error("تجاوز مجموع ورقة الزكاة حدود الدقة الحسابية");
+  const filingCompliance = filingComplianceAssessment(profile.filingCompliance, company, accounts, {
+    trialBalanced: trial.balanced,
+    statementsBalanced: assets.balanced,
+    calculationReady: ready,
+    blockingIssues: issues,
+    incompleteAuditItems: auditTrail.filter((item) => item.status === "incomplete").length,
+    zakatDue: zakatDueCents === null ? null : zakatDueCents / 100,
+    method: profile.method,
+  });
   // إجمالي قبل الحدين الأدنى والأعلى، وتنسيب الالتزامات، وتعديل الربح، وشروط الحسم.
   return {
     days,
@@ -2657,6 +2854,7 @@ export function zakatWorkpaper(
     estimatedActivity,
     consolidatedFiling: scope.consolidatedFiling,
     merger,
+    filingCompliance,
     ownershipAllocation: {
       ownership: profile.ownership,
       zakatPercent: scope.ownership.zakatPercent,
