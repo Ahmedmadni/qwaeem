@@ -8,6 +8,7 @@ import {
   STATEMENT_CLASSIFICATIONS,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
   balanceSheet,
+  cashFlowStatement,
   classificationDefaults,
   completeStatementAccounts,
   equityChangesStatement,
@@ -288,6 +289,57 @@ test("schema 21 projects migrate safely to the multi-dimensional account taxonom
   assert.equal(restored.accounts[0]?.statementClass, "cashOnHand");
   assert.equal(restored.accounts[0]?.priorDebit, "0.00");
   assert.equal(restored.accounts[0]?.mappingSource, "inferred");
+});
+
+test("indirect cash-flow statement reconciles current and comparative cash balances", () => {
+  const accounts = [
+    {
+      ...DEFAULT_ACCOUNTS[0]!,
+      id: "cash",
+      debit: "100.00",
+      credit: "0.00",
+      priorDebit: "50.00",
+      priorCredit: "0.00",
+    },
+    {
+      ...DEFAULT_ACCOUNTS[9]!,
+      id: "capital",
+      debit: "0.00",
+      credit: "50.00",
+      priorDebit: "0.00",
+      priorCredit: "50.00",
+    },
+    {
+      ...DEFAULT_ACCOUNTS[12]!,
+      id: "revenue",
+      debit: "0.00",
+      credit: "100.00",
+      priorDebit: "0.00",
+      priorCredit: "0.00",
+    },
+    {
+      ...DEFAULT_ACCOUNTS[16]!,
+      id: "expense",
+      debit: "50.00",
+      credit: "0.00",
+      priorDebit: "0.00",
+      priorCredit: "0.00",
+    },
+  ];
+  const statement = cashFlowStatement(accounts);
+  assert.equal(statement.netIncome, 50);
+  assert.equal(statement.netOperatingCashFlow, 50);
+  assert.equal(statement.actualCashChange, 50);
+  assert.equal(statement.reconciliationVariance, 0);
+  assert.equal(statement.balanced, true);
+  assert.deepEqual(statement.issues, []);
+});
+
+test("cash-flow statement remains a draft without comparative balances", () => {
+  const statement = cashFlowStatement(DEFAULT_ACCOUNTS);
+  assert.equal(statement.hasComparativeData, false);
+  assert.equal(statement.balanced, false);
+  assert.ok(statement.issues.some((issue) => issue.includes("أرصدة مقارنة")));
 });
 
 test("project snapshots preserve detailed zakat classes and equity reviews", () => {

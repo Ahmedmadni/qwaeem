@@ -992,6 +992,152 @@ export function equityChangesStatement(accounts: Account[]) {
   };
 }
 
+export interface CashFlowLine {
+  id: string;
+  name: string;
+  amount: number;
+}
+
+export interface CashFlowStatement {
+  netIncome: number;
+  nonCashAdjustments: CashFlowLine[];
+  workingCapitalChanges: CashFlowLine[];
+  investingActivities: CashFlowLine[];
+  financingActivities: CashFlowLine[];
+  totalNonCashAdjustments: number;
+  totalWorkingCapitalChanges: number;
+  netOperatingCashFlow: number;
+  netInvestingCashFlow: number;
+  netFinancingCashFlow: number;
+  netCashChange: number;
+  cashAtBeginning: number;
+  cashAtEnd: number;
+  actualCashChange: number;
+  reconciliationVariance: number;
+  hasComparativeData: boolean;
+  balanced: boolean;
+  issues: string[];
+}
+
+const BALANCE_SHEET_TYPES: AccountType[] = [
+  "currentAsset",
+  "nonCurrentAsset",
+  "currentLiability",
+  "nonCurrentLiability",
+  "equity",
+];
+
+function cashMovement(account: Account) {
+  if (isAssetType(account.type)) return priorDebitBalance(account) - debitBalance(account);
+  if (isLiabilityType(account.type) || account.type === "equity")
+    return creditBalance(account) - priorCreditBalance(account);
+  if (isExpenseType(account.type)) return debitBalance(account);
+  return -creditBalance(account);
+}
+
+function cashFlowCategoryLines(
+  accounts: Account[],
+  cashFlowClass: CashFlowClassification,
+  accountTypes: AccountType[],
+): CashFlowLine[] {
+  const normalized = accounts.map(normalizeAccountClassification);
+  const presentationLines = STATEMENT_PRESENTATION_LINES.filter((line) => {
+    if (!accountTypes.includes(line.accountType)) return false;
+    return Object.values(STATEMENT_CLASSIFICATIONS).some(
+      (definition) =>
+        definition.lineCode === line.id &&
+        definition.cashFlowClass === cashFlowClass &&
+        accountTypes.includes(definition.accountType),
+    );
+  });
+  return presentationLines.map((line) => ({
+    id: `cash-flow-${cashFlowClass}-${line.id}`,
+    name: line.name,
+    amount: normalized
+      .filter((account) => {
+        const definition = STATEMENT_CLASSIFICATIONS[account.statementClass!];
+        return (
+          definition.lineCode === line.id &&
+          definition.cashFlowClass === cashFlowClass &&
+          accountTypes.includes(account.type)
+        );
+      })
+      .reduce((total, account) => total + cashMovement(account), 0),
+  }));
+}
+
+/**
+ * قائمة تدفقات نقدية أولية بالطريقة غير المباشرة. تعتمد على ميزاني مراجعة
+ * حالي ومقارن وتصنيف التدفق لكل حساب، وتبقى مسودة إلى أن يتصالح صافي الحركة
+ * مع النقد وما في حكمه وتراجع الحركات غير النقدية والاستبعادات.
+ */
+export function cashFlowStatement(accounts: Account[]): CashFlowStatement {
+  const normalized = accounts.map(normalizeAccountClassification);
+  const income = incomeStatement(normalized);
+  const nonCashAdjustments = cashFlowCategoryLines(normalized, "nonCash", EXPENSE_TYPES);
+  const workingCapitalChanges = cashFlowCategoryLines(normalized, "operating", BALANCE_SHEET_TYPES);
+  const investingActivities = cashFlowCategoryLines(normalized, "investing", BALANCE_SHEET_TYPES);
+  const financingActivities = cashFlowCategoryLines(normalized, "financing", BALANCE_SHEET_TYPES);
+  const total = (lines: CashFlowLine[]) => lines.reduce((sum, line) => sum + line.amount, 0);
+  const totalNonCashAdjustments = total(nonCashAdjustments);
+  const totalWorkingCapitalChanges = total(workingCapitalChanges);
+  const netOperatingCashFlow =
+    income.netIncome + totalNonCashAdjustments + totalWorkingCapitalChanges;
+  const netInvestingCashFlow = total(investingActivities);
+  const netFinancingCashFlow = total(financingActivities);
+  const netCashChange = netOperatingCashFlow + netInvestingCashFlow + netFinancingCashFlow;
+  const cashAccounts = normalized.filter(
+    (account) =>
+      STATEMENT_CLASSIFICATIONS[account.statementClass!].cashFlowClass === "cashEquivalent",
+  );
+  const cashAtBeginning = cashAccounts.reduce(
+    (sum, account) => sum + priorDebitBalance(account),
+    0,
+  );
+  const cashAtEnd = cashAccounts.reduce((sum, account) => sum + debitBalance(account), 0);
+  const actualCashChange = cashAtEnd - cashAtBeginning;
+  const reconciliationVariance = actualCashChange - netCashChange;
+  const hasComparativeData = normalized.some(
+    (account) =>
+      !isZero(parseAmount(account.priorDebit ?? "0.00")) ||
+      !isZero(parseAmount(account.priorCredit ?? "0.00")),
+  );
+  const issues: string[] = [];
+  if (!hasComparativeData)
+    issues.push("لا توجد أرصدة مقارنة غير صفرية؛ لا يمكن اعتماد قائمة التدفقات النقدية");
+  const reviewRequired = normalized.filter(
+    (account) => account.mappingConfidence === "reviewRequired",
+  );
+  if (reviewRequired.length)
+    issues.push(
+      `يلزم مراجعة تصنيف التدفق للحسابات: ${reviewRequired.map((account) => account.name).join("، ")}`,
+    );
+  if (!isZero(reconciliationVariance))
+    issues.push(
+      `صافي التدفقات لا يتصالح مع حركة النقد بفارق ${fmt(reconciliationVariance)} ر.س؛ راجع الحركات غير النقدية وعمليات شراء/استبعاد الأصول والتمويلات`,
+    );
+  return {
+    netIncome: income.netIncome,
+    nonCashAdjustments,
+    workingCapitalChanges,
+    investingActivities,
+    financingActivities,
+    totalNonCashAdjustments,
+    totalWorkingCapitalChanges,
+    netOperatingCashFlow,
+    netInvestingCashFlow,
+    netFinancingCashFlow,
+    netCashChange,
+    cashAtBeginning,
+    cashAtEnd,
+    actualCashChange,
+    reconciliationVariance,
+    hasComparativeData,
+    balanced: hasComparativeData && isZero(reconciliationVariance),
+    issues,
+  };
+}
+
 /* ---------------- استيراد ميزان المراجعة ---------------- */
 
 const TYPE_ALIASES: { re: RegExp; type: AccountType }[] = [
@@ -1397,6 +1543,7 @@ export function exportWorkbook(
   const is = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
   const equityChanges = equityChangesStatement(accounts);
+  const cashFlow = cashFlowStatement(accounts);
   const zakatPaper = zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
   const prior = (lines: StatementLine[]) =>
     lines.reduce((total, line) => total + line.priorAmount, 0);
@@ -1541,6 +1688,30 @@ export function exportWorkbook(
       r2(equityChanges.totalMovement),
       r2(equityChanges.totalClosing),
     ],
+  ];
+
+  const cashFlowRows: Row[] = [
+    ...companyRows(company, "قائمة التدفقات النقدية — الطريقة غير المباشرة"),
+    ["البيان", "المبلغ (ر.س)"],
+    ["الأنشطة التشغيلية", ""],
+    ["صافي ربح (خسارة) الفترة", r2(cashFlow.netIncome)],
+    ...cashFlow.nonCashAdjustments.map((line) => [line.name, r2(line.amount)]),
+    ["إجمالي تسويات البنود غير النقدية", r2(cashFlow.totalNonCashAdjustments)],
+    ...cashFlow.workingCapitalChanges.map((line) => [line.name, r2(line.amount)]),
+    ["إجمالي التغيرات في رأس المال العامل", r2(cashFlow.totalWorkingCapitalChanges)],
+    ["صافي النقد من الأنشطة التشغيلية", r2(cashFlow.netOperatingCashFlow)],
+    ["الأنشطة الاستثمارية", ""],
+    ...cashFlow.investingActivities.map((line) => [line.name, r2(line.amount)]),
+    ["صافي النقد من الأنشطة الاستثمارية", r2(cashFlow.netInvestingCashFlow)],
+    ["الأنشطة التمويلية", ""],
+    ...cashFlow.financingActivities.map((line) => [line.name, r2(line.amount)]),
+    ["صافي النقد من الأنشطة التمويلية", r2(cashFlow.netFinancingCashFlow)],
+    ["صافي التغير في النقد وما في حكمه", r2(cashFlow.netCashChange)],
+    ["النقد وما في حكمه أول الفترة", r2(cashFlow.cashAtBeginning)],
+    ["النقد وما في حكمه آخر الفترة", r2(cashFlow.cashAtEnd)],
+    ["فرق المطابقة", r2(cashFlow.reconciliationVariance)],
+    ["حالة القائمة", cashFlow.balanced ? "متصالحة" : "مسودة تحتاج مراجعة"],
+    ["ملاحظات الاعتماد", cashFlow.issues.join("؛ ") || "لا توجد ملاحظات"],
   ];
 
   const zkRows: Row[] = [
@@ -1915,6 +2086,7 @@ export function exportWorkbook(
   XLSX.utils.book_append_sheet(wb, sheetFrom(isRows, [42, 18, 18]), "قائمة الدخل");
   XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 18, 18]), "المركز المالي");
   XLSX.utils.book_append_sheet(wb, sheetFrom(equityRows, [42, 18, 18, 18]), "تغيرات حقوق الملكية");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(cashFlowRows, [70, 24]), "التدفقات النقدية");
   XLSX.utils.book_append_sheet(wb, sheetFrom(zkRows, [28, 38, 18, 48, 16, 72]), "ورقة زكاة أولية");
   XLSX.utils.book_append_sheet(
     wb,

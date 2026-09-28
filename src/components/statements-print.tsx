@@ -3,6 +3,7 @@ import {
   STATEMENT_CLASSIFICATIONS,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
   balanceSheet,
+  cashFlowStatement,
   completeStatementAccounts,
   equityChangesStatement,
   fmt,
@@ -313,6 +314,7 @@ export const StatementsPrint = forwardRef<
   const income = incomeStatement(exportAccounts);
   const position = balanceSheet(exportAccounts);
   const equityChanges = equityChangesStatement(exportAccounts);
+  const cashFlow = cashFlowStatement(exportAccounts);
   const prior = (lines: Array<{ priorAmount: number }>) =>
     lines.reduce((total, line) => total + line.priorAmount, 0);
   const priorRevenue = prior(income.revenues);
@@ -642,6 +644,79 @@ export const StatementsPrint = forwardRef<
             </tr>
           </tbody>
         </table>
+      </section>
+
+      <section className="print-page" style={page}>
+        <h2 style={h2}>قائمة التدفقات النقدية — الطريقة غير المباشرة</h2>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={th}>البيان</th>
+              <th style={th}>المبلغ (ر.س)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style={strongTd} colSpan={2}>
+                الأنشطة التشغيلية
+              </td>
+            </tr>
+            <Line name="صافي ربح (خسارة) الفترة" amount={cashFlow.netIncome} />
+            {cashFlow.nonCashAdjustments.map((line) => (
+              <Line key={line.id} name={line.name} amount={line.amount} />
+            ))}
+            {cashFlow.workingCapitalChanges.map((line) => (
+              <Line key={line.id} name={line.name} amount={line.amount} />
+            ))}
+            <Line
+              name="صافي النقد من الأنشطة التشغيلية"
+              amount={cashFlow.netOperatingCashFlow}
+              strong
+            />
+            <tr>
+              <td style={strongTd} colSpan={2}>
+                الأنشطة الاستثمارية
+              </td>
+            </tr>
+            {cashFlow.investingActivities.map((line) => (
+              <Line key={line.id} name={line.name} amount={line.amount} />
+            ))}
+            <Line
+              name="صافي النقد من الأنشطة الاستثمارية"
+              amount={cashFlow.netInvestingCashFlow}
+              strong
+            />
+            <tr>
+              <td style={strongTd} colSpan={2}>
+                الأنشطة التمويلية
+              </td>
+            </tr>
+            {cashFlow.financingActivities.map((line) => (
+              <Line key={line.id} name={line.name} amount={line.amount} />
+            ))}
+            <Line
+              name="صافي النقد من الأنشطة التمويلية"
+              amount={cashFlow.netFinancingCashFlow}
+              strong
+            />
+            <Line name="صافي التغير في النقد وما في حكمه" amount={cashFlow.netCashChange} strong />
+            <Line name="النقد وما في حكمه أول الفترة" amount={cashFlow.cashAtBeginning} />
+            <Line name="النقد وما في حكمه آخر الفترة" amount={cashFlow.cashAtEnd} strong />
+            <Line name="فرق المطابقة" amount={cashFlow.reconciliationVariance} strong />
+          </tbody>
+        </table>
+        {cashFlow.issues.length > 0 && (
+          <div
+            style={{
+              border: "1px solid #f59e0b",
+              background: "#fffbeb",
+              padding: 10,
+              fontSize: 11,
+            }}
+          >
+            <strong>ملاحظات قبل الاعتماد:</strong> {cashFlow.issues.join(" · ")}
+          </div>
+        )}
       </section>
 
       <section className="print-page" style={page}>

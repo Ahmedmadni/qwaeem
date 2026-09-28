@@ -1567,7 +1567,7 @@ export const STATEMENT_CLASSIFICATIONS = {
     "SOPL.OTHER.DISPOSAL",
     "ربح أو خسارة استبعاد أصول",
     "otherIncomeExpense",
-    "investing",
+    "nonCash",
     "none",
     "thirdParty",
     "investment",
