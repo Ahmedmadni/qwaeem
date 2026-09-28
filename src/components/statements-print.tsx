@@ -17,6 +17,7 @@ import {
   ZAKAT_CERTIFICATION_LABELS,
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
   FINANCE_SOURCE_FIELDS,
+  ESTIMATED_SALES_BASIS_LABELS,
   ZAKAT_PROFILE_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
@@ -27,6 +28,7 @@ import {
   expenseAcceptanceAssessment,
   fixedAssetDeductionAssessment,
   financeActivityAssessment,
+  estimatedActivityAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
   liabilityAdditionAssessment,
@@ -261,6 +263,7 @@ export interface ZakatPrintSummary {
     upperLimitApplied: boolean;
   };
   financeActivity: ReturnType<typeof financeActivityAssessment>;
+  estimatedActivity: ReturnType<typeof estimatedActivityAssessment>;
 }
 
 export const StatementsPrint = forwardRef<
@@ -542,7 +545,66 @@ export const StatementsPrint = forwardRef<
             </tbody>
           </table>
         )}
-        {zakatProfile.activity === "finance" && (
+        {zakatProfile.method === "estimated" && (
+          <>
+            <h3 style={{ fontSize: 14 }}>احتساب المكلف التقديري — المواد 82–91</h3>
+            <table style={table}>
+              <tbody>
+                <tr>
+                  <td style={strongTd}>معيار المبيعات المختار</td>
+                  <td style={td} colSpan={3}>
+                    {zakatSummary
+                      ? ESTIMATED_SALES_BASIS_LABELS[zakatSummary.estimatedActivity.salesBasis]
+                      : "—"}
+                  </td>
+                </tr>
+                <Line
+                  name="مبيعات القيمة المضافة"
+                  amount={zakatSummary?.estimatedActivity.vatSales ?? 0}
+                />
+                <Line
+                  name="مبيعات التصرفات العقارية الاقتصادية"
+                  amount={zakatSummary?.estimatedActivity.rettEconomicSales ?? 0}
+                />
+                <Line
+                  name="المبيعات المختارة للتقدير"
+                  amount={zakatSummary?.estimatedActivity.selectedSales ?? 0}
+                  strong
+                />
+                <Line
+                  name="جزء رأس المال — المبيعات ÷ 8"
+                  amount={zakatSummary?.estimatedActivity.capitalComponent ?? 0}
+                />
+                <Line
+                  name="جزء الربح — المبيعات × 15%"
+                  amount={zakatSummary?.estimatedActivity.profitComponent ?? 0}
+                />
+                <Line
+                  name="الوعاء وفق المعادلة"
+                  amount={zakatSummary?.estimatedActivity.formulaBase ?? 0}
+                />
+                <Line
+                  name="رأس المال المسجل"
+                  amount={zakatSummary?.estimatedActivity.registeredCapital ?? 0}
+                />
+                <Line
+                  name="الوعاء النهائي قبل توزيع الملكية"
+                  amount={zakatSummary?.estimatedActivity.finalBase ?? 0}
+                  strong
+                />
+                <Line
+                  name="الحد الأدنى للزكاة"
+                  amount={zakatSummary?.estimatedActivity.minimumZakat ?? 500}
+                />
+                <Line
+                  name="الزكاة التي اختار المكلف زيادتها"
+                  amount={zakatSummary?.estimatedActivity.voluntaryZakat ?? 0}
+                />
+              </tbody>
+            </table>
+          </>
+        )}
+        {zakatProfile.method === "accounts" && zakatProfile.activity === "finance" && (
           <>
             <h3 style={{ fontSize: 14 }}>احتساب أنشطة التمويل — المواد 67–72</h3>
             <table style={table}>

@@ -600,6 +600,57 @@ export const DEFAULT_FINANCE_ACTIVITY: FinanceActivityDetails = {
   evidence: "",
 };
 
+export interface EstimatedActivityDetails {
+  vatTaxableSales: string;
+  vatZeroRatedSales: string;
+  vatExemptSales: string;
+  rettEconomicSales: string;
+  averageEmployees: string;
+  imports: string;
+  vatPurchases: string;
+  pointOfSaleSales: string;
+  etimadSales: string;
+  exportSales: string;
+  privateContractSales: string;
+  authorityAssessedSales: string;
+  registeredCapital: string;
+  voluntaryZakat: string;
+  sourceDataReviewed: boolean;
+  capitalVerified: boolean;
+  authorityAdjustmentsReviewed: boolean;
+  evidence: string;
+}
+
+export const DEFAULT_ESTIMATED_ACTIVITY: EstimatedActivityDetails = {
+  vatTaxableSales: "0.00",
+  vatZeroRatedSales: "0.00",
+  vatExemptSales: "0.00",
+  rettEconomicSales: "0.00",
+  averageEmployees: "0",
+  imports: "0.00",
+  vatPurchases: "0.00",
+  pointOfSaleSales: "0.00",
+  etimadSales: "0.00",
+  exportSales: "0.00",
+  privateContractSales: "0.00",
+  authorityAssessedSales: "0.00",
+  registeredCapital: "0.00",
+  voluntaryZakat: "0.00",
+  sourceDataReviewed: false,
+  capitalVerified: false,
+  authorityAdjustmentsReviewed: false,
+  evidence: "",
+};
+
+export const ESTIMATED_SALES_BASIS_LABELS = {
+  vatAndRett: "إقرارات ضريبة القيمة المضافة والتصرفات العقارية",
+  employees: "متوسط عدد الموظفين × 6,000 ريال",
+  imports: "قيمة الاستيرادات × 115%",
+  purchases: "مشتريات ضريبة القيمة المضافة × 115%",
+  directSales: "نقاط البيع واعتماد والتصدير والعقود الأهلية",
+  authority: "المبيعات المعتمدة أو المعدلة من الهيئة",
+} as const;
+
 export interface ZakatProfile {
   method: "accounts" | "estimated";
   activity: "standard" | "finance";
@@ -611,6 +662,7 @@ export interface ZakatProfile {
   indirectOwnershipReviewed: boolean;
   listedMarketExceptionReviewed: boolean;
   financeActivity: FinanceActivityDetails;
+  estimatedActivity: EstimatedActivityDetails;
   filing: "standalone" | "consolidated";
   periodKind: "normal" | "first" | "final" | "merger";
   yearBasis: "gregorian" | "hijri";
@@ -631,6 +683,7 @@ export const DEFAULT_ZAKAT_PROFILE: ZakatProfile = {
     sources: zeroFinanceSources(),
     nonZakatAssets: zeroFinanceNonZakatAssets(),
   },
+  estimatedActivity: { ...DEFAULT_ESTIMATED_ACTIVITY },
   filing: "standalone",
   periodKind: "normal",
   yearBasis: "gregorian",
@@ -663,7 +716,7 @@ export const ZAKAT_CERTIFICATION_LABELS: Record<
   string
 > = {
   financialStatementsApproved: "اعتماد القوائم المالية والأرصدة النهائية",
-  workpaperComplete: "اكتمال جميع إضافات وحسميات وتسويات ورقة الزكاة",
+  workpaperComplete: "اكتمال بيانات ومسارات ورقة الزكاة والمستندات المؤيدة",
   profitAdjustmentsReviewed: "مراجعة صافي الربح المعدل وفق المواد 60–65",
   deductionConditionsVerified: "التحقق من شروط الحسم والمستندات النظامية",
   liabilityClassificationVerified: "التحقق من تصنيف الالتزامات وتنـسيبها",
@@ -741,8 +794,6 @@ export function ownershipAssessment(profile: ZakatProfile) {
 
 export function zakatScope(profile: ZakatProfile, days: number) {
   const blockers: string[] = [];
-  if (profile.method === "estimated")
-    blockers.push("المكلف التقديري له قواعد مستقلة لم تُنفذ في هذا المسار");
   const ownership = ownershipAssessment(profile);
   if (!ownership.accepted)
     blockers.push(`بيانات الملكية المختلطة غير مكتملة: ${ownership.failedConditions.join("، ")}`);
@@ -750,10 +801,15 @@ export function zakatScope(profile: ZakatProfile, days: number) {
     blockers.push("الإقرار الموحد يحتاج بيانات الشركات التابعة ومعاملاتها");
   if (profile.periodKind === "merger") blockers.push("فترة الاندماج تحتاج معالجة المادة 14");
   const finalShortPeriodNotSubject = profile.periodKind === "final" && days < 354;
+  const firstShortEstimatedPeriodNotSubject =
+    profile.method === "estimated" && profile.periodKind === "first" && days < 354;
+  const shortPeriodNotSubject = finalShortPeriodNotSubject || firstShortEstimatedPeriodNotSubject;
   return {
-    supported: blockers.length === 0 && !finalShortPeriodNotSubject,
+    supported: blockers.length === 0 && !shortPeriodNotSubject,
     blockers,
     finalShortPeriodNotSubject,
+    firstShortEstimatedPeriodNotSubject,
+    shortPeriodNotSubject,
     ownership,
   };
 }
@@ -911,6 +967,7 @@ export function financialPeriodDays(company: CompanyProfile): number {
 
 export function zakatRate(profile: ZakatProfile, days: number): number {
   if (!Number.isSafeInteger(days) || days < 1) throw new Error("عدد أيام الفترة الزكوية غير صالح");
+  if (profile.method === "estimated") return 0.025;
   if (profile.yearBasis === "hijri" && profile.periodKind === "normal") return 0.025;
   return (0.025 / 354) * days;
 }
@@ -1025,6 +1082,124 @@ export function financeActivityAssessment(
     minimumApplied: minimumBaseCents !== null && rawBaseCents < minimumBaseCents,
     maximumApplied: maximumBaseCents !== null && afterMinimumCents > maximumBaseCents,
     finalBase: finalBaseCents / 100,
+  };
+}
+
+function nonNegativeFourDecimalUnits(raw: string, label: string): number {
+  const normalized = raw.replace(/,/g, "").trim();
+  if (!/^\d+(?:\.\d{1,4})?$/.test(normalized))
+    throw new Error(`${label} يجب أن يكون رقماً غير سالب بدقة لا تتجاوز أربع خانات عشرية`);
+  const [whole, fraction = ""] = normalized.split(".");
+  const units = Number(whole) * 10_000 + Number(fraction.padEnd(4, "0"));
+  if (!Number.isSafeInteger(units)) throw new Error(`${label} يتجاوز حدود الدقة`);
+  return units;
+}
+
+export function estimatedActivityAssessment(details: EstimatedActivityDetails) {
+  const vatTaxableSalesCents = cents(details.vatTaxableSales);
+  const vatZeroRatedSalesCents = cents(details.vatZeroRatedSales);
+  const vatExemptSalesCents = cents(details.vatExemptSales);
+  const rettEconomicSalesCents = cents(details.rettEconomicSales);
+  const averageEmployeeUnits = nonNegativeFourDecimalUnits(
+    details.averageEmployees,
+    "متوسط عدد الموظفين",
+  );
+  const importsCents = cents(details.imports);
+  const vatPurchasesCents = cents(details.vatPurchases);
+  const pointOfSaleSalesCents = cents(details.pointOfSaleSales);
+  const etimadSalesCents = cents(details.etimadSales);
+  const exportSalesCents = cents(details.exportSales);
+  const privateContractSalesCents = cents(details.privateContractSales);
+  const authorityAssessedSalesCents = cents(details.authorityAssessedSales);
+  const registeredCapitalCents = cents(details.registeredCapital);
+  const voluntaryZakatCents = cents(details.voluntaryZakat);
+  const vatSalesCents = vatTaxableSalesCents + vatZeroRatedSalesCents + vatExemptSalesCents;
+  const disclosedSalesCents = vatSalesCents + rettEconomicSalesCents;
+  const employeeBenchmarkCents = multiplyDivideCents(6_000 * 100, averageEmployeeUnits, 10_000);
+  const importBenchmarkCents = multiplyDivideCents(importsCents, 115, 100);
+  const purchaseBenchmarkCents = multiplyDivideCents(vatPurchasesCents, 115, 100);
+  const directSalesCents =
+    pointOfSaleSalesCents + etimadSalesCents + exportSalesCents + privateContractSalesCents;
+  const candidates: Array<{
+    basis: "vatAndRett" | "employees" | "imports" | "purchases" | "directSales" | "authority";
+    value: number;
+  }> = [
+    { basis: "vatAndRett", value: disclosedSalesCents },
+    ...(vatSalesCents === 0
+      ? [
+          { basis: "employees" as const, value: employeeBenchmarkCents },
+          { basis: "imports" as const, value: importBenchmarkCents },
+          { basis: "purchases" as const, value: purchaseBenchmarkCents },
+          { basis: "directSales" as const, value: directSalesCents },
+        ]
+      : []),
+    { basis: "authority", value: authorityAssessedSalesCents },
+  ];
+  const selected = candidates.reduce((highest, candidate) =>
+    candidate.value > highest.value ? candidate : highest,
+  );
+  const capitalComponentCents = multiplyDivideCents(selected.value, 1, 8);
+  const profitComponentCents = multiplyDivideCents(selected.value, 15, 100);
+  const formulaBaseCents = capitalComponentCents + profitComponentCents;
+  const finalBaseCents = Math.max(formulaBaseCents, registeredCapitalCents);
+  if (
+    ![
+      vatSalesCents,
+      disclosedSalesCents,
+      employeeBenchmarkCents,
+      importBenchmarkCents,
+      purchaseBenchmarkCents,
+      directSalesCents,
+      selected.value,
+      capitalComponentCents,
+      profitComponentCents,
+      formulaBaseCents,
+      finalBaseCents,
+    ].every(Number.isSafeInteger)
+  )
+    throw new Error("تجاوز احتساب المكلف التقديري حدود الدقة الحسابية");
+  const failedConditions: string[] = [];
+  if (!details.sourceDataReviewed)
+    failedConditions.push("مراجعة بيانات القيمة المضافة والتصرفات العقارية ومصادر المبيعات مطلوبة");
+  if (!details.capitalVerified)
+    failedConditions.push("التحقق من رأس المال في السجلات والتراخيص مطلوب");
+  if (!details.authorityAdjustmentsReviewed)
+    failedConditions.push("مراجعة الربوط والتعديلات النهائية الصادرة من الهيئة مطلوبة");
+  if (!details.evidence.trim())
+    failedConditions.push("مرجع الإقرارات والسجلات ومصادر بيانات التقدير مطلوب");
+  return {
+    accepted: failedConditions.length === 0,
+    failedConditions,
+    vatTaxableSales: vatTaxableSalesCents / 100,
+    vatZeroRatedSales: vatZeroRatedSalesCents / 100,
+    vatExemptSales: vatExemptSalesCents / 100,
+    vatSales: vatSalesCents / 100,
+    rettEconomicSales: rettEconomicSalesCents / 100,
+    disclosedSales: disclosedSalesCents / 100,
+    averageEmployees: averageEmployeeUnits / 10_000,
+    employeeBenchmark: employeeBenchmarkCents / 100,
+    imports: importsCents / 100,
+    importBenchmark: importBenchmarkCents / 100,
+    vatPurchases: vatPurchasesCents / 100,
+    purchaseBenchmark: purchaseBenchmarkCents / 100,
+    pointOfSaleSales: pointOfSaleSalesCents / 100,
+    etimadSales: etimadSalesCents / 100,
+    exportSales: exportSalesCents / 100,
+    privateContractSales: privateContractSalesCents / 100,
+    directSales: directSalesCents / 100,
+    authorityAssessedSales: authorityAssessedSalesCents / 100,
+    hasVatSales: vatSalesCents > 0,
+    salesBasis: selected.basis,
+    selectedSales: selected.value / 100,
+    capitalComponent: capitalComponentCents / 100,
+    profitComponent: profitComponentCents / 100,
+    formulaBase: formulaBaseCents / 100,
+    registeredCapital: registeredCapitalCents / 100,
+    capitalFloorApplied: registeredCapitalCents > formulaBaseCents,
+    finalBase: finalBaseCents / 100,
+    statutoryRate: 0.025,
+    minimumZakat: 500,
+    voluntaryZakat: voluntaryZakatCents / 100,
   };
 }
 
@@ -1486,51 +1661,61 @@ export function zakatWorkpaper(
   const issues: string[] = [];
   const warnings: string[] = [];
   const rowAuditIssues = new Map<string, string[]>();
-  const calculationRows = profile.activity === "finance" ? [] : rows;
+  const calculationRows =
+    profile.method === "estimated" || profile.activity === "finance" ? [] : rows;
   const days = financialPeriodDays(company);
   const scope = zakatScope(profile, days);
-  const effectiveRate = scope.finalShortPeriodNotSubject ? 0 : zakatRate(profile, days);
+  const effectiveRate = scope.shortPeriodNotSubject ? 0 : zakatRate(profile, days);
   issues.push(...scope.blockers);
   if (scope.finalShortPeriodNotSubject)
     warnings.push(
-      "الفترة النهائية أقل من 354 يوماً؛ لا تخضع وفق المادة 15/4، مع وجوب توثيق تاريخ التوقف",
+      profile.method === "estimated"
+        ? "الفترة النهائية لمكلف التقديري أقل من 354 يوماً؛ لا تخضع وفق المادة 85"
+        : "الفترة النهائية أقل من 354 يوماً؛ لا تخضع وفق المادة 15/4، مع وجوب توثيق تاريخ التوقف",
     );
-  if (profile.periodKind === "first" && days < 354)
+  if (scope.firstShortEstimatedPeriodNotSubject)
+    warnings.push("الفترة الأولى لمكلف التقديري أقل من 354 يوماً؛ لا تخضع وفق المادة 85");
+  if (profile.method === "accounts" && profile.periodKind === "first" && days < 354)
     warnings.push("الفترة الأولى الأقل من 354 يوماً تخضع وفق المادة 15/3");
-  if (!trial.balanced || !assets.balanced) issues.push("القوائم غير متوازنة");
+  if (profile.method === "accounts" && (!trial.balanced || !assets.balanced))
+    issues.push("القوائم غير متوازنة");
   if (company.periodStart < "2024-01-01")
     issues.push("تتطلب هذه الفترة مرجع قواعد سابقاً للائحة 1445هـ");
-  if (profile.activity === "standard" && !calculationRows.length)
+  if (profile.method === "accounts" && profile.activity === "standard" && !calculationRows.length)
     warnings.push("لا توجد بنود في ورقة الزكاة؛ يعتمد الصفر فقط بعد تأكيد اكتمال الفحص");
-  if (profile.activity === "finance" && rows.length)
+  if (profile.method === "accounts" && profile.activity === "finance" && rows.length)
     warnings.push(
       "بنود ورقة النشاط العام لا تدخل في معادلة أنشطة التمويل؛ استخدم مدخلات المواد 67–70",
     );
-  accounts.forEach((account) => {
-    const hasBalance = Math.abs(parseAmount(account.debit) - parseAmount(account.credit)) >= 0.005;
-    if (hasBalance && (!account.zakatClass || account.zakatClass === "unclassified"))
-      warnings.push(`الحساب «${account.name}» له رصيد ولم يحدد له تصنيف زكوي تفصيلي`);
-    if (
-      hasBalance &&
-      (account.zakatClass === "relatedPartyReceivable" ||
-        account.zakatClass === "relatedPartyPayable" ||
-        account.zakatClass === "partnerLoan")
-    )
-      warnings.push(
-        `الحساب «${account.name}» مرتبط بطرف ذي علاقة؛ يلزم توثيق العلاقة وتعليمات التسعير`,
-      );
-    if (
-      hasBalance &&
-      (account.zakatClass === "inventoryForUse" ||
-        account.zakatClass === "rawMaterialsNotFinal" ||
-        account.zakatClass === "employeeHousingLoan" ||
-        account.zakatClass === "statutoryDeposit" ||
-        account.zakatClass === "sukukBond")
-    )
-      warnings.push(
-        `الحساب «${account.name}» ذو تصنيف قد يؤثر في الحسم؛ اربطه بفحص زكوي ومستند مؤيد`,
-      );
-  });
+  if (profile.method === "estimated" && rows.length)
+    warnings.push("بنود مكلف الحسابات لا تدخل في وعاء المكلف التقديري وفق المواد 82–91");
+  if (profile.method === "accounts")
+    accounts.forEach((account) => {
+      const hasBalance =
+        Math.abs(parseAmount(account.debit) - parseAmount(account.credit)) >= 0.005;
+      if (hasBalance && (!account.zakatClass || account.zakatClass === "unclassified"))
+        warnings.push(`الحساب «${account.name}» له رصيد ولم يحدد له تصنيف زكوي تفصيلي`);
+      if (
+        hasBalance &&
+        (account.zakatClass === "relatedPartyReceivable" ||
+          account.zakatClass === "relatedPartyPayable" ||
+          account.zakatClass === "partnerLoan")
+      )
+        warnings.push(
+          `الحساب «${account.name}» مرتبط بطرف ذي علاقة؛ يلزم توثيق العلاقة وتعليمات التسعير`,
+        );
+      if (
+        hasBalance &&
+        (account.zakatClass === "inventoryForUse" ||
+          account.zakatClass === "rawMaterialsNotFinal" ||
+          account.zakatClass === "employeeHousingLoan" ||
+          account.zakatClass === "statutoryDeposit" ||
+          account.zakatClass === "sukukBond")
+      )
+        warnings.push(
+          `الحساب «${account.name}» ذو تصنيف قد يؤثر في الحسم؛ اربطه بفحص زكوي ومستند مؤيد`,
+        );
+    });
   const seen = new Set<string>();
   calculationRows.forEach((row, index) => {
     const issueStart = issues.length;
@@ -1896,7 +2081,9 @@ export function zakatWorkpaper(
   const preliminaryBaseCents = Math.min(afterMinimumCents, upperLimitCents);
   const upperLimitApplied = preliminaryBaseCents < afterMinimumCents;
   const financeActivity = financeActivityAssessment(
-    profile.activity === "finance" ? profile.financeActivity : DEFAULT_FINANCE_ACTIVITY,
+    profile.method === "accounts" && profile.activity === "finance"
+      ? profile.financeActivity
+      : DEFAULT_FINANCE_ACTIVITY,
     {
       totalAssets: assets.totalAssets,
       equity: assets.totalEquity,
@@ -1904,20 +2091,39 @@ export function zakatWorkpaper(
       grossProfit: income.grossProfit,
     },
   );
-  if (profile.activity === "finance" && !financeActivity.accepted)
+  if (profile.method === "accounts" && profile.activity === "finance" && !financeActivity.accepted)
     issues.push(`مسار أنشطة التمويل غير مكتمل: ${financeActivity.failedConditions.join("، ")}`);
+  const estimatedActivity = estimatedActivityAssessment(
+    profile.method === "estimated" ? profile.estimatedActivity : DEFAULT_ESTIMATED_ACTIVITY,
+  );
+  if (profile.method === "estimated" && !estimatedActivity.accepted)
+    issues.push(`مسار المكلف التقديري غير مكتمل: ${estimatedActivity.failedConditions.join("، ")}`);
+  const calculationMode =
+    profile.method === "estimated"
+      ? ("estimated" as const)
+      : profile.activity === "finance"
+        ? ("finance" as const)
+        : ("standard" as const);
   const activeCalculatedBaseCents =
-    profile.activity === "finance"
-      ? Math.round(financeActivity.rawBase * 100)
-      : calculatedBaseCents;
+    calculationMode === "estimated"
+      ? Math.round(estimatedActivity.formulaBase * 100)
+      : calculationMode === "finance"
+        ? Math.round(financeActivity.rawBase * 100)
+        : calculatedBaseCents;
   const activePreliminaryBaseCents =
-    profile.activity === "finance"
-      ? Math.round(financeActivity.finalBase * 100)
-      : preliminaryBaseCents;
+    calculationMode === "estimated"
+      ? Math.round(estimatedActivity.finalBase * 100)
+      : calculationMode === "finance"
+        ? Math.round(financeActivity.finalBase * 100)
+        : preliminaryBaseCents;
   const activeMinimumApplied =
-    profile.activity === "finance" ? financeActivity.minimumApplied : minimumApplied;
+    calculationMode === "estimated"
+      ? estimatedActivity.capitalFloorApplied
+      : calculationMode === "finance"
+        ? financeActivity.minimumApplied
+        : minimumApplied;
   const activeUpperLimitApplied =
-    profile.activity === "finance" ? financeActivity.maximumApplied : upperLimitApplied;
+    calculationMode === "finance" ? financeActivity.maximumApplied : upperLimitApplied;
   const zakatOwnershipUnits = scope.ownership.accepted
     ? Math.round(scope.ownership.zakatPercent * 10_000)
     : 0;
@@ -1977,17 +2183,30 @@ export function zakatWorkpaper(
   const missingApprovals: string[] = [];
   if (!certification.reviewerName.trim()) missingApprovals.push("اسم المراجع");
   if (!validReviewDate(certification.reviewedAt)) missingApprovals.push("تاريخ المراجعة");
-  (
-    Object.keys(ZAKAT_CERTIFICATION_LABELS) as Array<keyof typeof ZAKAT_CERTIFICATION_LABELS>
-  ).forEach((key) => {
+  const requiredCertificationKeys: Array<keyof typeof ZAKAT_CERTIFICATION_LABELS> =
+    profile.method === "estimated"
+      ? ["workpaperComplete"]
+      : (Object.keys(ZAKAT_CERTIFICATION_LABELS) as Array<keyof typeof ZAKAT_CERTIFICATION_LABELS>);
+  requiredCertificationKeys.forEach((key) => {
     if (!certification[key]) missingApprovals.push(ZAKAT_CERTIFICATION_LABELS[key]);
   });
   const ready = scope.supported && issues.length === 0 && missingApprovals.length === 0;
-  const zakatDueCents = ready
-    ? profile.yearBasis === "hijri" && profile.periodKind === "normal"
-      ? multiplyDivideCents(zakatShareBaseCents, 25, 1_000)
-      : multiplyDivideCents(zakatShareBaseCents, 25 * days, 354_000)
-    : null;
+  let zakatDueCents: number | null = null;
+  if (ready) {
+    if (profile.method === "estimated") {
+      const calculatedEstimatedZakatCents = multiplyDivideCents(zakatShareBaseCents, 25, 1_000);
+      zakatDueCents = Math.max(
+        calculatedEstimatedZakatCents,
+        500 * 100,
+        Math.round(estimatedActivity.voluntaryZakat * 100),
+      );
+    } else {
+      zakatDueCents =
+        profile.yearBasis === "hijri" && profile.periodKind === "normal"
+          ? multiplyDivideCents(zakatShareBaseCents, 25, 1_000)
+          : multiplyDivideCents(zakatShareBaseCents, 25 * days, 354_000);
+    }
+  }
   if (
     ![
       equityCents,
@@ -2024,7 +2243,11 @@ export function zakatWorkpaper(
   return {
     days,
     rate: effectiveRate,
-    rateBasisDays: profile.yearBasis === "hijri" && profile.periodKind === "normal" ? null : 354,
+    rateBasisDays:
+      profile.method === "estimated" ||
+      (profile.yearBasis === "hijri" && profile.periodKind === "normal")
+        ? null
+        : 354,
     scope,
     profile,
     equity: equityCents / 100,
@@ -2034,9 +2257,11 @@ export function zakatWorkpaper(
     additions: additionCents / 100,
     deductions: deductionCents / 100,
     rawSubtotal:
-      profile.activity === "finance"
-        ? financeActivity.rawBase
-        : (equityCents + additionCents + profitAdjustmentCents - deductionCents) / 100,
+      calculationMode === "estimated"
+        ? estimatedActivity.formulaBase
+        : calculationMode === "finance"
+          ? financeActivity.rawBase
+          : (equityCents + additionCents + profitAdjustmentCents - deductionCents) / 100,
     liabilityAllocation: {
       nonCurrentAssets: totalNonCurrentAssetsCents / 100,
       eligibleNonCurrentDeductions: eligibleNonCurrentDeductionsCents / 100,
@@ -2058,27 +2283,38 @@ export function zakatWorkpaper(
     baseLimits: {
       calculatedBase: activeCalculatedBaseCents / 100,
       nonDeductedAssets:
-        profile.activity === "finance" ? financeActivity.zakatAssets : nonDeductedAssetsCents / 100,
+        calculationMode === "estimated"
+          ? estimatedActivity.selectedSales
+          : calculationMode === "finance"
+            ? financeActivity.zakatAssets
+            : nonDeductedAssetsCents / 100,
       minimumAlternative:
-        profile.activity === "finance"
-          ? (financeActivity.minimumBase ?? financeActivity.rawBase)
-          : minimumAlternativeCents / 100,
+        calculationMode === "estimated"
+          ? estimatedActivity.registeredCapital
+          : calculationMode === "finance"
+            ? (financeActivity.minimumBase ?? financeActivity.rawBase)
+            : minimumAlternativeCents / 100,
       minimumApplied: activeMinimumApplied,
       afterMinimum:
-        profile.activity === "finance"
-          ? financeActivity.maximumBase === null
-            ? financeActivity.finalBase
-            : Math.max(financeActivity.rawBase, financeActivity.minimumBase ?? 0)
-          : afterMinimumCents / 100,
+        calculationMode === "estimated"
+          ? estimatedActivity.finalBase
+          : calculationMode === "finance"
+            ? financeActivity.maximumBase === null
+              ? financeActivity.finalBase
+              : Math.max(financeActivity.rawBase, financeActivity.minimumBase ?? 0)
+            : afterMinimumCents / 100,
       upperLimit:
-        profile.activity === "finance"
-          ? (financeActivity.maximumBase ?? financeActivity.finalBase)
-          : upperLimitCents / 100,
+        calculationMode === "estimated"
+          ? estimatedActivity.finalBase
+          : calculationMode === "finance"
+            ? (financeActivity.maximumBase ?? financeActivity.finalBase)
+            : upperLimitCents / 100,
       upperLimitApplied: activeUpperLimitApplied,
       preliminaryBase: activePreliminaryBaseCents / 100,
     },
-    calculationMode: profile.activity === "finance" ? ("finance" as const) : ("standard" as const),
+    calculationMode,
     financeActivity,
+    estimatedActivity,
     ownershipAllocation: {
       ownership: profile.ownership,
       zakatPercent: scope.ownership.zakatPercent,

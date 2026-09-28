@@ -4,6 +4,7 @@ import {
   DEFAULT_ZAKAT_PROFILE,
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
   FINANCE_SOURCE_FIELDS,
+  ESTIMATED_SALES_BASIS_LABELS,
   ZAKAT_PROFILE_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   article60Calculation,
@@ -1184,6 +1185,49 @@ export function exportWorkbook(
     ["مرجع القوائم والجداول", zakatProfile.financeActivity.evidence || "—"],
   ];
 
+  const estimatedRows: Row[] = [
+    ...companyRows(company, "احتساب زكاة المكلف التقديري — المواد 82–91"),
+    ["البند", "القيمة"],
+    ["مبيعات قيمة مضافة خاضعة", r2(zakatPaper.estimatedActivity.vatTaxableSales)],
+    ["مبيعات خاضعة لنسبة الصفر", r2(zakatPaper.estimatedActivity.vatZeroRatedSales)],
+    ["مبيعات معفاة", r2(zakatPaper.estimatedActivity.vatExemptSales)],
+    ["مبيعات التصرفات العقارية الاقتصادية", r2(zakatPaper.estimatedActivity.rettEconomicSales)],
+    ["متوسط عدد الموظفين", zakatPaper.estimatedActivity.averageEmployees],
+    ["معيار الموظفين × 6,000", r2(zakatPaper.estimatedActivity.employeeBenchmark)],
+    ["قيمة الاستيرادات", r2(zakatPaper.estimatedActivity.imports)],
+    ["معيار الاستيرادات × 115%", r2(zakatPaper.estimatedActivity.importBenchmark)],
+    ["مشتريات القيمة المضافة", r2(zakatPaper.estimatedActivity.vatPurchases)],
+    ["معيار المشتريات × 115%", r2(zakatPaper.estimatedActivity.purchaseBenchmark)],
+    ["إجمالي المبيعات المباشرة", r2(zakatPaper.estimatedActivity.directSales)],
+    [
+      "المبيعات المعتمدة/المعدلة من الهيئة",
+      r2(zakatPaper.estimatedActivity.authorityAssessedSales),
+    ],
+    [
+      "معيار المبيعات المختار",
+      ESTIMATED_SALES_BASIS_LABELS[zakatPaper.estimatedActivity.salesBasis],
+    ],
+    ["المبيعات المختارة للتقدير", r2(zakatPaper.estimatedActivity.selectedSales)],
+    ["جزء رأس المال — المبيعات ÷ 8", r2(zakatPaper.estimatedActivity.capitalComponent)],
+    ["جزء الربح — المبيعات × 15%", r2(zakatPaper.estimatedActivity.profitComponent)],
+    ["الوعاء وفق المعادلة", r2(zakatPaper.estimatedActivity.formulaBase)],
+    ["رأس المال المسجل", r2(zakatPaper.estimatedActivity.registeredCapital)],
+    [
+      "هل طُبق رأس المال كحد أدنى؟",
+      zakatPaper.estimatedActivity.capitalFloorApplied ? "نعم" : "لا",
+    ],
+    ["الوعاء النهائي قبل توزيع الملكية", r2(zakatPaper.estimatedActivity.finalBase)],
+    ["حصة الوعاء الخاضعة للزكاة", r2(zakatPaper.ownershipAllocation.zakatShareBase)],
+    ["نسبة الزكاة — المادة 84", "2.5%"],
+    ["الحد الأدنى للزكاة — المادة 86", r2(zakatPaper.estimatedActivity.minimumZakat)],
+    [
+      "الزكاة التي اختار المكلف زيادتها — المادة 90",
+      r2(zakatPaper.estimatedActivity.voluntaryZakat),
+    ],
+    ["الزكاة المستحقة", zakatPaper.zakatDue === null ? "غير معتمدة" : r2(zakatPaper.zakatDue)],
+    ["مرجع البيانات", zakatProfile.estimatedActivity.evidence || "—"],
+  ];
+
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 42, 16, 16, 16]), "ميزان المراجعة");
@@ -1196,8 +1240,10 @@ export function exportWorkbook(
     sheetFrom(auditRows, [12, 32, 14, 30, 34, 24, 16, 18, 22, 18, 16, 64, 70, 44, 70]),
     "تقرير التدقيق الزكوي",
   );
-  if (zakatProfile.activity === "finance")
+  if (zakatProfile.method === "accounts" && zakatProfile.activity === "finance")
     XLSX.utils.book_append_sheet(wb, sheetFrom(financeRows, [72, 22]), "احتساب أنشطة التمويل");
+  if (zakatProfile.method === "estimated")
+    XLSX.utils.book_append_sheet(wb, sheetFrom(estimatedRows, [72, 28]), "احتساب المكلف التقديري");
   if (notes.length) {
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),
