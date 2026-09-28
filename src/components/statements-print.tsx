@@ -1,6 +1,6 @@
 import { forwardRef } from "react";
 import {
-  TYPE_LABEL,
+  STATEMENT_CLASSIFICATIONS,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
   balanceSheet,
   completeStatementAccounts,
@@ -8,6 +8,7 @@ import {
   fmt,
   incomeStatement,
   parseAmount,
+  resolveStatementClassification,
   trialBalanceTotals,
   type Account,
   type CompanyProfile,
@@ -32,7 +33,6 @@ import {
   estimatedActivityAssessment,
   consolidatedFilingAssessment,
   mergerAssessment,
-  filingComplianceAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
   liabilityAdditionAssessment,
@@ -78,6 +78,26 @@ function Line({ name, amount, strong }: { name: string; amount: number; strong?:
     <tr>
       <td style={strong ? strongTd : td}>{name || "—"}</td>
       <td style={strong ? strongNum : num}>{fmt(amount)}</td>
+    </tr>
+  );
+}
+
+function ComparativeLine({
+  name,
+  amount,
+  priorAmount,
+  strong,
+}: {
+  name: string;
+  amount: number;
+  priorAmount: number;
+  strong?: boolean;
+}) {
+  return (
+    <tr>
+      <td style={strong ? strongTd : td}>{name || "—"}</td>
+      <td style={strong ? strongNum : num}>{fmt(amount)}</td>
+      <td style={strong ? strongNum : num}>{fmt(priorAmount)}</td>
     </tr>
   );
 }
@@ -270,7 +290,6 @@ export interface ZakatPrintSummary {
   estimatedActivity: ReturnType<typeof estimatedActivityAssessment>;
   consolidatedFiling: ReturnType<typeof consolidatedFilingAssessment>;
   merger: ReturnType<typeof mergerAssessment>;
-  filingCompliance: ReturnType<typeof filingComplianceAssessment>;
 }
 
 export const StatementsPrint = forwardRef<
@@ -294,6 +313,14 @@ export const StatementsPrint = forwardRef<
   const income = incomeStatement(exportAccounts);
   const position = balanceSheet(exportAccounts);
   const equityChanges = equityChangesStatement(exportAccounts);
+  const prior = (lines: Array<{ priorAmount: number }>) =>
+    lines.reduce((total, line) => total + line.priorAmount, 0);
+  const priorRevenue = prior(income.revenues);
+  const priorCogs = prior(income.cogs);
+  const priorOperatingExpenses = prior([...income.selling, ...income.admin]);
+  const priorNetIncome =
+    priorRevenue -
+    prior([...income.cogs, ...income.selling, ...income.admin, ...income.other, ...income.zakat]);
 
   return (
     <div
@@ -366,32 +393,51 @@ export const StatementsPrint = forwardRef<
         <table style={table}>
           <thead>
             <tr>
+              <th style={th}>رقم</th>
               <th style={th}>اسم الحساب</th>
-              <th style={th}>نوع الحساب</th>
+              <th style={th}>بند القوائم المالية</th>
               <th style={th}>التصنيف الزكوي والمادة</th>
-              <th style={th}>مدين</th>
-              <th style={th}>دائن</th>
+              <th style={th}>مدين حالي</th>
+              <th style={th}>دائن حالي</th>
+              <th style={th}>مدين مقارن</th>
+              <th style={th}>دائن مقارن</th>
             </tr>
           </thead>
           <tbody>
             {exportAccounts.map((account) => (
               <tr key={account.id}>
+                <td style={num}>{account.code || "—"}</td>
                 <td style={td}>{account.name || "—"}</td>
-                <td style={td}>{TYPE_LABEL[account.type]}</td>
+                <td style={td}>
+                  {
+                    STATEMENT_CLASSIFICATIONS[
+                      resolveStatementClassification(
+                        account.statementClass,
+                        account.name,
+                        account.type,
+                      )
+                    ].line
+                  }
+                </td>
                 <td style={td}>
                   {ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"].label} —{" "}
                   {ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"].article}
                 </td>
                 <td style={num}>{fmt(parseAmount(account.debit))}</td>
                 <td style={num}>{fmt(parseAmount(account.credit))}</td>
+                <td style={num}>{fmt(parseAmount(account.priorDebit ?? "0.00"))}</td>
+                <td style={num}>{fmt(parseAmount(account.priorCredit ?? "0.00"))}</td>
               </tr>
             ))}
             <tr>
+              <td style={strongTd} />
               <td style={strongTd}>الإجمالي</td>
               <td style={strongTd} />
               <td style={strongTd} />
               <td style={strongNum}>{fmt(tb.totalDebit)}</td>
               <td style={strongNum}>{fmt(tb.totalCredit)}</td>
+              <td style={strongNum} />
+              <td style={strongNum} />
             </tr>
           </tbody>
         </table>
@@ -403,33 +449,89 @@ export const StatementsPrint = forwardRef<
           <thead>
             <tr>
               <th style={th}>البيان</th>
-              <th style={th}>المبلغ (ر.س)</th>
+              <th style={th}>الفترة الحالية (ر.س)</th>
+              <th style={th}>الفترة المقارنة (ر.س)</th>
             </tr>
           </thead>
           <tbody>
             {income.revenues.map((line) => (
-              <Line key={line.id} name={line.name} amount={line.amount} />
+              <ComparativeLine
+                key={line.id}
+                name={line.name}
+                amount={line.amount}
+                priorAmount={line.priorAmount}
+              />
             ))}
-            <Line name="إجمالي الإيرادات" amount={income.totalRevenue} strong />
+            <ComparativeLine
+              name="إجمالي الإيرادات"
+              amount={income.totalRevenue}
+              priorAmount={priorRevenue}
+              strong
+            />
             {income.cogs.map((line) => (
-              <Line key={line.id} name={line.name} amount={-line.amount} />
+              <ComparativeLine
+                key={line.id}
+                name={line.name}
+                amount={-line.amount}
+                priorAmount={-line.priorAmount}
+              />
             ))}
-            <Line name="مجمل الربح" amount={income.grossProfit} strong />
+            <ComparativeLine
+              name="مجمل الربح"
+              amount={income.grossProfit}
+              priorAmount={priorRevenue - priorCogs}
+              strong
+            />
             {income.selling.map((line) => (
-              <Line key={line.id} name={line.name} amount={-line.amount} />
+              <ComparativeLine
+                key={line.id}
+                name={line.name}
+                amount={-line.amount}
+                priorAmount={-line.priorAmount}
+              />
             ))}
             {income.admin.map((line) => (
-              <Line key={line.id} name={line.name} amount={-line.amount} />
+              <ComparativeLine
+                key={line.id}
+                name={line.name}
+                amount={-line.amount}
+                priorAmount={-line.priorAmount}
+              />
             ))}
-            <Line name="إجمالي المصاريف التشغيلية" amount={-income.totalOperatingExpenses} strong />
-            <Line name="الربح التشغيلي" amount={income.operatingProfit} strong />
+            <ComparativeLine
+              name="إجمالي المصاريف التشغيلية"
+              amount={-income.totalOperatingExpenses}
+              priorAmount={-priorOperatingExpenses}
+              strong
+            />
+            <ComparativeLine
+              name="الربح التشغيلي"
+              amount={income.operatingProfit}
+              priorAmount={priorRevenue - priorCogs - priorOperatingExpenses}
+              strong
+            />
             {income.other.map((line) => (
-              <Line key={line.id} name={line.name} amount={-line.amount} />
+              <ComparativeLine
+                key={line.id}
+                name={line.name}
+                amount={-line.amount}
+                priorAmount={-line.priorAmount}
+              />
             ))}
             {income.zakat.map((line) => (
-              <Line key={line.id} name={line.name} amount={-line.amount} />
+              <ComparativeLine
+                key={line.id}
+                name={line.name}
+                amount={-line.amount}
+                priorAmount={-line.priorAmount}
+              />
             ))}
-            <Line name="صافي الربح (الخسارة)" amount={income.netIncome} strong />
+            <ComparativeLine
+              name="صافي الربح (الخسارة)"
+              amount={income.netIncome}
+              priorAmount={priorNetIncome}
+              strong
+            />
           </tbody>
         </table>
       </section>
@@ -440,40 +542,72 @@ export const StatementsPrint = forwardRef<
           <thead>
             <tr>
               <th style={th}>البيان</th>
-              <th style={th}>المبلغ (ر.س)</th>
+              <th style={th}>الفترة الحالية (ر.س)</th>
+              <th style={th}>الفترة المقارنة (ر.س)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td style={strongTd} colSpan={2}>
+              <td style={strongTd} colSpan={3}>
                 الأصول
               </td>
             </tr>
             {position.assets.map((line) => (
-              <Line key={line.id} name={line.name} amount={line.amount} />
+              <ComparativeLine
+                key={line.id}
+                name={line.name}
+                amount={line.amount}
+                priorAmount={line.priorAmount}
+              />
             ))}
-            <Line name="إجمالي الأصول" amount={position.totalAssets} strong />
+            <ComparativeLine
+              name="إجمالي الأصول"
+              amount={position.totalAssets}
+              priorAmount={prior(position.assets)}
+              strong
+            />
             <tr>
-              <td style={strongTd} colSpan={2}>
+              <td style={strongTd} colSpan={3}>
                 الالتزامات
               </td>
             </tr>
             {position.liabilities.map((line) => (
-              <Line key={line.id} name={line.name} amount={line.amount} />
+              <ComparativeLine
+                key={line.id}
+                name={line.name}
+                amount={line.amount}
+                priorAmount={line.priorAmount}
+              />
             ))}
-            <Line name="إجمالي الالتزامات" amount={position.totalLiabilities} strong />
+            <ComparativeLine
+              name="إجمالي الالتزامات"
+              amount={position.totalLiabilities}
+              priorAmount={prior(position.liabilities)}
+              strong
+            />
             <tr>
-              <td style={strongTd} colSpan={2}>
+              <td style={strongTd} colSpan={3}>
                 حقوق الملكية
               </td>
             </tr>
             {position.equity.map((line) => (
-              <Line key={line.id} name={line.name} amount={line.amount} />
+              <ComparativeLine
+                key={line.id}
+                name={line.name}
+                amount={line.amount}
+                priorAmount={line.priorAmount}
+              />
             ))}
-            <Line name="إجمالي حقوق الملكية" amount={position.totalEquity} strong />
-            <Line
+            <ComparativeLine
+              name="إجمالي حقوق الملكية"
+              amount={position.totalEquity}
+              priorAmount={prior(position.equity)}
+              strong
+            />
+            <ComparativeLine
               name="إجمالي الالتزامات وحقوق الملكية"
               amount={position.totalLiabilities + position.totalEquity}
+              priorAmount={prior([...position.liabilities, ...position.equity])}
               strong
             />
           </tbody>
@@ -708,51 +842,6 @@ export const StatementsPrint = forwardRef<
             </table>
           </>
         )}
-        <h3 style={{ fontSize: 14 }}>فحص ما قبل تقديم الإقرار</h3>
-        <table style={table}>
-          <tbody>
-            <tr>
-              <td style={strongTd}>حالة الجاهزية</td>
-              <td style={td}>
-                {zakatSummary?.filingCompliance.readyToFile ? "جاهز للتقديم" : "غير جاهز"}
-              </td>
-              <td style={strongTd}>الموعد النظامي الأولي</td>
-              <td style={td}>{zakatSummary?.filingCompliance.initialDeadline ?? "—"}</td>
-            </tr>
-            <tr>
-              <td style={strongTd}>التقديم المخطط</td>
-              <td style={td}>{zakatProfile.filingCompliance.plannedSubmissionDate || "—"}</td>
-              <td style={strongTd}>مقدم الإقرار</td>
-              <td style={td}>{zakatProfile.filingCompliance.authorizedSubmitterName || "—"}</td>
-            </tr>
-            <tr>
-              <td style={strongTd}>مرجع المرفقات</td>
-              <td style={td} colSpan={3}>
-                {zakatProfile.filingCompliance.attachmentReference || "—"}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <table style={table}>
-          <thead>
-            <tr>
-              <th style={th}>الفحص</th>
-              <th style={th}>المادة</th>
-              <th style={th}>النتيجة</th>
-              <th style={th}>التفصيل</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(zakatSummary?.filingCompliance.checks ?? []).map((check) => (
-              <tr key={check.key}>
-                <td style={td}>{check.label}</td>
-                <td style={td}>{check.article}</td>
-                <td style={td}>{check.passed ? "مكتمل" : "غير مكتمل"}</td>
-                <td style={td}>{check.detail}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
         {zakatProfile.method === "estimated" && (
           <>
             <h3 style={{ fontSize: 14 }}>احتساب المكلف التقديري — المواد 82–91</h3>

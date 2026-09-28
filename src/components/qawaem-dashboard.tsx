@@ -3,26 +3,39 @@ import {
   ACCOUNT_TYPES,
   DEFAULT_ACCOUNTS,
   DEFAULT_COMPANY,
+  CASH_FLOW_CLASSIFICATIONS,
+  COUNTERPARTY_CLASSIFICATIONS,
+  HOLDING_PURPOSES,
+  MAPPING_CONFIDENCE_LEVELS,
+  NOTE_CLASSIFICATIONS,
+  STATEMENT_CLASSIFICATIONS,
+  TAX_CLASSIFICATIONS,
   TYPE_BADGE,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
   balanceSheet,
+  classificationDefaults,
   downloadImportTemplate,
   equityChangesStatement,
   exportWorkbook,
   fmt,
   generateNotes,
   incomeStatement,
+  inferStatementClassification,
+  normalizeAccountClassification,
   parseAmount,
   parseTrialBalanceFile,
+  recommendedZakatClassification,
   trialBalanceTotals,
   uid,
   validZakatClassification,
+  statementClassificationsForType,
   zakatClassificationsForType,
   type Account,
   type AccountType,
   type CompanyProfile,
   type FinancialNote,
   type StatementLine,
+  type StatementClassification,
   type ZakatAccountClassification,
 } from "@/lib/accounting";
 import { StatementsPrint } from "@/components/statements-print";
@@ -288,10 +301,14 @@ export function QawaemDashboard() {
       ...s,
       {
         id: uid(),
+        code: "",
         name: "",
-        type: "currentAsset",
         debit: "0.00",
         credit: "0.00",
+        priorDebit: "0.00",
+        priorCredit: "0.00",
+        ...classificationDefaults("otherCurrentAssets", "manual"),
+        mappingConfidence: "reviewRequired",
         zakatClass: "unclassified",
       },
     ]);
@@ -456,7 +473,6 @@ export function QawaemDashboard() {
                   estimatedActivity: zakatPaper.estimatedActivity,
                   consolidatedFiling: zakatPaper.consolidatedFiling,
                   merger: zakatPaper.merger,
-                  filingCompliance: zakatPaper.filingCompliance,
                 }
               : null
           }
@@ -940,7 +956,14 @@ function Row({
 }
 
 const rows = (lines: StatementLine[], negate = false) =>
-  lines.map((l) => <Row key={l.id} name={l.name || "—"} amount={negate ? -l.amount : l.amount} />);
+  lines.map((l) => (
+    <Row
+      key={l.id}
+      name={l.name || "—"}
+      amount={negate ? -l.amount : l.amount}
+      hint={`الفترة المقارنة: ${fmt(negate ? -l.priorAmount : l.priorAmount)} ر.س`}
+    />
+  ));
 
 /* ---------- ميزان المراجعة ---------- */
 
@@ -957,98 +980,253 @@ function TrialBalanceTab({
   onAdd: () => void;
   onRemove: (id: string) => void;
 }) {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   return (
     <Card title="ميزان المراجعة" badge={`${accounts.length} حساب`}>
       <div className="overflow-x-auto">
-        <div className="min-w-[1100px]">
-          <div className="grid grid-cols-[minmax(0,1fr)_170px_260px_120px_120px_120px_36px] gap-2 border-b border-slate-200 pb-2 text-[11px] font-bold text-slate-400">
+        <div className="min-w-[1900px]">
+          <div className="grid grid-cols-[90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] gap-2 border-b border-slate-200 pb-2 text-[11px] font-bold text-slate-400">
+            <span>رقم الحساب</span>
             <span>اسم الحساب</span>
+            <span>التصنيف المالي الهرمي</span>
             <span>نوع الحساب</span>
             <span>التصنيف الزكوي التفصيلي</span>
-            <span className="text-left">مدين</span>
-            <span className="text-left">دائن</span>
+            <span className="text-left">مدين حالي</span>
+            <span className="text-left">دائن حالي</span>
+            <span className="text-left">مدين مقارن</span>
+            <span className="text-left">دائن مقارن</span>
             <span className="text-left">أول المدة للملكية</span>
+            <span>ثقة الربط</span>
             <span />
           </div>
 
           {accounts.map((a) => {
+            const normalized = normalizeAccountClassification(a);
+            const definition = STATEMENT_CLASSIFICATIONS[normalized.statementClass!];
             return (
-              <div
-                key={a.id}
-                className="group grid grid-cols-[minmax(0,1fr)_170px_260px_120px_120px_120px_36px] items-center gap-2 border-b border-slate-100 py-1.5"
-              >
-                <div className="min-w-0">
+              <div key={a.id}>
+                <div className="group grid grid-cols-[90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] items-center gap-2 border-b border-slate-100 py-2">
                   <input
-                    value={a.name}
-                    placeholder="اسم الحساب"
-                    onChange={(e) => onUpdate(a.id, { name: e.target.value })}
-                    className="w-full bg-transparent text-sm font-medium text-slate-700 outline-none placeholder:text-slate-300 focus:text-slate-900"
+                    value={a.code ?? ""}
+                    placeholder="1001"
+                    onChange={(e) => onUpdate(a.id, { code: e.target.value })}
+                    className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-left font-mono text-xs outline-none focus:border-brand/40"
+                    dir="ltr"
                   />
+                  <div className="min-w-0">
+                    <input
+                      value={a.name}
+                      placeholder="اسم الحساب"
+                      onChange={(e) => onUpdate(a.id, { name: e.target.value })}
+                      className="w-full bg-transparent text-sm font-medium text-slate-700 outline-none placeholder:text-slate-300 focus:text-slate-900"
+                    />
+                  </div>
+
+                  <div className="min-w-0">
+                    <select
+                      value={normalized.statementClass}
+                      onChange={(event) => {
+                        const statementClass = event.target.value as StatementClassification;
+                        onUpdate(a.id, {
+                          ...classificationDefaults(statementClass, "manual"),
+                          zakatClass: recommendedZakatClassification(statementClass),
+                        });
+                      }}
+                      className="w-full rounded-md border border-sky-200 bg-sky-50 px-2 py-1 text-xs font-semibold text-sky-950 outline-none"
+                    >
+                      {statementClassificationsForType(a.type).map(([key, item]) => (
+                        <option key={key} value={key}>
+                          {item.code} — {item.label}
+                        </option>
+                      ))}
+                    </select>
+                    <p
+                      className="mt-1 truncate text-[10px] text-slate-500"
+                      title={`${definition.level1} ← ${definition.level2} ← ${definition.line}`}
+                    >
+                      {definition.level1} ← {definition.level2} ← {definition.line}
+                    </p>
+                    <p
+                      className="truncate text-[10px] text-slate-400"
+                      title={`${NOTE_CLASSIFICATIONS[normalized.noteClass!]} · ${CASH_FLOW_CLASSIFICATIONS[normalized.cashFlowClass!]} · ${TAX_CLASSIFICATIONS[normalized.taxClass!]} · ${HOLDING_PURPOSES[normalized.holdingPurpose!]}`}
+                    >
+                      إيضاح: {NOTE_CLASSIFICATIONS[normalized.noteClass!]} · تدفق:{" "}
+                      {CASH_FLOW_CLASSIFICATIONS[normalized.cashFlowClass!]}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedId(expandedId === a.id ? null : a.id)}
+                      className="mt-1 text-[10px] font-bold text-brand hover:underline"
+                    >
+                      {expandedId === a.id ? "إغلاق الأبعاد المتقدمة" : "تعديل الأبعاد المتقدمة"}
+                    </button>
+                  </div>
+
+                  <select
+                    value={a.type}
+                    onChange={(e) => {
+                      const type = e.target.value as AccountType;
+                      const zakatClass = a.zakatClass ?? "unclassified";
+                      const statementClass = inferStatementClassification(a.name, type);
+                      onUpdate(a.id, {
+                        ...classificationDefaults(statementClass, "inferred"),
+                        type,
+                        mappingConfidence: "inferred",
+                        zakatClass: validZakatClassification(type, zakatClass)
+                          ? zakatClass
+                          : "unclassified",
+                      });
+                    }}
+                    className={`rounded-md px-2 py-1 text-xs font-bold outline-none ${TYPE_BADGE[a.type]}`}
+                  >
+                    {ACCOUNT_TYPES.map((t) => (
+                      <option key={t.value} value={t.value} className="bg-white text-slate-700">
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={a.zakatClass ?? "unclassified"}
+                    onChange={(event) =>
+                      onUpdate(a.id, {
+                        zakatClass: event.target.value as ZakatAccountClassification,
+                      })
+                    }
+                    title={`المادة ${ZAKAT_ACCOUNT_CLASSIFICATIONS[a.zakatClass ?? "unclassified"].article}`}
+                    className="rounded-md border border-indigo-100 bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-900 outline-none"
+                  >
+                    {zakatClassificationsForType(a.type).map(([key, classification]) => (
+                      <option key={key} value={key}>
+                        {classification.label} — مادة {classification.article}
+                      </option>
+                    ))}
+                  </select>
+
+                  <AmountInput value={a.debit} onChange={(v) => onUpdate(a.id, { debit: v })} />
+                  <AmountInput value={a.credit} onChange={(v) => onUpdate(a.id, { credit: v })} />
+                  <AmountInput
+                    value={a.priorDebit ?? "0.00"}
+                    onChange={(v) => onUpdate(a.id, { priorDebit: v })}
+                  />
+                  <AmountInput
+                    value={a.priorCredit ?? "0.00"}
+                    onChange={(v) => onUpdate(a.id, { priorCredit: v })}
+                  />
+                  {a.type === "equity" ? (
+                    <AmountInput
+                      value={a.openingBalance ?? "0.00"}
+                      onChange={(v) => onUpdate(a.id, { openingBalance: v })}
+                    />
+                  ) : (
+                    <span className="text-center text-xs text-slate-300">—</span>
+                  )}
+
+                  <span
+                    className={`rounded-full px-2 py-1 text-center text-[10px] font-bold ${
+                      normalized.mappingConfidence === "confirmed"
+                        ? "bg-emerald-100 text-emerald-800"
+                        : normalized.mappingConfidence === "reviewRequired"
+                          ? "bg-amber-100 text-amber-900"
+                          : "bg-sky-100 text-sky-800"
+                    }`}
+                  >
+                    {MAPPING_CONFIDENCE_LEVELS[normalized.mappingConfidence!]}
+                  </span>
+
+                  <button
+                    type="button"
+                    aria-label={`حذف ${a.name || "الحساب"}`}
+                    onClick={() => onRemove(a.id)}
+                    className="rounded-md px-1 text-slate-300 transition hover:text-bad"
+                  >
+                    ✕
+                  </button>
                 </div>
 
-                <select
-                  value={a.type}
-                  onChange={(e) => {
-                    const type = e.target.value as AccountType;
-                    const zakatClass = a.zakatClass ?? "unclassified";
-                    onUpdate(a.id, {
-                      type,
-                      zakatClass: validZakatClassification(type, zakatClass)
-                        ? zakatClass
-                        : "unclassified",
-                    });
-                  }}
-                  className={`rounded-md px-2 py-1 text-xs font-bold outline-none ${TYPE_BADGE[a.type]}`}
-                >
-                  {ACCOUNT_TYPES.map((t) => (
-                    <option key={t.value} value={t.value} className="bg-white text-slate-700">
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={a.zakatClass ?? "unclassified"}
-                  onChange={(event) =>
-                    onUpdate(a.id, {
-                      zakatClass: event.target.value as ZakatAccountClassification,
-                    })
-                  }
-                  title={`المادة ${ZAKAT_ACCOUNT_CLASSIFICATIONS[a.zakatClass ?? "unclassified"].article}`}
-                  className="rounded-md border border-indigo-100 bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-900 outline-none"
-                >
-                  {zakatClassificationsForType(a.type).map(([key, classification]) => (
-                    <option key={key} value={key}>
-                      {classification.label} — مادة {classification.article}
-                    </option>
-                  ))}
-                </select>
-
-                <AmountInput value={a.debit} onChange={(v) => onUpdate(a.id, { debit: v })} />
-                <AmountInput value={a.credit} onChange={(v) => onUpdate(a.id, { credit: v })} />
-                {a.type === "equity" ? (
-                  <AmountInput
-                    value={a.openingBalance ?? "0.00"}
-                    onChange={(v) => onUpdate(a.id, { openingBalance: v })}
-                  />
-                ) : (
-                  <span className="text-center text-xs text-slate-300">—</span>
+                {expandedId === a.id && (
+                  <div className="mb-2 grid grid-cols-2 gap-3 rounded-xl border border-sky-100 bg-sky-50/60 p-3 lg:grid-cols-6">
+                    <ClassificationSelect
+                      label="إيضاح القوائم"
+                      value={normalized.noteClass!}
+                      options={NOTE_CLASSIFICATIONS}
+                      onChange={(value) =>
+                        onUpdate(a.id, {
+                          noteClass: value as NonNullable<Account["noteClass"]>,
+                          mappingSource: "manual",
+                          mappingConfidence: "confirmed",
+                        })
+                      }
+                    />
+                    <ClassificationSelect
+                      label="التدفق النقدي"
+                      value={normalized.cashFlowClass!}
+                      options={CASH_FLOW_CLASSIFICATIONS}
+                      onChange={(value) =>
+                        onUpdate(a.id, {
+                          cashFlowClass: value as NonNullable<Account["cashFlowClass"]>,
+                          mappingSource: "manual",
+                          mappingConfidence: "confirmed",
+                        })
+                      }
+                    />
+                    <ClassificationSelect
+                      label="التصنيف الضريبي"
+                      value={normalized.taxClass!}
+                      options={TAX_CLASSIFICATIONS}
+                      onChange={(value) =>
+                        onUpdate(a.id, {
+                          taxClass: value as NonNullable<Account["taxClass"]>,
+                          mappingSource: "manual",
+                          mappingConfidence: "confirmed",
+                        })
+                      }
+                    />
+                    <ClassificationSelect
+                      label="نوع الطرف المقابل"
+                      value={normalized.counterpartyClass!}
+                      options={COUNTERPARTY_CLASSIFICATIONS}
+                      onChange={(value) =>
+                        onUpdate(a.id, {
+                          counterpartyClass: value as NonNullable<Account["counterpartyClass"]>,
+                          mappingSource: "manual",
+                          mappingConfidence: "confirmed",
+                        })
+                      }
+                    />
+                    <ClassificationSelect
+                      label="غرض الاحتفاظ"
+                      value={normalized.holdingPurpose!}
+                      options={HOLDING_PURPOSES}
+                      onChange={(value) =>
+                        onUpdate(a.id, {
+                          holdingPurpose: value as NonNullable<Account["holdingPurpose"]>,
+                          mappingSource: "manual",
+                          mappingConfidence: "confirmed",
+                        })
+                      }
+                    />
+                    <ClassificationSelect
+                      label="ثقة الربط"
+                      value={normalized.mappingConfidence!}
+                      options={MAPPING_CONFIDENCE_LEVELS}
+                      onChange={(value) =>
+                        onUpdate(a.id, {
+                          mappingConfidence: value as NonNullable<Account["mappingConfidence"]>,
+                          mappingSource: "manual",
+                        })
+                      }
+                    />
+                  </div>
                 )}
-
-                <button
-                  type="button"
-                  aria-label={`حذف ${a.name || "الحساب"}`}
-                  onClick={() => onRemove(a.id)}
-                  className="rounded-md px-1 text-slate-300 transition hover:text-bad"
-                >
-                  ✕
-                </button>
               </div>
             );
           })}
 
-          <div className="grid grid-cols-[minmax(0,1fr)_170px_260px_120px_120px_120px_36px] items-center gap-2 border-t-2 border-slate-900/10 pt-3 text-sm font-bold">
+          <div className="grid grid-cols-[90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] items-center gap-2 border-t-2 border-slate-900/10 pt-3 text-sm font-bold">
+            <span />
             <span>الإجمالي</span>
+            <span />
             <span />
             <span />
             <span dir="ltr" className="text-left font-mono tabular-nums">
@@ -1057,6 +1235,10 @@ function TrialBalanceTab({
             <span dir="ltr" className="text-left font-mono tabular-nums">
               {fmt(totals.totalCredit)}
             </span>
+            <span />
+            <span />
+            <span />
+            <span />
             <span />
             <span />
           </div>
@@ -1084,6 +1266,35 @@ function TrialBalanceTab({
         + إضافة حساب
       </button>
     </Card>
+  );
+}
+
+function ClassificationSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: Record<string, string>;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="text-[11px] font-bold text-slate-600">
+      {label}
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 outline-none"
+      >
+        {Object.entries(options).map(([key, optionLabel]) => (
+          <option key={key} value={key}>
+            {optionLabel}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -2994,146 +3205,6 @@ function ZakatTab({
             الاعتماد غير مكتمل:{" "}
             {paper.readiness.missingApprovals.join(" · ") || "توجد ملاحظات مانعة"}
           </p>
-        )}
-      </Card>
-      <Card
-        title="فحص ما قبل تقديم الإقرار"
-        badge={paper?.filingCompliance.readyToFile ? "جاهز للتقديم" : "غير جاهز للتقديم"}
-      >
-        <p className="mb-3 text-xs text-slate-600">
-          بوابة مستقلة عن احتساب الزكاة وفق المواد 98 و99 و102 و110 و111. الموعد الأولي المحسوب هو{" "}
-          {paper?.filingCompliance.initialDeadline ?? "—"}، ويجب التحقق من بوابة الهيئة إذا صادف
-          الموعد إجازة رسمية.
-        </p>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="text-xs font-semibold">
-            تاريخ التقديم المخطط
-            <input
-              type="date"
-              dir="ltr"
-              value={profile.filingCompliance.plannedSubmissionDate}
-              onChange={(event) =>
-                onProfileChange({
-                  ...profile,
-                  filingCompliance: {
-                    ...profile.filingCompliance,
-                    plannedSubmissionDate: event.target.value,
-                  },
-                })
-              }
-              className="mt-1 w-full rounded-lg border p-2"
-            />
-          </label>
-          <label className="text-xs font-semibold">
-            موعد الهيئة المعدل — إن وجد
-            <input
-              type="date"
-              dir="ltr"
-              value={profile.filingCompliance.authorityDeadline}
-              onChange={(event) =>
-                onProfileChange({
-                  ...profile,
-                  filingCompliance: {
-                    ...profile.filingCompliance,
-                    authorityDeadline: event.target.value,
-                  },
-                })
-              }
-              className="mt-1 w-full rounded-lg border p-2"
-            />
-          </label>
-          <label className="text-xs font-semibold">
-            مرجع حزمة المرفقات
-            <input
-              value={profile.filingCompliance.attachmentReference}
-              onChange={(event) =>
-                onProfileChange({
-                  ...profile,
-                  filingCompliance: {
-                    ...profile.filingCompliance,
-                    attachmentReference: event.target.value,
-                  },
-                })
-              }
-              className="mt-1 w-full rounded-lg border p-2"
-              placeholder="مسار الأرشيف/رقم الحزمة"
-            />
-          </label>
-          <label className="text-xs font-semibold">
-            مقدم الإقرار المفوض
-            <input
-              value={profile.filingCompliance.authorizedSubmitterName}
-              onChange={(event) =>
-                onProfileChange({
-                  ...profile,
-                  filingCompliance: {
-                    ...profile.filingCompliance,
-                    authorizedSubmitterName: event.target.value,
-                  },
-                })
-              }
-              className="mt-1 w-full rounded-lg border p-2"
-              placeholder="الاسم والصفة"
-            />
-          </label>
-        </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {(
-            [
-              ["portalReturnReconciled", "تمت مطابقة نموذج البوابة مع ورقة العمل"],
-              ["supportingDocumentsComplete", "اكتملت مستندات ومرفقات الإقرار"],
-              ["arabicDocumentsConfirmed", "جميع المستندات والإيضاحات باللغة العربية"],
-              ["authorizedCapacityConfirmed", "مقدم الإقرار مخول وذو صفة"],
-              ["paymentReady", "وسيلة أداء المستحق الزكوي جاهزة"],
-              ["recordsRetentionConfirmed", "حفظ المستندات داخل المملكة عشر سنوات"],
-              ["accuracyRepresentationConfirmed", "اعتمدت الإدارة صحة البيانات وقابليتها للإثبات"],
-            ] as const
-          ).map(([key, label]) => (
-            <label
-              key={key}
-              className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-xs font-semibold"
-            >
-              <input
-                type="checkbox"
-                checked={profile.filingCompliance[key]}
-                onChange={(event) =>
-                  onProfileChange({
-                    ...profile,
-                    filingCompliance: {
-                      ...profile.filingCompliance,
-                      [key]: event.target.checked,
-                    },
-                  })
-                }
-                className="mt-0.5"
-              />
-              <span>{label}</span>
-            </label>
-          ))}
-        </div>
-        {paper && (
-          <div className="mt-4 space-y-2">
-            <div
-              className={`rounded-lg p-3 text-xs font-bold ${paper.filingCompliance.readyToFile ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}
-            >
-              {paper.filingCompliance.readyToFile
-                ? `جاهز للتقديم: نجحت المطابقات ${paper.filingCompliance.passedCount}/${paper.filingCompliance.checks.length}.`
-                : `غير جاهز للتقديم: ${paper.filingCompliance.failedCount} متطلبات غير مكتملة.`}
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {paper.filingCompliance.checks.map((check) => (
-                <div
-                  key={check.key}
-                  className={`rounded-lg border p-3 text-xs ${check.passed ? "border-emerald-200 bg-emerald-50/60" : "border-amber-200 bg-amber-50/60"}`}
-                >
-                  <p className="font-bold">
-                    {check.passed ? "✓" : "!"} {check.label} — مادة {check.article}
-                  </p>
-                  <p className="mt-1 text-slate-600">{check.detail}</p>
-                </div>
-              ))}
-            </div>
-          </div>
         )}
       </Card>
       <Card

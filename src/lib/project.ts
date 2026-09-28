@@ -1,7 +1,16 @@
 import {
   ACCOUNT_TYPES,
+  CASH_FLOW_CLASSIFICATIONS,
+  COUNTERPARTY_CLASSIFICATIONS,
+  HOLDING_PURPOSES,
+  MAPPING_CONFIDENCE_LEVELS,
+  NOTE_CLASSIFICATIONS,
+  STATEMENT_CLASSIFICATIONS,
+  TAX_CLASSIFICATIONS,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
+  normalizeAccountClassification,
   parseAmount,
+  validStatementClassification,
   validZakatClassification,
   type Account,
   type CompanyProfile,
@@ -36,7 +45,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 21;
+  schemaVersion: 22;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -198,6 +207,29 @@ export function validateProject(company: CompanyProfile, accounts: Account[]): v
     if (!account.name.trim()) throw new Error(`اسم الحساب رقم ${index + 1} فارغ`);
     if (!types.has(account.type)) throw new Error(`تصنيف الحساب «${account.name}» غير معروف`);
     if (
+      account.statementClass !== undefined &&
+      (!Object.hasOwn(STATEMENT_CLASSIFICATIONS, account.statementClass) ||
+        !validStatementClassification(account.type, account.statementClass))
+    )
+      throw new Error(`التصنيف المالي للحساب «${account.name}» غير متوافق مع نوعه المحاسبي`);
+    const dimensionChecks: Array<[string, unknown, object]> = [
+      ["تصنيف الإيضاح", account.noteClass, NOTE_CLASSIFICATIONS],
+      ["تصنيف التدفق النقدي", account.cashFlowClass, CASH_FLOW_CLASSIFICATIONS],
+      ["التصنيف الضريبي", account.taxClass, TAX_CLASSIFICATIONS],
+      ["نوع الطرف المقابل", account.counterpartyClass, COUNTERPARTY_CLASSIFICATIONS],
+      ["غرض الاحتفاظ", account.holdingPurpose, HOLDING_PURPOSES],
+      ["ثقة الربط", account.mappingConfidence, MAPPING_CONFIDENCE_LEVELS],
+    ];
+    dimensionChecks.forEach(([label, value, catalog]) => {
+      if (value !== undefined && (typeof value !== "string" || !Object.hasOwn(catalog, value)))
+        throw new Error(`${label} للحساب «${account.name}» غير صالح`);
+    });
+    if (
+      account.mappingSource !== undefined &&
+      !["default", "inferred", "imported", "manual"].includes(account.mappingSource)
+    )
+      throw new Error(`مصدر الربط للحساب «${account.name}» غير صالح`);
+    if (
       account.zakatClass !== undefined &&
       (!Object.hasOwn(ZAKAT_ACCOUNT_CLASSIFICATIONS, account.zakatClass) ||
         !validZakatClassification(account.type, account.zakatClass))
@@ -205,6 +237,8 @@ export function validateProject(company: CompanyProfile, accounts: Account[]): v
       throw new Error(`التصنيف الزكوي للحساب «${account.name}» غير متوافق مع نوعه المحاسبي`);
     parseAmount(account.debit);
     parseAmount(account.credit);
+    if (account.priorDebit !== undefined) parseAmount(account.priorDebit);
+    if (account.priorCredit !== undefined) parseAmount(account.priorCredit);
     if (account.openingBalance !== undefined) parseAmount(account.openingBalance);
   });
 }
@@ -222,9 +256,9 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 21,
+    schemaVersion: 22,
     company: { ...company },
-    accounts: accounts.map((account) => ({ ...account })),
+    accounts: accounts.map((account) => normalizeAccountClassification({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
       ...row,
       ...(row.article60 ? { article60: { ...row.article60 } } : {}),
@@ -273,7 +307,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].includes(
       value["schemaVersion"] as number,
     ) ||
     !record(value["company"]) ||
@@ -301,7 +335,33 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
         typeof a["type"] !== "string" ||
         typeof a["debit"] !== "string" ||
         typeof a["credit"] !== "string" ||
+        (a["code"] !== undefined && typeof a["code"] !== "string") ||
+        (a["priorDebit"] !== undefined && typeof a["priorDebit"] !== "string") ||
+        (a["priorCredit"] !== undefined && typeof a["priorCredit"] !== "string") ||
         (a["openingBalance"] !== undefined && typeof a["openingBalance"] !== "string") ||
+        (a["statementClass"] !== undefined &&
+          (typeof a["statementClass"] !== "string" ||
+            !Object.hasOwn(STATEMENT_CLASSIFICATIONS, a["statementClass"]))) ||
+        (a["noteClass"] !== undefined &&
+          (typeof a["noteClass"] !== "string" ||
+            !Object.hasOwn(NOTE_CLASSIFICATIONS, a["noteClass"]))) ||
+        (a["cashFlowClass"] !== undefined &&
+          (typeof a["cashFlowClass"] !== "string" ||
+            !Object.hasOwn(CASH_FLOW_CLASSIFICATIONS, a["cashFlowClass"]))) ||
+        (a["taxClass"] !== undefined &&
+          (typeof a["taxClass"] !== "string" ||
+            !Object.hasOwn(TAX_CLASSIFICATIONS, a["taxClass"]))) ||
+        (a["counterpartyClass"] !== undefined &&
+          (typeof a["counterpartyClass"] !== "string" ||
+            !Object.hasOwn(COUNTERPARTY_CLASSIFICATIONS, a["counterpartyClass"]))) ||
+        (a["holdingPurpose"] !== undefined &&
+          (typeof a["holdingPurpose"] !== "string" ||
+            !Object.hasOwn(HOLDING_PURPOSES, a["holdingPurpose"]))) ||
+        (a["mappingConfidence"] !== undefined &&
+          (typeof a["mappingConfidence"] !== "string" ||
+            !Object.hasOwn(MAPPING_CONFIDENCE_LEVELS, a["mappingConfidence"]))) ||
+        (a["mappingSource"] !== undefined &&
+          !["default", "inferred", "imported", "manual"].includes(String(a["mappingSource"]))) ||
         (a["zakatClass"] !== undefined &&
           (typeof a["zakatClass"] !== "string" ||
             !Object.hasOwn(ZAKAT_ACCOUNT_CLASSIFICATIONS, a["zakatClass"]))) ||
@@ -586,9 +646,11 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     throw new Error("بيانات اعتماد ورقة الزكاة غير صالحة");
   const snapshot = value as unknown as ProjectSnapshot;
   validateProject(snapshot.company, snapshot.accounts);
+  const normalizedAccounts = snapshot.accounts.map(normalizeAccountClassification);
+  validateProject(snapshot.company, normalizedAccounts);
   return createProjectSnapshot(
     snapshot.company,
-    snapshot.accounts,
+    normalizedAccounts,
     normalizedRows,
     profile as unknown as ZakatProfile,
     sourceCertification as unknown as ZakatCertification,

@@ -1,5 +1,29 @@
 import * as XLSX from "xlsx";
 import {
+  CASH_FLOW_CLASSIFICATIONS,
+  COUNTERPARTY_CLASSIFICATIONS,
+  HOLDING_PURPOSES,
+  MAPPING_CONFIDENCE_LEVELS,
+  NOTE_CLASSIFICATIONS,
+  STATEMENT_CLASSIFICATIONS,
+  STATEMENT_PRESENTATION_LINES,
+  TAX_CLASSIFICATIONS,
+  inferStatementClassification,
+  resolveStatementClassification,
+  statementClassificationPath,
+  statementClassificationsForType,
+  validStatementClassification,
+  type AccountType,
+  type CashFlowClassification,
+  type CounterpartyClassification,
+  type HoldingPurpose,
+  type MappingConfidence,
+  type MappingSource,
+  type NoteClassification,
+  type StatementClassification,
+  type TaxClassification,
+} from "./account-taxonomy.ts";
+import {
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
@@ -28,18 +52,31 @@ import {
   type ZakatWorkpaperRow,
 } from "./zakat-workpaper.ts";
 
-export type AccountType =
-  | "currentAsset"
-  | "nonCurrentAsset"
-  | "currentLiability"
-  | "nonCurrentLiability"
-  | "equity"
-  | "revenue"
-  | "cogs"
-  | "selling"
-  | "admin"
-  | "other"
-  | "zakat";
+export {
+  CASH_FLOW_CLASSIFICATIONS,
+  COUNTERPARTY_CLASSIFICATIONS,
+  HOLDING_PURPOSES,
+  MAPPING_CONFIDENCE_LEVELS,
+  NOTE_CLASSIFICATIONS,
+  STATEMENT_CLASSIFICATIONS,
+  TAX_CLASSIFICATIONS,
+  inferStatementClassification,
+  resolveStatementClassification,
+  statementClassificationPath,
+  statementClassificationsForType,
+  validStatementClassification,
+};
+export type {
+  AccountType,
+  CashFlowClassification,
+  CounterpartyClassification,
+  HoldingPurpose,
+  MappingConfidence,
+  MappingSource,
+  NoteClassification,
+  StatementClassification,
+  TaxClassification,
+};
 
 export const ZAKAT_ACCOUNT_CLASSIFICATIONS = {
   unclassified: { label: "غير مصنف زكوياً", article: "—", types: [] as AccountType[] },
@@ -196,16 +233,173 @@ export function validZakatClassification(
   );
 }
 
+const STATEMENT_ZAKAT_DEFAULTS: Partial<
+  Record<StatementClassification, ZakatAccountClassification>
+> = {
+  cashOnHand: "cash",
+  bankBalances: "cash",
+  shortTermDeposits: "cash",
+  restrictedCash: "cash",
+  tradeReceivables: "tradeReceivable",
+  relatedPartyReceivables: "relatedPartyReceivable",
+  governmentReceivables: "governmentReceivable",
+  employeeReceivables: "otherReceivable",
+  otherReceivables: "otherReceivable",
+  commercialInventory: "inventoryForSale",
+  rawMaterials: "inventoryForSale",
+  workInProgress: "inventoryForSale",
+  finishedGoods: "inventoryForSale",
+  inventoryForUse: "inventoryForUse",
+  prepayments: "prepayments",
+  land: "fixedAssets",
+  buildings: "fixedAssets",
+  machineryEquipment: "fixedAssets",
+  vehicles: "fixedAssets",
+  furnitureFixtures: "fixedAssets",
+  computers: "fixedAssets",
+  accumulatedDepreciation: "fixedAssets",
+  constructionInProgress: "fixedAssets",
+  rightOfUseAssets: "rightOfUseAsset",
+  investmentProperty: "investmentProperty",
+  intangibleAssets: "intangibleAsset",
+  localInvestments: "localInvestment",
+  foreignInvestments: "foreignInvestment",
+  fundInvestments: "fundInvestment",
+  employeeHousing: "employeeHousingAsset",
+  statutoryDeposits: "statutoryDeposit",
+  deferredTaxAssets: "deferredTaxAsset",
+  tradePayables: "tradePayable",
+  relatedPartyPayables: "relatedPartyPayable",
+  accruedExpenses: "accruedExpenses",
+  currentContractLiabilities: "contractLiability",
+  currentBankFinance: "bankFinanceCurrent",
+  currentLeaseLiabilities: "leaseLiability",
+  nonCurrentBankFinance: "bankFinanceNonCurrent",
+  nonCurrentRelatedPartyPayables: "relatedPartyPayable",
+  nonCurrentLeaseLiabilities: "leaseLiability",
+  endOfServiceProvision: "eosProvision",
+  leaveProvision: "leaveProvision",
+  nonCurrentContractLiabilities: "contractLiability",
+  deferredTaxLiabilities: "deferredTaxLiability",
+  capital: "capital",
+  statutoryReserve: "statutoryReserve",
+  otherReserves: "statutoryReserve",
+  retainedEarnings: "retainedEarnings",
+  accumulatedLosses: "carriedLoss",
+  treasuryShares: "treasuryShares",
+  revaluationReserve: "unrealizedGains",
+  goodsRevenue: "salesRevenue",
+  servicesRevenue: "salesRevenue",
+  contractRevenue: "salesRevenue",
+  rentalRevenue: "otherRevenue",
+  otherOperatingRevenue: "otherRevenue",
+  salesReturns: "salesRevenue",
+  costOfGoods: "costOfSales",
+  directMaterials: "costOfSales",
+  directLabor: "costOfSales",
+  subcontractCosts: "costOfSales",
+  otherDirectCosts: "costOfSales",
+  sellingMarketingExpenses: "sellingExpense",
+  salariesExpenses: "adminExpense",
+  rentExpenses: "adminExpense",
+  professionalFees: "adminExpense",
+  utilitiesExpenses: "adminExpense",
+  maintenanceExpenses: "adminExpense",
+  travelExpenses: "adminExpense",
+  depreciationExpenses: "adminExpense",
+  amortizationExpenses: "adminExpense",
+  impairmentExpenses: "adminExpense",
+  otherAdministrativeExpenses: "adminExpense",
+  financeCosts: "financeCost",
+  disposalGainLoss: "financeCost",
+  otherExpenses: "financeCost",
+  zakatExpense: "zakatExpense",
+};
+
+export function recommendedZakatClassification(
+  statementClass: StatementClassification,
+): ZakatAccountClassification {
+  return STATEMENT_ZAKAT_DEFAULTS[statementClass] ?? "unclassified";
+}
+
 export interface Account {
   id: string;
+  /** رقم الحساب كما ورد في ميزان المراجعة، دون إعادة ترقيم تلقائية. */
+  code?: string;
   name: string;
   type: AccountType;
   debit: string;
   credit: string;
+  /** أرصدة الفترة المقارنة، وتظل صفراً إذا لم يرفق المستخدم ميزاناً مقارناً. */
+  priorDebit?: string;
+  priorCredit?: string;
   /** رصيد أول الفترة لحسابات حقوق الملكية، ويستخدم في قائمة التغيرات فقط. */
   openingBalance?: string;
+  statementClass?: StatementClassification;
+  noteClass?: NoteClassification;
+  cashFlowClass?: CashFlowClassification;
+  taxClass?: TaxClassification;
+  counterpartyClass?: CounterpartyClassification;
+  holdingPurpose?: HoldingPurpose;
+  mappingConfidence?: MappingConfidence;
+  mappingSource?: MappingSource;
   zakatClass?: ZakatAccountClassification;
   zakatFlag?: boolean; // علامة أولية للمراجعة، لا تحدد المعالجة النظامية وحدها
+}
+
+export interface AccountClassificationDefaults {
+  type: AccountType;
+  statementClass: StatementClassification;
+  noteClass: NoteClassification;
+  cashFlowClass: CashFlowClassification;
+  taxClass: TaxClassification;
+  counterpartyClass: CounterpartyClassification;
+  holdingPurpose: HoldingPurpose;
+  mappingConfidence: MappingConfidence;
+  mappingSource: MappingSource;
+}
+
+export function classificationDefaults(
+  statementClass: StatementClassification,
+  mappingSource: MappingSource = "inferred",
+): AccountClassificationDefaults {
+  const definition = STATEMENT_CLASSIFICATIONS[statementClass];
+  return {
+    type: definition.accountType,
+    statementClass,
+    noteClass: definition.noteClass,
+    cashFlowClass: definition.cashFlowClass,
+    taxClass: definition.taxClass,
+    counterpartyClass: definition.counterpartyClass,
+    holdingPurpose: definition.holdingPurpose,
+    mappingConfidence:
+      mappingSource === "manual" || mappingSource === "default" ? "confirmed" : "inferred",
+    mappingSource,
+  };
+}
+
+/** يكمل أبعاد التصنيف للحسابات القديمة دون تغيير الأرصدة أو الاسم الأصلي. */
+export function normalizeAccountClassification(account: Account): Account {
+  const statementClass = resolveStatementClassification(
+    account.statementClass,
+    account.name,
+    account.type,
+  );
+  const defaults = classificationDefaults(statementClass, account.mappingSource ?? "inferred");
+  return {
+    ...account,
+    code: account.code ?? "",
+    priorDebit: account.priorDebit ?? "0.00",
+    priorCredit: account.priorCredit ?? "0.00",
+    statementClass,
+    noteClass: account.noteClass ?? defaults.noteClass,
+    cashFlowClass: account.cashFlowClass ?? defaults.cashFlowClass,
+    taxClass: account.taxClass ?? defaults.taxClass,
+    counterpartyClass: account.counterpartyClass ?? defaults.counterpartyClass,
+    holdingPurpose: account.holdingPurpose ?? defaults.holdingPurpose,
+    mappingConfidence: account.mappingConfidence ?? defaults.mappingConfidence,
+    mappingSource: account.mappingSource ?? defaults.mappingSource,
+  };
 }
 
 export interface CompanyProfile {
@@ -295,171 +489,219 @@ export const isAssetType = (t: AccountType) => ASSET_TYPES.includes(t);
 export const isLiabilityType = (t: AccountType) => LIABILITY_TYPES.includes(t);
 export const isExpenseType = (t: AccountType) => EXPENSE_TYPES.includes(t);
 
-export const DEFAULT_ACCOUNTS: Account[] = [
+const DEFAULT_ACCOUNT_ROWS: Account[] = [
   {
     id: uid(),
+    code: "111020",
     name: "النقدية وما في حكمها",
     type: "currentAsset",
     debit: "148,000.00",
     credit: "0.00",
+    statementClass: "bankBalances",
     zakatClass: "cash",
   },
   {
     id: uid(),
+    code: "112010",
     name: "الذمم المدينة",
     type: "currentAsset",
     debit: "212,000.00",
     credit: "0.00",
+    statementClass: "tradeReceivables",
     zakatClass: "tradeReceivable",
   },
   {
     id: uid(),
+    code: "113010",
     name: "المخزون",
     type: "currentAsset",
     debit: "96,000.00",
     credit: "0.00",
+    statementClass: "commercialInventory",
     zakatClass: "inventoryForSale",
   },
   {
     id: uid(),
+    code: "121030",
     name: "الممتلكات والآلات والمعدات (صافي)",
     type: "nonCurrentAsset",
     debit: "310,000.00",
     credit: "0.00",
+    statementClass: "machineryEquipment",
     zakatClass: "fixedAssets",
   },
   {
     id: uid(),
+    code: "125010",
     name: "الأصول غير الملموسة",
     type: "nonCurrentAsset",
     debit: "60,000.00",
     credit: "0.00",
+    statementClass: "intangibleAssets",
     zakatClass: "intangibleAsset",
   },
   {
     id: uid(),
+    code: "211010",
     name: "الذمم الدائنة",
     type: "currentLiability",
     debit: "0.00",
     credit: "134,000.00",
+    statementClass: "tradePayables",
     zakatClass: "tradePayable",
   },
   {
     id: uid(),
+    code: "212010",
     name: "مصروفات مستحقة",
     type: "currentLiability",
     debit: "0.00",
     credit: "46,000.00",
+    statementClass: "accruedExpenses",
     zakatClass: "accruedExpenses",
   },
   {
     id: uid(),
+    code: "215020",
     name: "مخصص الزكاة",
     type: "currentLiability",
     debit: "0.00",
     credit: "18,000.00",
+    statementClass: "zakatPayable",
     zakatClass: "generalProvision",
   },
   {
     id: uid(),
+    code: "221010",
     name: "قروض طويلة الأجل",
     type: "nonCurrentLiability",
     debit: "0.00",
     credit: "220,000.00",
+    statementClass: "nonCurrentBankFinance",
     zakatClass: "bankFinanceNonCurrent",
   },
   {
     id: uid(),
+    code: "311010",
     name: "رأس المال المدفوع",
     type: "equity",
     debit: "0.00",
     credit: "300,000.00",
     openingBalance: "300,000.00",
+    statementClass: "capital",
     zakatClass: "capital",
   },
   {
     id: uid(),
+    code: "313010",
     name: "الأرباح المبقاة",
     type: "equity",
     debit: "0.00",
     credit: "72,000.00",
     openingBalance: "66,000.00",
+    statementClass: "retainedEarnings",
     zakatClass: "retainedEarnings",
   },
   {
     id: uid(),
+    code: "312010",
     name: "الاحتياطي النظامي",
     type: "equity",
     debit: "0.00",
     credit: "30,000.00",
     openingBalance: "30,000.00",
+    statementClass: "statutoryReserve",
     zakatClass: "statutoryReserve",
   },
   {
     id: uid(),
+    code: "411010",
     name: "إيرادات المبيعات",
     type: "revenue",
     debit: "0.00",
     credit: "640,000.00",
+    statementClass: "goodsRevenue",
     zakatClass: "salesRevenue",
   },
   {
     id: uid(),
+    code: "419010",
     name: "إيرادات أخرى",
     type: "revenue",
     debit: "0.00",
     credit: "24,000.00",
+    statementClass: "otherOperatingRevenue",
     zakatClass: "otherRevenue",
   },
   {
     id: uid(),
+    code: "511010",
     name: "تكلفة المبيعات",
     type: "cogs",
     debit: "352,000.00",
     credit: "0.00",
+    statementClass: "costOfGoods",
     zakatClass: "costOfSales",
   },
   {
     id: uid(),
+    code: "611010",
     name: "مصروفات بيع وتسويق",
     type: "selling",
     debit: "84,000.00",
     credit: "0.00",
+    statementClass: "sellingMarketingExpenses",
     zakatClass: "sellingExpense",
   },
   {
     id: uid(),
+    code: "629990",
     name: "مصروفات عمومية وإدارية",
     type: "admin",
     debit: "108,000.00",
     credit: "0.00",
+    statementClass: "otherAdministrativeExpenses",
     zakatClass: "adminExpense",
   },
   {
     id: uid(),
+    code: "622010",
     name: "مصروف الإهلاك",
     type: "admin",
     debit: "72,000.00",
     credit: "0.00",
+    statementClass: "depreciationExpenses",
     zakatClass: "adminExpense",
   },
   {
     id: uid(),
+    code: "631010",
     name: "أعباء تمويلية",
     type: "other",
     debit: "24,000.00",
     credit: "0.00",
+    statementClass: "financeCosts",
     zakatClass: "financeCost",
   },
   {
     id: uid(),
+    code: "641010",
     name: "مصروف الزكاة",
     type: "zakat",
     debit: "18,000.00",
     credit: "0.00",
+    statementClass: "zakatExpense",
     zakatClass: "zakatExpense",
   },
 ];
+
+export const DEFAULT_ACCOUNTS: Account[] = DEFAULT_ACCOUNT_ROWS.map((account) =>
+  normalizeAccountClassification({
+    ...account,
+    mappingSource: "default",
+    mappingConfidence: "confirmed",
+  }),
+);
 
 /**
  * يبني نموذج التصدير الكامل دون التأثير في دفاتر المستخدم.
@@ -467,20 +709,24 @@ export const DEFAULT_ACCOUNTS: Account[] = [
  * الحسابات الفعلية وقيمها كما أدخلها المستخدم.
  */
 export function completeStatementAccounts(accounts: Account[]): Account[] {
-  const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLocaleLowerCase("ar");
-  const existing = new Set(accounts.map((account) => `${account.type}:${normalize(account.name)}`));
-  const missing = DEFAULT_ACCOUNTS.filter(
-    (account) => !existing.has(`${account.type}:${normalize(account.name)}`),
-  ).map((account, index) => ({
-    ...account,
-    id: `statement-template-${account.type}-${index}`,
-    debit: "0.00",
-    credit: "0.00",
-    ...(account.type === "equity" ? { openingBalance: "0.00" } : {}),
-    zakatFlag: false,
-  }));
+  const normalizedAccounts = accounts.map(normalizeAccountClassification);
+  const existing = new Set(
+    normalizedAccounts.map((account) => account.statementClass).filter(Boolean),
+  );
+  const missing = DEFAULT_ACCOUNTS.filter((account) => !existing.has(account.statementClass)).map(
+    (account, index) => ({
+      ...account,
+      id: `statement-template-${account.type}-${index}`,
+      debit: "0.00",
+      credit: "0.00",
+      priorDebit: "0.00",
+      priorCredit: "0.00",
+      ...(account.type === "equity" ? { openingBalance: "0.00" } : {}),
+      zakatFlag: false,
+    }),
+  );
 
-  return [...accounts, ...missing];
+  return [...normalizedAccounts, ...missing];
 }
 
 export function parseAmount(raw: string): number {
@@ -519,6 +765,12 @@ export const isZero = (n: number) => Math.abs(n) < EPS;
 export const debitBalance = (a: Account) => parseAmount(a.debit) - parseAmount(a.credit);
 /** الرصيد بالطبيعة الدائنة */
 export const creditBalance = (a: Account) => parseAmount(a.credit) - parseAmount(a.debit);
+/** الرصيد المقارن بالطبيعة المدينة */
+export const priorDebitBalance = (a: Account) =>
+  parseAmount(a.priorDebit ?? "0.00") - parseAmount(a.priorCredit ?? "0.00");
+/** الرصيد المقارن بالطبيعة الدائنة */
+export const priorCreditBalance = (a: Account) =>
+  parseAmount(a.priorCredit ?? "0.00") - parseAmount(a.priorDebit ?? "0.00");
 
 export interface TrialBalanceTotals {
   totalDebit: number;
@@ -538,6 +790,10 @@ export interface StatementLine {
   id: string;
   name: string;
   amount: number;
+  priorAmount: number;
+  level1: string;
+  level2: string;
+  noteClass: NoteClassification;
 }
 
 export interface IncomeStatement {
@@ -563,14 +819,34 @@ export interface IncomeStatement {
   netMargin: number;
 }
 
-const linesOf = (accounts: Account[], type: AccountType, credit = false) =>
-  accounts
-    .filter((a) => a.type === type)
-    .map((a) => ({
-      id: a.id,
-      name: a.name,
-      amount: credit ? creditBalance(a) : debitBalance(a),
-    }));
+const linesOf = (accounts: Account[], type: AccountType, credit = false): StatementLine[] => {
+  const presentationLines = STATEMENT_PRESENTATION_LINES.filter(
+    (line) => line.accountType === type,
+  );
+  const normalized = accounts.map(normalizeAccountClassification).filter((a) => a.type === type);
+  return presentationLines.map((line) => {
+    const matched = normalized.filter((account) => {
+      const definition = STATEMENT_CLASSIFICATIONS[account.statementClass!];
+      return definition.lineCode === line.id;
+    });
+    return {
+      id: line.id,
+      name: line.name,
+      amount: matched.reduce(
+        (total, account) => total + (credit ? creditBalance(account) : debitBalance(account)),
+        0,
+      ),
+      priorAmount: matched.reduce(
+        (total, account) =>
+          total + (credit ? priorCreditBalance(account) : priorDebitBalance(account)),
+        0,
+      ),
+      level1: line.level1,
+      level2: line.level2,
+      noteClass: line.noteClass,
+    };
+  });
+};
 
 const sum = (ls: StatementLine[]) => ls.reduce((s, l) => s + l.amount, 0);
 
@@ -634,20 +910,14 @@ export const RETAINED_PATTERN = /(الأرباح المبقاة|أرباح مب�
 
 export function balanceSheet(accounts: Account[]): BalanceSheet {
   const { netIncome } = incomeStatement(accounts);
-  const assets = accounts
-    .filter((a) => isAssetType(a.type))
-    .map((a) => ({ id: a.id, name: a.name, amount: debitBalance(a) }));
-  const liabilities = accounts
-    .filter((a) => isLiabilityType(a.type))
-    .map((a) => ({ id: a.id, name: a.name, amount: creditBalance(a) }));
+  const assets = [...linesOf(accounts, "currentAsset"), ...linesOf(accounts, "nonCurrentAsset")];
+  const liabilities = [
+    ...linesOf(accounts, "currentLiability", true),
+    ...linesOf(accounts, "nonCurrentLiability", true),
+  ];
 
-  const equityAccounts = accounts.filter((a) => a.type === "equity");
-  const retainedIndex = equityAccounts.findIndex((a) => RETAINED_PATTERN.test(a.name));
-  const equity: StatementLine[] = equityAccounts.map((a) => ({
-    id: a.id,
-    name: a.name,
-    amount: creditBalance(a),
-  }));
+  const equity: StatementLine[] = linesOf(accounts, "equity", true);
+  const retainedIndex = equity.findIndex((line) => line.id === "SOFP.E.RETAINED");
   const netLine = {
     id: "net-income",
     name:
@@ -655,6 +925,10 @@ export function balanceSheet(accounts: Account[]): BalanceSheet {
         ? "صافي ربح (خسارة) الفترة — مرحّل من قائمة الدخل"
         : "الأرباح المبقاة — صافي ربح (خسارة) الفترة",
     amount: netIncome,
+    priorAmount: 0,
+    level1: "حقوق الملكية",
+    level2: "نتيجة الفترة",
+    noteClass: "equity" as const,
   };
   if (retainedIndex >= 0) equity.splice(retainedIndex + 1, 0, netLine);
   else equity.push(netLine);
@@ -745,6 +1019,15 @@ function normalizeType(raw: unknown): AccountType {
   if (!s) throw new Error("نوع الحساب مطلوب");
   const exact = ACCOUNT_TYPES.find((t) => t.value === s || t.label === s);
   if (exact) return exact.value;
+  const taxonomyMatch = (
+    Object.values(STATEMENT_CLASSIFICATIONS) as Array<
+      (typeof STATEMENT_CLASSIFICATIONS)[StatementClassification]
+    >
+  )
+    .filter((definition) => definition.keywords.source !== ".*")
+    .sort((left, right) => right.keywords.source.length - left.keywords.source.length)
+    .find((definition) => definition.keywords.test(s));
+  if (taxonomyMatch) return taxonomyMatch.accountType;
   for (const a of TYPE_ALIASES) if (a.re.test(s)) return a.type;
   throw new Error(`نوع الحساب غير معروف: ${s}`);
 }
@@ -781,9 +1064,17 @@ function normalizeZakatClassification(
   raw: unknown,
   name: string,
   type: AccountType,
+  statementClass?: StatementClassification,
 ): ZakatAccountClassification {
   const text = String(raw ?? "").trim();
-  if (!text) return inferZakatClassification(name, type);
+  if (!text) {
+    const recommended = statementClass
+      ? recommendedZakatClassification(statementClass)
+      : "unclassified";
+    return recommended !== "unclassified" && validZakatClassification(type, recommended)
+      ? recommended
+      : inferZakatClassification(name, type);
+  }
   const match = (
     Object.entries(ZAKAT_ACCOUNT_CLASSIFICATIONS) as Array<
       [
@@ -794,6 +1085,45 @@ function normalizeZakatClassification(
   ).find(([key, value]) => key === text || value.label === text)?.[0];
   if (!match || !validZakatClassification(type, match))
     throw new Error(`التصنيف الزكوي غير متوافق مع الحساب «${name}»: ${text}`);
+  return match;
+}
+
+function normalizeStatementClassificationValue(
+  raw: unknown,
+  name: string,
+  type: AccountType,
+): StatementClassification {
+  const text = String(raw ?? "").trim();
+  if (!text) return inferStatementClassification(name, type);
+  const match = (
+    Object.entries(STATEMENT_CLASSIFICATIONS) as Array<
+      [StatementClassification, (typeof STATEMENT_CLASSIFICATIONS)[StatementClassification]]
+    >
+  ).find(
+    ([key, definition]) =>
+      key === text ||
+      definition.code === text ||
+      definition.label === text ||
+      statementClassificationPath(key) === text,
+  )?.[0];
+  if (!match || !validStatementClassification(type, match))
+    throw new Error(`التصنيف المالي غير متوافق مع الحساب «${name}»: ${text}`);
+  return match;
+}
+
+function normalizeEnumValue<T extends string>(
+  raw: unknown,
+  values: Record<T, string>,
+  fallback: T,
+  field: string,
+  accountName: string,
+): T {
+  const text = String(raw ?? "").trim();
+  if (!text) return fallback;
+  const match = (Object.entries(values) as Array<[T, string]>).find(
+    ([key, label]) => key === text || label === text,
+  )?.[0];
+  if (!match) throw new Error(`${field} غير معروف للحساب «${accountName}»: ${text}`);
   return match;
 }
 
@@ -818,22 +1148,85 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
   for (const row of json) {
     const name = String(pick(row, /(اسم الحساب|الحساب|account|name|البيان)/i) ?? "").trim();
     if (!name) continue;
-    const debit = parseAmount(String(pick(row, /(مدين|debit|dr)/i) ?? "0"));
-    const credit = parseAmount(String(pick(row, /(دائن|credit|cr)/i) ?? "0"));
+    const debit = parseAmount(
+      String(pick(row, /^(مدين|مدين حالي|debit|current debit|dr)$/i) ?? "0"),
+    );
+    const credit = parseAmount(
+      String(pick(row, /^(دائن|دائن حالي|credit|current credit|cr)$/i) ?? "0"),
+    );
+    const priorDebit = parseAmount(String(pick(row, /(مدين.*(مقارن|سابق)|prior debit)/i) ?? "0"));
+    const priorCredit = parseAmount(String(pick(row, /(دائن.*(مقارن|سابق)|prior credit)/i) ?? "0"));
     if (!name && !debit && !credit) continue;
     if (/^(الإجمالي|الاجمالي|المجموع|total|الفرق)/i.test(name)) continue;
-    const type = normalizeType(pick(row, /(نوع الحساب|النوع|type|التصنيف|category)/i) ?? name);
+    const type = normalizeType(pick(row, /^(نوع الحساب|النوع|type|category)$/i) ?? name);
+    const rawStatementClass = pick(
+      row,
+      /(التصنيف المالي التفصيلي|بند القوائم|statement class|financial classification)/i,
+    );
+    const statementClass = normalizeStatementClassificationValue(rawStatementClass, name, type);
+    const defaults = classificationDefaults(
+      statementClass,
+      String(rawStatementClass ?? "").trim() ? "imported" : "inferred",
+    );
     const zakatClass = normalizeZakatClassification(
       pick(row, /(التصنيف الزكوي|zakat class|zakat classification)/i),
       name,
       type,
+      statementClass,
     );
     const account: Account = {
       id: uid(),
+      code: String(pick(row, /(رقم الحساب|كود الحساب|account code)/i) ?? "").trim(),
       name,
       type,
       debit: fmt(debit),
       credit: fmt(credit),
+      priorDebit: fmt(priorDebit),
+      priorCredit: fmt(priorCredit),
+      statementClass,
+      noteClass: normalizeEnumValue(
+        pick(row, /(تصنيف الإيضاح|note class)/i),
+        NOTE_CLASSIFICATIONS,
+        defaults.noteClass!,
+        "تصنيف الإيضاح",
+        name,
+      ),
+      cashFlowClass: normalizeEnumValue(
+        pick(row, /(تصنيف التدفق النقدي|cash.?flow class)/i),
+        CASH_FLOW_CLASSIFICATIONS,
+        defaults.cashFlowClass!,
+        "تصنيف التدفق النقدي",
+        name,
+      ),
+      taxClass: normalizeEnumValue(
+        pick(row, /(التصنيف الضريبي|tax class)/i),
+        TAX_CLASSIFICATIONS,
+        defaults.taxClass!,
+        "التصنيف الضريبي",
+        name,
+      ),
+      counterpartyClass: normalizeEnumValue(
+        pick(row, /(نوع الطرف المقابل|counterparty class)/i),
+        COUNTERPARTY_CLASSIFICATIONS,
+        defaults.counterpartyClass!,
+        "نوع الطرف المقابل",
+        name,
+      ),
+      holdingPurpose: normalizeEnumValue(
+        pick(row, /(غرض الاحتفاظ|holding purpose)/i),
+        HOLDING_PURPOSES,
+        defaults.holdingPurpose!,
+        "غرض الاحتفاظ",
+        name,
+      ),
+      mappingConfidence:
+        statementClass === inferStatementClassification("", type) &&
+        !String(rawStatementClass ?? "").trim()
+          ? "reviewRequired"
+          : String(rawStatementClass ?? "").trim()
+            ? "confirmed"
+            : "inferred",
+      mappingSource: String(rawStatementClass ?? "").trim() ? "imported" : "inferred",
       zakatClass,
     };
     accounts.push(account);
@@ -848,19 +1241,126 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
 /** قالب استيراد فارغ */
 export function downloadImportTemplate() {
   const rows: Row[] = [
-    ["اسم الحساب", "نوع الحساب", "التصنيف الزكوي", "مدين", "دائن"],
-    ["النقدية وما في حكمها", "أصول متداولة", "نقدية وما في حكمها", 100000, 0],
-    ["الممتلكات والآلات والمعدات (صافي)", "أصول غير متداولة", "ممتلكات وآلات ومعدات", 250000, 0],
-    ["الذمم الدائنة", "التزامات متداولة", "ذمم دائنة تجارية", 0, 80000],
-    ["رأس المال المدفوع", "حقوق ملكية", "رأس المال", 0, 270000],
-    ["إيرادات المبيعات", "إيرادات", "إيرادات مبيعات أو نشاط", 0, 500000],
-    ["تكلفة المبيعات", "تكلفة الإيرادات", "تكلفة المبيعات", 300000, 0],
-    ["مصروفات بيع وتسويق", "مصاريف بيع وتسويق", "مصروفات بيع وتسويق", 60000, 0],
-    ["مصروفات عمومية وإدارية", "مصاريف إدارية وعمومية", "مصروفات عمومية وإدارية", 140000, 0],
+    [
+      "رقم الحساب",
+      "اسم الحساب",
+      "نوع الحساب",
+      "التصنيف المالي التفصيلي",
+      "تصنيف الإيضاح",
+      "تصنيف التدفق النقدي",
+      "التصنيف الضريبي",
+      "نوع الطرف المقابل",
+      "غرض الاحتفاظ",
+      "التصنيف الزكوي",
+      "مدين حالي",
+      "دائن حالي",
+      "مدين مقارن",
+      "دائن مقارن",
+    ],
+    [
+      111020,
+      "البنك الأهلي — جاري",
+      "أصول متداولة",
+      "الحسابات البنكية",
+      "النقد وما في حكمه",
+      "نقد وما في حكمه",
+      "لا يوجد تصنيف ضريبي مباشر",
+      "بنك أو جهة تمويل",
+      "للاستخدام في النشاط",
+      "نقدية وما في حكمها",
+      100000,
+      0,
+      85000,
+      0,
+    ],
+    [
+      113010,
+      "مخزون بضائع",
+      "أصول متداولة",
+      "مخزون تجاري معد للبيع",
+      "المخزون",
+      "أنشطة تشغيلية",
+      "لا يوجد تصنيف ضريبي مباشر",
+      "مورد",
+      "معد للبيع",
+      "مخزون تجاري معد للبيع",
+      150000,
+      0,
+      125000,
+      0,
+    ],
+    [
+      211020,
+      "شركة شقيقة — رصيد دائن",
+      "التزامات متداولة",
+      "ذمم دائنة لأطراف ذات علاقة",
+      "الأطراف ذات العلاقة",
+      "أنشطة تشغيلية",
+      "لا يوجد تصنيف ضريبي مباشر",
+      "طرف ذو علاقة",
+      "للاستخدام في النشاط",
+      "ذمم دائنة لطرف ذي علاقة",
+      0,
+      80000,
+      0,
+      70000,
+    ],
+    [
+      311010,
+      "رأس المال المدفوع",
+      "حقوق ملكية",
+      "رأس المال",
+      "حقوق الملكية",
+      "أنشطة تمويلية",
+      "لا يوجد تصنيف ضريبي مباشر",
+      "مالك أو شريك",
+      "لا ينطبق",
+      "رأس المال",
+      0,
+      270000,
+      0,
+      270000,
+    ],
+    [
+      411010,
+      "إيرادات المبيعات",
+      "إيرادات",
+      "إيرادات بيع بضائع",
+      "الإيرادات",
+      "أنشطة تشغيلية",
+      "ضريبة قيمة مضافة — مخرجات",
+      "عميل",
+      "معد للبيع",
+      "إيرادات مبيعات أو نشاط",
+      0,
+      500000,
+      0,
+      440000,
+    ],
+    [
+      511010,
+      "تكلفة المبيعات",
+      "تكلفة الإيرادات",
+      "تكلفة البضاعة المباعة",
+      "تكلفة الإيرادات",
+      "أنشطة تشغيلية",
+      "ضريبة قيمة مضافة — مدخلات",
+      "مورد",
+      "معد للبيع",
+      "تكلفة المبيعات",
+      300000,
+      0,
+      260000,
+      0,
+    ],
   ];
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
-  XLSX.utils.book_append_sheet(wb, sheetFrom(rows, [40, 24, 42, 16, 16]), "ميزان المراجعة");
+  XLSX.utils.book_append_sheet(
+    wb,
+    sheetFrom(rows, [15, 34, 22, 40, 34, 24, 30, 22, 22, 36, 16, 16, 16, 16]),
+    "ميزان المراجعة",
+  );
   XLSX.writeFile(wb, "قالب-ميزان-المراجعة.xlsx");
 }
 
@@ -898,56 +1398,131 @@ export function exportWorkbook(
   const bs = balanceSheet(accounts);
   const equityChanges = equityChangesStatement(accounts);
   const zakatPaper = zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
+  const prior = (lines: StatementLine[]) =>
+    lines.reduce((total, line) => total + line.priorAmount, 0);
 
   const tbRows: Row[] = [
     ...companyRows(company, "ميزان المراجعة"),
-    ["اسم الحساب", "نوع الحساب", "التصنيف الزكوي", "المادة", "مدين", "دائن"],
+    [
+      "رقم الحساب",
+      "اسم الحساب",
+      "المستوى الأول",
+      "المستوى الثاني",
+      "بند القوائم",
+      "التفصيل",
+      "الإيضاح",
+      "التدفق النقدي",
+      "التصنيف الضريبي",
+      "الطرف المقابل",
+      "غرض الاحتفاظ",
+      "التصنيف الزكوي",
+      "المادة",
+      "مدين حالي",
+      "دائن حالي",
+      "مدين مقارن",
+      "دائن مقارن",
+      "ثقة الربط",
+    ],
     ...accounts.map((a) => [
+      a.code ?? "",
       a.name,
-      TYPE_LABEL[a.type],
+      STATEMENT_CLASSIFICATIONS[resolveStatementClassification(a.statementClass, a.name, a.type)]
+        .level1,
+      STATEMENT_CLASSIFICATIONS[resolveStatementClassification(a.statementClass, a.name, a.type)]
+        .level2,
+      STATEMENT_CLASSIFICATIONS[resolveStatementClassification(a.statementClass, a.name, a.type)]
+        .line,
+      STATEMENT_CLASSIFICATIONS[resolveStatementClassification(a.statementClass, a.name, a.type)]
+        .label,
+      NOTE_CLASSIFICATIONS[normalizeAccountClassification(a).noteClass!],
+      CASH_FLOW_CLASSIFICATIONS[normalizeAccountClassification(a).cashFlowClass!],
+      TAX_CLASSIFICATIONS[normalizeAccountClassification(a).taxClass!],
+      COUNTERPARTY_CLASSIFICATIONS[normalizeAccountClassification(a).counterpartyClass!],
+      HOLDING_PURPOSES[normalizeAccountClassification(a).holdingPurpose!],
       ZAKAT_ACCOUNT_CLASSIFICATIONS[a.zakatClass ?? "unclassified"].label,
       ZAKAT_ACCOUNT_CLASSIFICATIONS[a.zakatClass ?? "unclassified"].article,
       r2(parseAmount(a.debit)),
       r2(parseAmount(a.credit)),
+      r2(parseAmount(a.priorDebit ?? "0.00")),
+      r2(parseAmount(a.priorCredit ?? "0.00")),
+      MAPPING_CONFIDENCE_LEVELS[normalizeAccountClassification(a).mappingConfidence!],
     ]),
-    ["الإجمالي", "", "", "", r2(tb.totalDebit), r2(tb.totalCredit)],
-    ["الفرق", "", "", "", r2(tb.variance)],
+    [
+      "",
+      "الإجمالي",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      r2(tb.totalDebit),
+      r2(tb.totalCredit),
+      "",
+      "",
+      "",
+    ],
+    ["", "الفرق", "", "", "", "", "", "", "", "", "", "", "", r2(tb.variance)],
   ];
 
   const isRows: Row[] = [
     ...companyRows(company, "قائمة الدخل"),
-    ["البند", "المبلغ (ر.س)"],
+    ["البند", "الفترة الحالية (ر.س)", "الفترة المقارنة (ر.س)"],
     ["الإيرادات", ""],
-    ...is.revenues.map((l) => [l.name, r2(l.amount)]),
-    ["إجمالي الإيرادات", r2(is.totalRevenue)],
+    ...is.revenues.map((l) => [l.name, r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي الإيرادات", r2(is.totalRevenue), r2(prior(is.revenues))],
     ["تكلفة الإيرادات", ""],
-    ...is.cogs.map((l) => [l.name, r2(-l.amount)]),
-    ["إجمالي تكلفة الإيرادات", r2(-is.totalCogs)],
-    ["مجمل الربح", r2(is.grossProfit)],
+    ...is.cogs.map((l) => [l.name, r2(-l.amount), r2(-l.priorAmount)]),
+    ["إجمالي تكلفة الإيرادات", r2(-is.totalCogs), r2(-prior(is.cogs))],
+    ["مجمل الربح", r2(is.grossProfit), r2(prior(is.revenues) - prior(is.cogs))],
     ["المصاريف التشغيلية", ""],
-    ...is.selling.map((l) => [l.name, r2(-l.amount)]),
-    ...is.admin.map((l) => [l.name, r2(-l.amount)]),
-    ["إجمالي المصاريف التشغيلية", r2(-is.totalOperatingExpenses)],
-    ["الربح التشغيلي", r2(is.operatingProfit)],
+    ...is.selling.map((l) => [l.name, r2(-l.amount), r2(-l.priorAmount)]),
+    ...is.admin.map((l) => [l.name, r2(-l.amount), r2(-l.priorAmount)]),
+    [
+      "إجمالي المصاريف التشغيلية",
+      r2(-is.totalOperatingExpenses),
+      r2(-prior([...is.selling, ...is.admin])),
+    ],
+    [
+      "الربح التشغيلي",
+      r2(is.operatingProfit),
+      r2(prior(is.revenues) - prior(is.cogs) - prior([...is.selling, ...is.admin])),
+    ],
     ["مصروفات أخرى وتمويلية", ""],
-    ...is.other.map((l) => [l.name, r2(-l.amount)]),
-    ...is.zakat.map((l) => [l.name, r2(-l.amount)]),
-    ["صافي الربح (الخسارة)", r2(is.netIncome)],
+    ...is.other.map((l) => [l.name, r2(-l.amount), r2(-l.priorAmount)]),
+    ...is.zakat.map((l) => [l.name, r2(-l.amount), r2(-l.priorAmount)]),
+    [
+      "صافي الربح (الخسارة)",
+      r2(is.netIncome),
+      r2(
+        prior(is.revenues) -
+          prior([...is.cogs, ...is.selling, ...is.admin, ...is.other, ...is.zakat]),
+      ),
+    ],
   ];
 
   const bsRows: Row[] = [
     ...companyRows(company, "قائمة المركز المالي"),
-    ["البند", "المبلغ (ر.س)"],
+    ["البند", "الفترة الحالية (ر.س)", "الفترة المقارنة (ر.س)"],
     ["الأصول", ""],
-    ...bs.assets.map((l) => [l.name, r2(l.amount)]),
-    ["إجمالي الأصول", r2(bs.totalAssets)],
+    ...bs.assets.map((l) => [l.name, r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي الأصول", r2(bs.totalAssets), r2(prior(bs.assets))],
     ["الالتزامات", ""],
-    ...bs.liabilities.map((l) => [l.name, r2(l.amount)]),
-    ["إجمالي الالتزامات", r2(bs.totalLiabilities)],
+    ...bs.liabilities.map((l) => [l.name, r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي الالتزامات", r2(bs.totalLiabilities), r2(prior(bs.liabilities))],
     ["حقوق الملكية", ""],
-    ...bs.equity.map((l) => [l.name, r2(l.amount)]),
-    ["إجمالي حقوق الملكية", r2(bs.totalEquity)],
-    ["إجمالي الالتزامات وحقوق الملكية", r2(bs.totalLiabilities + bs.totalEquity)],
+    ...bs.equity.map((l) => [l.name, r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي حقوق الملكية", r2(bs.totalEquity), r2(prior(bs.equity))],
+    [
+      "إجمالي الالتزامات وحقوق الملكية",
+      r2(bs.totalLiabilities + bs.totalEquity),
+      r2(prior([...bs.liabilities, ...bs.equity])),
+    ],
     ["الفرق", r2(bs.variance)],
   ];
 
@@ -1330,31 +1905,15 @@ export function exportWorkbook(
     ],
   ];
 
-  const filingComplianceRows: Row[] = [
-    ...companyRows(company, "فحص ما قبل تقديم الإقرار الزكوي"),
-    ["حالة الجاهزية", zakatPaper.filingCompliance.readyToFile ? "جاهز للتقديم" : "غير جاهز"],
-    ["الموعد النظامي الأولي", zakatPaper.filingCompliance.initialDeadline],
-    ["الموعد النهائي المستخدم", zakatPaper.filingCompliance.finalDeadline],
-    ["تاريخ التقديم المخطط", zakatProfile.filingCompliance.plannedSubmissionDate || "—"],
-    ["مقدم الإقرار المفوض", zakatProfile.filingCompliance.authorizedSubmitterName || "—"],
-    ["مرجع حزمة المرفقات", zakatProfile.filingCompliance.attachmentReference || "—"],
-    ["الفحوص الناجحة", zakatPaper.filingCompliance.passedCount],
-    ["الفحوص غير المكتملة", zakatPaper.filingCompliance.failedCount],
-    [""],
-    ["الفحص", "المادة", "النتيجة", "التفصيل"],
-    ...zakatPaper.filingCompliance.checks.map((check) => [
-      check.label,
-      check.article,
-      check.passed ? "مكتمل" : "غير مكتمل",
-      check.detail,
-    ]),
-  ];
-
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
-  XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 42, 16, 16, 16]), "ميزان المراجعة");
-  XLSX.utils.book_append_sheet(wb, sheetFrom(isRows, [42, 18]), "قائمة الدخل");
-  XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 18]), "المركز المالي");
+  XLSX.utils.book_append_sheet(
+    wb,
+    sheetFrom(tbRows, [15, 34, 18, 22, 34, 34, 30, 22, 28, 22, 22, 36, 14, 16, 16, 16, 16, 18]),
+    "ميزان المراجعة",
+  );
+  XLSX.utils.book_append_sheet(wb, sheetFrom(isRows, [42, 18, 18]), "قائمة الدخل");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 18, 18]), "المركز المالي");
   XLSX.utils.book_append_sheet(wb, sheetFrom(equityRows, [42, 18, 18, 18]), "تغيرات حقوق الملكية");
   XLSX.utils.book_append_sheet(wb, sheetFrom(zkRows, [28, 38, 18, 48, 16, 72]), "ورقة زكاة أولية");
   XLSX.utils.book_append_sheet(
@@ -1374,11 +1933,6 @@ export function exportWorkbook(
     );
   if (zakatProfile.periodKind === "merger")
     XLSX.utils.book_append_sheet(wb, sheetFrom(mergerRows, [42, 30, 26, 24]), "معالجة الاندماج");
-  XLSX.utils.book_append_sheet(
-    wb,
-    sheetFrom(filingComplianceRows, [48, 16, 18, 80]),
-    "فحص ما قبل التقديم",
-  );
   if (notes.length) {
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),
@@ -1396,6 +1950,9 @@ export interface FinancialNote {
   id: string;
   title: string;
   body: string;
+  noteClass?: NoteClassification;
+  currentAmount?: number;
+  priorAmount?: number;
 }
 
 const pctText = (n: number) => `${(n * 100).toFixed(1)}%`;
@@ -1404,6 +1961,18 @@ export function generateNotes(accounts: Account[], company: CompanyProfile): Fin
   const income = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
   const tb = trialBalanceTotals(accounts);
+  const normalized = accounts.map(normalizeAccountClassification);
+  const statementLines = [
+    ...bs.assets,
+    ...bs.liabilities,
+    ...bs.equity.filter((line) => line.id !== "net-income"),
+    ...income.revenues,
+    ...income.cogs,
+    ...income.selling,
+    ...income.admin,
+    ...income.other,
+    ...income.zakat,
+  ];
   const notes: FinancialNote[] = [
     {
       id: "summary",
@@ -1411,9 +1980,43 @@ export function generateNotes(accounts: Account[], company: CompanyProfile): Fin
       body: `المنشأة: ${company.name || "—"}، السنة: ${company.fiscalYear || "—"}. إجمالي المدين ${fmt(tb.totalDebit)} ر.س وإجمالي الدائن ${fmt(tb.totalCredit)} ر.س. الإيرادات ${fmt(income.totalRevenue)} ر.س، مصروف الزكاة المسجل ${fmt(income.totalZakat)} ر.س، وصافي نتيجة الفترة ${fmt(income.netIncome)} ر.س. الأصول ${fmt(bs.totalAssets)} ر.س، الالتزامات ${fmt(bs.totalLiabilities)} ر.س، وحقوق الملكية شاملة نتيجة الفترة ${fmt(bs.totalEquity)} ر.س. هذه مسودة أرقام فقط؛ تحتاج السياسات والإفصاحات والأحداث اللاحقة إلى إثبات ومراجعة مستقلة.`,
     },
   ];
+  (Object.entries(NOTE_CLASSIFICATIONS) as Array<[NoteClassification, string]>).forEach(
+    ([noteClass, title]) => {
+      const lines = statementLines.filter((line) => line.noteClass === noteClass);
+      if (!lines.length) return;
+      const currentAmount = lines.reduce((total, line) => total + line.amount, 0);
+      const priorAmount = lines.reduce((total, line) => total + line.priorAmount, 0);
+      const lineDetails = lines
+        .map((line) => `${line.name}: ${fmt(line.amount)} ر.س (مقارن ${fmt(line.priorAmount)} ر.س)`)
+        .join("؛ ");
+      const accountDetails = normalized
+        .filter((account) => account.noteClass === noteClass)
+        .map((account) => `${account.code ? `${account.code} — ` : ""}${account.name}`)
+        .join("، ");
+      notes.push({
+        id: `note-${noteClass}`,
+        title: `إيضاح — ${title}`,
+        body: `${lineDetails}. الحسابات المرتبطة بهذا الإيضاح: ${accountDetails || "لا توجد حسابات ذات رصيد، وتعرض البنود بقيمة صفر"}. يلزم استكمال السياسة المحاسبية والتفصيل النوعي من المستندات المؤيدة قبل الاعتماد النهائي.`,
+        noteClass,
+        currentAmount,
+        priorAmount,
+      });
+    },
+  );
   const anomalies = detectAnomalies(accounts);
   if (anomalies.length)
     notes.push({ id: "anomalies", title: "فحوص أولية تحتاج مراجعة", body: anomalies.join(" · ") });
+  const reviewRequired = normalized.filter(
+    (account) => account.mappingConfidence === "reviewRequired",
+  );
+  if (reviewRequired.length)
+    notes.push({
+      id: "mapping-review",
+      title: "حسابات يحتاج ربطها بالقوائم إلى مراجعة",
+      body: reviewRequired
+        .map((account) => `${account.code ? `${account.code} — ` : ""}${account.name}`)
+        .join("، "),
+    });
   return notes;
 }
 
