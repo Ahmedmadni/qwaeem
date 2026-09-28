@@ -17,6 +17,7 @@ import { buildDocxArchive, buildExportHtml } from "../src/lib/export-doc.ts";
 import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.ts";
 import {
   DEFAULT_ESTIMATED_ACTIVITY,
+  DEFAULT_CONSOLIDATED_FILING,
   DEFAULT_FINANCE_ACTIVITY,
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
@@ -28,6 +29,7 @@ import {
   fixedAssetDeductionAssessment,
   financialPeriodDays,
   estimatedActivityAssessment,
+  consolidatedFilingAssessment,
   financeActivityAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
@@ -174,7 +176,7 @@ test("project snapshots preserve detailed zakat classes and equity reviews", () 
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
   );
-  assert.equal(restored.schemaVersion, 18);
+  assert.equal(restored.schemaVersion, 19);
   assert.equal(restored.accounts[0]!.zakatClass, "cash");
   assert.deepEqual(restored.zakatRows[0]!.equityTreatment, row.equityTreatment);
 });
@@ -2156,7 +2158,7 @@ test("incomplete finance review blocks the statutory zakat result", () => {
   assert.ok(result.issues.some((issue) => issue.includes("مسار أنشطة التمويل غير مكتمل")));
 });
 
-test("schema 18 preserves finance reviews and schema 16 gains safe finance defaults", () => {
+test("schema 19 preserves finance reviews and schema 16 gains safe finance defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     activity: "finance",
@@ -2164,7 +2166,7 @@ test("schema 18 preserves finance reviews and schema 16 gains safe finance defau
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 18);
+  assert.equal(restored.schemaVersion, 19);
   assert.deepEqual(restored.zakatProfile.financeActivity, profile.financeActivity);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -2311,7 +2313,7 @@ test("incomplete estimated review blocks the statutory zakat result", () => {
   assert.ok(result.issues.some((issue) => issue.includes("مسار المكلف التقديري غير مكتمل")));
 });
 
-test("schema 18 preserves estimated reviews and schema 17 gains safe defaults", () => {
+test("schema 19 preserves estimated reviews and schema 17 gains safe defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     method: "estimated",
@@ -2323,7 +2325,7 @@ test("schema 18 preserves estimated reviews and schema 17 gains safe defaults", 
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 18);
+  assert.equal(restored.schemaVersion, 19);
   assert.deepEqual(restored.zakatProfile.estimatedActivity, profile.estimatedActivity);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -2337,5 +2339,202 @@ test("schema 18 preserves estimated reviews and schema 17 gains safe defaults", 
   assert.deepEqual(
     parseProjectSnapshot(JSON.stringify(old)).zakatProfile.estimatedActivity,
     DEFAULT_ESTIMATED_ACTIVITY,
+  );
+});
+
+function acceptedConsolidatedFiling() {
+  return {
+    ...DEFAULT_CONSOLIDATED_FILING,
+    structure: "holding" as const,
+    members: [
+      {
+        id: "parent",
+        name: "الشركة القابضة",
+        registrationNumber: "1010000001",
+        jurisdiction: "saudi" as const,
+        role: "parent" as const,
+        directOwnershipPercent: "0.0000",
+        indirectGroupOwnershipPercent: "0.0000",
+        financeActivity: false,
+        informationReturnConfirmed: false,
+      },
+      {
+        id: "subsidiary",
+        name: "الشركة التابعة",
+        registrationNumber: "1010000002",
+        jurisdiction: "saudi" as const,
+        role: "subsidiary" as const,
+        directOwnershipPercent: "100.0000",
+        indirectGroupOwnershipPercent: "0.0000",
+        financeActivity: false,
+        informationReturnConfirmed: true,
+      },
+    ],
+    eliminations: [],
+    consolidatedStatementsConfirmed: true,
+    periodsAligned: true,
+    intercompanyBalancesEliminated: true,
+    relatedPartyPricingReviewed: true,
+    financeTreatmentReviewed: true,
+    noWithdrawalWithoutApprovalConfirmed: true,
+    evidence: "هيكل ملكية وقوائم مالية موحدة معتمدة",
+  };
+}
+
+test("article 16 accepts a holding group with fully owned direct or indirect subsidiaries", () => {
+  const direct = consolidatedFilingAssessment(acceptedConsolidatedFiling());
+  assert.equal(direct.accepted, true);
+  assert.equal(direct.memberCount, 2);
+
+  const details = acceptedConsolidatedFiling();
+  details.members[1] = {
+    ...details.members[1]!,
+    directOwnershipPercent: "60.0000",
+    indirectGroupOwnershipPercent: "40.0000",
+    jurisdiction: "foreign",
+  };
+  const indirect = consolidatedFilingAssessment(details);
+  assert.equal(indirect.accepted, true);
+  assert.equal(indirect.foreignMemberCount, 1);
+});
+
+test("article 16 rejects a subsidiary that is not fully owned", () => {
+  const details = acceptedConsolidatedFiling();
+  details.members[1] = {
+    ...details.members[1]!,
+    directOwnershipPercent: "99.0000",
+  };
+  const result = consolidatedFilingAssessment(details);
+  assert.equal(result.accepted, false);
+  assert.ok(result.failedConditions.some((condition) => condition.includes("100%")));
+});
+
+test("same-partner consolidated filing requires explicit full common ownership", () => {
+  const details = acceptedConsolidatedFiling();
+  details.structure = "samePartners";
+  details.members = details.members.map((member) => ({
+    ...member,
+    role: "peer" as const,
+    informationReturnConfirmed: true,
+  }));
+  assert.equal(consolidatedFilingAssessment(details).accepted, false);
+  details.samePartnersOwnershipConfirmed = true;
+  assert.equal(consolidatedFilingAssessment(details).accepted, true);
+  details.members[0] = {
+    ...details.members[0]!,
+    role: "parent",
+    informationReturnConfirmed: false,
+  };
+  assert.equal(consolidatedFilingAssessment(details).accepted, false);
+});
+
+test("consolidated elimination register validates counterparties and audit evidence", () => {
+  const details = acceptedConsolidatedFiling();
+  details.eliminations = [
+    {
+      id: "elim-1",
+      category: "receivablePayable",
+      debitMemberId: "parent",
+      creditMemberId: "subsidiary",
+      amount: "50,000.00",
+      evidence: "مطابقة أرصدة موقعة من الشركتين",
+      reviewed: true,
+    },
+  ];
+  const accepted = consolidatedFilingAssessment(details);
+  assert.equal(accepted.accepted, true);
+  assert.equal(accepted.eliminationTotals.receivablePayable, 50_000);
+  assert.equal(accepted.totalEliminations, 50_000);
+
+  details.eliminations[0] = {
+    ...details.eliminations[0]!,
+    creditMemberId: "parent",
+    evidence: "",
+    reviewed: false,
+  };
+  const blocked = consolidatedFilingAssessment(details);
+  assert.equal(blocked.accepted, false);
+  assert.ok(blocked.failedConditions.some((condition) => condition.includes("شركتين مختلفتين")));
+});
+
+test("consolidated filing uses the already-eliminated trial balance without a second adjustment", () => {
+  const standalone = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  const consolidated = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    {
+      ...DEFAULT_ZAKAT_PROFILE,
+      filing: "consolidated",
+      consolidatedFiling: {
+        ...acceptedConsolidatedFiling(),
+        eliminations: [
+          {
+            id: "elim-audit-only",
+            category: "investmentEquity",
+            debitMemberId: "parent",
+            creditMemberId: "subsidiary",
+            amount: "300,000.00",
+            evidence: "قيد توحيد مثبت مسبقاً في الميزان",
+            reviewed: true,
+          },
+        ],
+      },
+    },
+    APPROVED_ZAKAT,
+  );
+  assert.equal(consolidated.scope.supported, true);
+  assert.equal(consolidated.consolidatedFiling.totalEliminations, 300_000);
+  assert.equal(consolidated.baseLimits.preliminaryBase, standalone.baseLimits.preliminaryBase);
+  assert.equal(consolidated.zakatDue, standalone.zakatDue);
+});
+
+test("finance subsidiary under a non-finance parent cannot use the finance path when consolidated", () => {
+  const details = acceptedConsolidatedFiling();
+  details.members[1] = { ...details.members[1]!, financeActivity: true };
+  const result = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    {
+      ...DEFAULT_ZAKAT_PROFILE,
+      filing: "consolidated",
+      activity: "finance",
+      consolidatedFiling: details,
+    },
+    APPROVED_ZAKAT,
+  );
+  assert.equal(result.zakatDue, null);
+  assert.ok(result.issues.some((issue) => issue.includes("16/6")));
+});
+
+test("schema 19 preserves consolidated filing and schema 18 gains safe defaults", () => {
+  const profile: ZakatProfile = {
+    ...DEFAULT_ZAKAT_PROFILE,
+    filing: "consolidated",
+    consolidatedFiling: acceptedConsolidatedFiling(),
+  };
+  const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
+  const restored = parseProjectSnapshot(JSON.stringify(snapshot));
+  assert.equal(restored.schemaVersion, 19);
+  assert.deepEqual(restored.zakatProfile.consolidatedFiling, profile.consolidatedFiling);
+
+  const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
+    string,
+    unknown
+  >;
+  old["schemaVersion"] = 18;
+  const oldProfile = { ...(old["zakatProfile"] as ZakatProfile) } as Record<string, unknown>;
+  delete oldProfile["consolidatedFiling"];
+  old["zakatProfile"] = oldProfile;
+  assert.deepEqual(
+    parseProjectSnapshot(JSON.stringify(old)).zakatProfile.consolidatedFiling,
+    DEFAULT_CONSOLIDATED_FILING,
   );
 });

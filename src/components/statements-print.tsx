@@ -18,6 +18,7 @@ import {
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
   FINANCE_SOURCE_FIELDS,
   ESTIMATED_SALES_BASIS_LABELS,
+  CONSOLIDATED_ELIMINATION_CATEGORIES,
   ZAKAT_PROFILE_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
@@ -29,6 +30,7 @@ import {
   fixedAssetDeductionAssessment,
   financeActivityAssessment,
   estimatedActivityAssessment,
+  consolidatedFilingAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
   liabilityAdditionAssessment,
@@ -264,6 +266,7 @@ export interface ZakatPrintSummary {
   };
   financeActivity: ReturnType<typeof financeActivityAssessment>;
   estimatedActivity: ReturnType<typeof estimatedActivityAssessment>;
+  consolidatedFiling: ReturnType<typeof consolidatedFilingAssessment>;
 }
 
 export const StatementsPrint = forwardRef<
@@ -544,6 +547,107 @@ export const StatementsPrint = forwardRef<
               </tr>
             </tbody>
           </table>
+        )}
+        {zakatProfile.filing === "consolidated" && (
+          <>
+            <h3 style={{ fontSize: 14 }}>بيانات الإقرار الزكوي الموحد — المادة 16</h3>
+            <table style={table}>
+              <thead>
+                <tr>
+                  <th style={th}>الشركة</th>
+                  <th style={th}>السجل/التسجيل</th>
+                  <th style={th}>الدولة</th>
+                  <th style={th}>الدور</th>
+                  <th style={th}>الملكية المباشرة</th>
+                  <th style={th}>الملكية غير المباشرة</th>
+                  <th style={th}>إقرار المعلومات</th>
+                </tr>
+              </thead>
+              <tbody>
+                {zakatProfile.consolidatedFiling.members.map((member) => (
+                  <tr key={member.id}>
+                    <td style={td}>{member.name || "—"}</td>
+                    <td style={td}>{member.registrationNumber || "—"}</td>
+                    <td style={td}>
+                      {member.jurisdiction === "saudi" ? "داخل المملكة" : "خارج المملكة"}
+                    </td>
+                    <td style={td}>
+                      {member.role === "parent"
+                        ? "قابضة"
+                        : member.role === "subsidiary"
+                          ? "تابعة"
+                          : "مملوكة للشركاء أنفسهم"}
+                    </td>
+                    <td style={num}>{member.directOwnershipPercent}%</td>
+                    <td style={num}>{member.indirectGroupOwnershipPercent}%</td>
+                    <td style={td}>
+                      {member.role === "parent"
+                        ? "غير مطلوب"
+                        : member.informationReturnConfirmed
+                          ? "مؤكد"
+                          : "غير مؤكد"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <h3 style={{ fontSize: 14 }}>سجل الاستبعادات البينية</h3>
+            <table style={table}>
+              <thead>
+                <tr>
+                  <th style={th}>الفئة</th>
+                  <th style={th}>الطرف المدين</th>
+                  <th style={th}>الطرف الدائن</th>
+                  <th style={th}>المبلغ</th>
+                  <th style={th}>المرجع</th>
+                  <th style={th}>المراجعة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {zakatProfile.consolidatedFiling.eliminations.length ? (
+                  zakatProfile.consolidatedFiling.eliminations.map((elimination) => (
+                    <tr key={elimination.id}>
+                      <td style={td}>
+                        {CONSOLIDATED_ELIMINATION_CATEGORIES[elimination.category]}
+                      </td>
+                      <td style={td}>
+                        {zakatProfile.consolidatedFiling.members.find(
+                          (member) => member.id === elimination.debitMemberId,
+                        )?.name || "—"}
+                      </td>
+                      <td style={td}>
+                        {zakatProfile.consolidatedFiling.members.find(
+                          (member) => member.id === elimination.creditMemberId,
+                        )?.name || "—"}
+                      </td>
+                      <td style={num}>{fmt(parseAmount(elimination.amount))}</td>
+                      <td style={td}>{elimination.evidence || "—"}</td>
+                      <td style={td}>{elimination.reviewed ? "معتمد" : "غير معتمد"}</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td style={td} colSpan={6}>
+                      لا توجد قيود استبعاد مسجلة
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            <table style={table}>
+              <tbody>
+                <Line
+                  name="عدد شركات المجموعة"
+                  amount={zakatSummary?.consolidatedFiling.memberCount ?? 0}
+                />
+                <Line
+                  name="إجمالي الاستبعادات الموثقة"
+                  amount={zakatSummary?.consolidatedFiling.totalEliminations ?? 0}
+                  strong
+                />
+              </tbody>
+            </table>
+          </>
         )}
         {zakatProfile.method === "estimated" && (
           <>

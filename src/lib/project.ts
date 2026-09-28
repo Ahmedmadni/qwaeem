@@ -10,7 +10,9 @@ import {
   DEFAULT_ZAKAT_PROFILE,
   DEFAULT_FINANCE_ACTIVITY,
   DEFAULT_ESTIMATED_ACTIVITY,
+  DEFAULT_CONSOLIDATED_FILING,
   DEFAULT_ZAKAT_CERTIFICATION,
+  CONSOLIDATED_ELIMINATION_CATEGORIES,
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
   FINANCE_SOURCE_FIELDS,
   EXPENSE_CATEGORIES,
@@ -32,7 +34,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 18;
+  schemaVersion: 19;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -92,6 +94,47 @@ function validEstimatedActivity(value: unknown): boolean {
   );
 }
 
+function validConsolidatedFiling(value: unknown): boolean {
+  if (!record(value) || !Array.isArray(value["members"]) || !Array.isArray(value["eliminations"]))
+    return false;
+  return (
+    value["members"].every(
+      (member: unknown) =>
+        record(member) &&
+        typeof member["id"] === "string" &&
+        typeof member["name"] === "string" &&
+        typeof member["registrationNumber"] === "string" &&
+        ["saudi", "foreign"].includes(String(member["jurisdiction"])) &&
+        ["parent", "subsidiary", "peer"].includes(String(member["role"])) &&
+        typeof member["directOwnershipPercent"] === "string" &&
+        typeof member["indirectGroupOwnershipPercent"] === "string" &&
+        typeof member["financeActivity"] === "boolean" &&
+        typeof member["informationReturnConfirmed"] === "boolean",
+    ) &&
+    value["eliminations"].every(
+      (elimination: unknown) =>
+        record(elimination) &&
+        typeof elimination["id"] === "string" &&
+        typeof elimination["category"] === "string" &&
+        Object.hasOwn(CONSOLIDATED_ELIMINATION_CATEGORIES, elimination["category"]) &&
+        typeof elimination["debitMemberId"] === "string" &&
+        typeof elimination["creditMemberId"] === "string" &&
+        typeof elimination["amount"] === "string" &&
+        typeof elimination["evidence"] === "string" &&
+        typeof elimination["reviewed"] === "boolean",
+    ) &&
+    ["holding", "samePartners"].includes(String(value["structure"])) &&
+    typeof value["samePartnersOwnershipConfirmed"] === "boolean" &&
+    typeof value["consolidatedStatementsConfirmed"] === "boolean" &&
+    typeof value["periodsAligned"] === "boolean" &&
+    typeof value["intercompanyBalancesEliminated"] === "boolean" &&
+    typeof value["relatedPartyPricingReviewed"] === "boolean" &&
+    typeof value["financeTreatmentReviewed"] === "boolean" &&
+    typeof value["noWithdrawalWithoutApprovalConfirmed"] === "boolean" &&
+    typeof value["evidence"] === "string"
+  );
+}
+
 export function validateProject(company: CompanyProfile, accounts: Account[]): void {
   if (!company.name.trim()) throw new Error("اسم المنشأة مطلوب");
   if (!validDate(company.periodStart) || !validDate(company.periodEnd))
@@ -133,7 +176,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 18,
+    schemaVersion: 19,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -163,6 +206,13 @@ export function createProjectSnapshot(
         nonZakatAssets: { ...zakatProfile.financeActivity.nonZakatAssets },
       },
       estimatedActivity: { ...zakatProfile.estimatedActivity },
+      consolidatedFiling: {
+        ...zakatProfile.consolidatedFiling,
+        members: zakatProfile.consolidatedFiling.members.map((member) => ({ ...member })),
+        eliminations: zakatProfile.consolidatedFiling.eliminations.map((elimination) => ({
+          ...elimination,
+        })),
+      },
     },
     zakatCertification: { ...zakatCertification },
   };
@@ -172,7 +222,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].includes(
       value["schemaVersion"] as number,
     ) ||
     !record(value["company"]) ||
@@ -398,6 +448,9 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     Number(value["schemaVersion"]) >= 3 ? value["zakatProfile"] : DEFAULT_ZAKAT_PROFILE;
   const sourceFinanceActivity = record(sourceProfile) ? sourceProfile["financeActivity"] : null;
   const sourceEstimatedActivity = record(sourceProfile) ? sourceProfile["estimatedActivity"] : null;
+  const sourceConsolidatedFiling = record(sourceProfile)
+    ? sourceProfile["consolidatedFiling"]
+    : null;
   const profile: unknown = record(sourceProfile)
     ? {
         ...DEFAULT_ZAKAT_PROFILE,
@@ -420,6 +473,18 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
         estimatedActivity: record(sourceEstimatedActivity)
           ? { ...DEFAULT_ESTIMATED_ACTIVITY, ...sourceEstimatedActivity }
           : DEFAULT_ESTIMATED_ACTIVITY,
+        consolidatedFiling: record(sourceConsolidatedFiling)
+          ? {
+              ...DEFAULT_CONSOLIDATED_FILING,
+              ...sourceConsolidatedFiling,
+              members: Array.isArray(sourceConsolidatedFiling["members"])
+                ? sourceConsolidatedFiling["members"]
+                : [],
+              eliminations: Array.isArray(sourceConsolidatedFiling["eliminations"])
+                ? sourceConsolidatedFiling["eliminations"]
+                : [],
+            }
+          : DEFAULT_CONSOLIDATED_FILING,
       }
     : sourceProfile;
   if (
@@ -435,6 +500,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     typeof profile["listedMarketExceptionReviewed"] !== "boolean" ||
     !validFinanceActivity(profile["financeActivity"]) ||
     !validEstimatedActivity(profile["estimatedActivity"]) ||
+    !validConsolidatedFiling(profile["consolidatedFiling"]) ||
     !["standalone", "consolidated"].includes(String(profile["filing"])) ||
     !["normal", "first", "final", "merger"].includes(String(profile["periodKind"])) ||
     !["gregorian", "hijri"].includes(String(profile["yearBasis"]))
