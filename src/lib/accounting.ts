@@ -1290,6 +1290,46 @@ export function exportWorkbook(
     ["إجمالي الاستبعادات الموثقة", r2(zakatPaper.consolidatedFiling.totalEliminations)],
   ];
 
+  const mergerRows: Row[] = [
+    ...companyRows(company, "معالجة الاندماج — المادة 14"),
+    [
+      "نوع العملية",
+      zakatProfile.mergerDetails.transactionType === "newEntity"
+        ? "اندماج منشئ لكيان جديد"
+        : "استحواذ مكلف على مكلف آخر",
+    ],
+    ["تاريخ النفاذ", zakatProfile.mergerDetails.effectiveDate || "—"],
+    ["مرجع الاندماج", zakatProfile.mergerDetails.legalReference || "—"],
+    ["حالة المعالجة", zakatPaper.merger.accepted ? "مكتملة مبدئياً" : "غير مكتملة"],
+    ["تصنيف الفترة", zakatPaper.merger.periodClassification],
+    ["عدد السنوات النظامية", zakatPaper.merger.statutoryYears],
+    ["المعدل الفعلي", `${(zakatPaper.merger.effectiveRate * 100).toFixed(6)}%`],
+    ["النواقص", zakatPaper.merger.failedConditions.join("؛ ") || "لا يوجد"],
+    [""],
+    ["الطرف", "السجل/التسجيل", "الدور", "تاريخ آخر إقرار"],
+    ...zakatProfile.mergerDetails.parties.map((party) => [
+      party.name,
+      party.registrationNumber,
+      party.role === "acquirer" ? "مكلف مستحوذ" : "مكلف مندمج/سابق",
+      party.lastFiledReturnDate || "—",
+    ]),
+    [""],
+    [
+      "التحقق من مستندات الكيان الجديد",
+      zakatProfile.mergerDetails.newEntityDocumentsVerified ? "نعم" : "لا",
+    ],
+    ["التحقق من السنة المالية", zakatProfile.mergerDetails.fiscalYearVerified ? "نعم" : "لا"],
+    ["التحقق من آخر إقرار", zakatProfile.mergerDetails.lastReturnVerified ? "نعم" : "لا"],
+    [
+      "مطابقة الأرصدة المنقولة",
+      zakatProfile.mergerDetails.balancesTransferredAndReconciled ? "نعم" : "لا",
+    ],
+    [
+      "مراجعة الملكية بنهاية الفترة",
+      zakatProfile.mergerDetails.ownershipAtYearEndReviewed ? "نعم" : "لا",
+    ],
+  ];
+
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 42, 16, 16, 16]), "ميزان المراجعة");
@@ -1312,6 +1352,8 @@ export function exportWorkbook(
       sheetFrom(consolidatedRows, [34, 24, 20, 24, 18, 20, 16, 20]),
       "الإقرار الموحد",
     );
+  if (zakatProfile.periodKind === "merger")
+    XLSX.utils.book_append_sheet(wb, sheetFrom(mergerRows, [42, 30, 26, 24]), "معالجة الاندماج");
   if (notes.length) {
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),

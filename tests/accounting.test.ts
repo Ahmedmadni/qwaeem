@@ -18,6 +18,7 @@ import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.
 import {
   DEFAULT_ESTIMATED_ACTIVITY,
   DEFAULT_CONSOLIDATED_FILING,
+  DEFAULT_MERGER_DETAILS,
   DEFAULT_FINANCE_ACTIVITY,
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
@@ -176,7 +177,7 @@ test("project snapshots preserve detailed zakat classes and equity reviews", () 
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
   );
-  assert.equal(restored.schemaVersion, 19);
+  assert.equal(restored.schemaVersion, 20);
   assert.equal(restored.accounts[0]!.zakatClass, "cash");
   assert.deepEqual(restored.zakatRows[0]!.equityTreatment, row.equityTreatment);
 });
@@ -2158,7 +2159,7 @@ test("incomplete finance review blocks the statutory zakat result", () => {
   assert.ok(result.issues.some((issue) => issue.includes("مسار أنشطة التمويل غير مكتمل")));
 });
 
-test("schema 19 preserves finance reviews and schema 16 gains safe finance defaults", () => {
+test("schema 20 preserves finance reviews and schema 16 gains safe finance defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     activity: "finance",
@@ -2166,7 +2167,7 @@ test("schema 19 preserves finance reviews and schema 16 gains safe finance defau
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 19);
+  assert.equal(restored.schemaVersion, 20);
   assert.deepEqual(restored.zakatProfile.financeActivity, profile.financeActivity);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -2313,7 +2314,7 @@ test("incomplete estimated review blocks the statutory zakat result", () => {
   assert.ok(result.issues.some((issue) => issue.includes("مسار المكلف التقديري غير مكتمل")));
 });
 
-test("schema 19 preserves estimated reviews and schema 17 gains safe defaults", () => {
+test("schema 20 preserves estimated reviews and schema 17 gains safe defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     method: "estimated",
@@ -2325,7 +2326,7 @@ test("schema 19 preserves estimated reviews and schema 17 gains safe defaults", 
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 19);
+  assert.equal(restored.schemaVersion, 20);
   assert.deepEqual(restored.zakatProfile.estimatedActivity, profile.estimatedActivity);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -2514,7 +2515,7 @@ test("finance subsidiary under a non-finance parent cannot use the finance path 
   assert.ok(result.issues.some((issue) => issue.includes("16/6")));
 });
 
-test("schema 19 preserves consolidated filing and schema 18 gains safe defaults", () => {
+test("schema 20 preserves consolidated filing and schema 18 gains safe defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     filing: "consolidated",
@@ -2522,7 +2523,7 @@ test("schema 19 preserves consolidated filing and schema 18 gains safe defaults"
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 19);
+  assert.equal(restored.schemaVersion, 20);
   assert.deepEqual(restored.zakatProfile.consolidatedFiling, profile.consolidatedFiling);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -2536,5 +2537,163 @@ test("schema 19 preserves consolidated filing and schema 18 gains safe defaults"
   assert.deepEqual(
     parseProjectSnapshot(JSON.stringify(old)).zakatProfile.consolidatedFiling,
     DEFAULT_CONSOLIDATED_FILING,
+  );
+});
+
+function acceptedMerger(transactionType: "newEntity" | "acquisition" = "newEntity") {
+  return {
+    ...DEFAULT_MERGER_DETAILS,
+    transactionType,
+    effectiveDate: "2025-01-01",
+    legalReference: "قرار الاندماج 14/2025 وشهادة النفاذ",
+    parties: [
+      {
+        id: "merger-a",
+        name: transactionType === "acquisition" ? "الشركة المستحوذة" : "الشركة السابقة الأولى",
+        registrationNumber: "1010101010",
+        role: transactionType === "acquisition" ? ("acquirer" as const) : ("predecessor" as const),
+        lastFiledReturnDate: transactionType === "acquisition" ? "2024-12-31" : "",
+      },
+      {
+        id: "merger-b",
+        name: "الشركة المندمجة",
+        registrationNumber: "2020202020",
+        role: "predecessor" as const,
+        lastFiledReturnDate: "",
+      },
+    ],
+    newEntityDocumentsVerified: transactionType === "newEntity",
+    fiscalYearVerified: transactionType === "newEntity",
+    lastReturnVerified: transactionType === "acquisition",
+    balancesTransferredAndReconciled: true,
+    ownershipAtYearEndReviewed: true,
+  };
+}
+
+test("new-entity merger short period is charged as a full year under article 14", () => {
+  const company = {
+    ...DEFAULT_COMPANY,
+    periodStart: "2025-01-01",
+    periodEnd: "2025-04-10",
+  };
+  const result = zakatWorkpaper(
+    company,
+    DEFAULT_ACCOUNTS,
+    [],
+    {
+      ...DEFAULT_ZAKAT_PROFILE,
+      periodKind: "merger",
+      yearBasis: "hijri",
+      mergerDetails: acceptedMerger(),
+    },
+    APPROVED_ZAKAT,
+  );
+  assert.equal(result.days, 100);
+  assert.equal(result.merger.statutoryYears, 1);
+  assert.equal(result.rate, 0.025);
+  assert.equal(result.zakatDue, 10_200);
+  assert.equal(result.readiness.ready, true);
+});
+
+test("new-entity merger long Gregorian period is charged as two full years", () => {
+  const company = {
+    ...DEFAULT_COMPANY,
+    fiscalYear: "2026",
+    periodEnd: "2026-06-30",
+  };
+  const result = zakatWorkpaper(
+    company,
+    DEFAULT_ACCOUNTS,
+    [],
+    {
+      ...DEFAULT_ZAKAT_PROFILE,
+      periodKind: "merger",
+      mergerDetails: acceptedMerger(),
+    },
+    APPROVED_ZAKAT,
+  );
+  assert.equal(result.merger.statutoryYears, 2);
+  assert.ok(Math.abs(result.rate - (0.025 / 354) * 365 * 2) < 1e-12);
+  assert.equal(result.zakatDue, 21_033.9);
+});
+
+test("a complete Gregorian leap year is not misclassified as a two-year merger period", () => {
+  const company = {
+    ...DEFAULT_COMPANY,
+    fiscalYear: "2024",
+    periodStart: "2024-01-01",
+    periodEnd: "2024-12-31",
+  };
+  const details = { ...acceptedMerger(), effectiveDate: "2024-01-01" };
+  const result = zakatWorkpaper(
+    company,
+    DEFAULT_ACCOUNTS,
+    [],
+    {
+      ...DEFAULT_ZAKAT_PROFILE,
+      periodKind: "merger",
+      mergerDetails: details,
+    },
+    APPROVED_ZAKAT,
+  );
+  assert.equal(result.days, 366);
+  assert.equal(result.merger.standardYearDays, 366);
+  assert.equal(result.merger.statutoryYears, 1);
+});
+
+test("acquisition merger follows the acquirer's period and requires its last return", () => {
+  const profile: ZakatProfile = {
+    ...DEFAULT_ZAKAT_PROFILE,
+    periodKind: "merger",
+    mergerDetails: acceptedMerger("acquisition"),
+  };
+  const valid = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile, APPROVED_ZAKAT);
+  assert.equal(valid.merger.accepted, true);
+  assert.ok(Math.abs(valid.rate - (0.025 / 354) * 365) < 1e-12);
+
+  const invalid = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    {
+      ...profile,
+      mergerDetails: {
+        ...profile.mergerDetails,
+        lastReturnVerified: false,
+        parties: profile.mergerDetails.parties.map((party) => ({
+          ...party,
+          lastFiledReturnDate: "",
+        })),
+      },
+    },
+    APPROVED_ZAKAT,
+  );
+  assert.equal(invalid.zakatDue, null);
+  assert.ok(invalid.issues.some((issue) => issue.includes("آخر إقرار")));
+});
+
+test("schema 20 preserves merger treatment and schema 19 gains safe defaults", () => {
+  const profile: ZakatProfile = {
+    ...DEFAULT_ZAKAT_PROFILE,
+    periodKind: "merger",
+    mergerDetails: acceptedMerger(),
+  };
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile)),
+  );
+  assert.equal(restored.schemaVersion, 20);
+  assert.deepEqual(restored.zakatProfile.mergerDetails, profile.mergerDetails);
+
+  const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
+    string,
+    unknown
+  >;
+  old["schemaVersion"] = 19;
+  const oldProfile = { ...(old["zakatProfile"] as ZakatProfile) } as Record<string, unknown>;
+  delete oldProfile["mergerDetails"];
+  old["zakatProfile"] = oldProfile;
+  assert.deepEqual(
+    parseProjectSnapshot(JSON.stringify(old)).zakatProfile.mergerDetails,
+    DEFAULT_MERGER_DETAILS,
   );
 });
