@@ -45,6 +45,7 @@ import {
   EMPTY_EQUITY_TREATMENT,
   EMPTY_RECEIVABLE_DEDUCTION,
   EMPTY_SPECIAL_ASSET_DEDUCTION,
+  ESTIMATED_SALES_BASIS_LABELS,
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
   FINANCE_SOURCE_FIELDS,
   EXPENSE_CATEGORIES,
@@ -80,6 +81,7 @@ import {
   type Article64Details,
   type BadDebtDetails,
   type ExpenseAcceptanceDetails,
+  type EstimatedActivityDetails,
   type FixedAssetDeductionDetails,
   type FinanceNonZakatAssetField,
   type FinanceSourceField,
@@ -445,6 +447,7 @@ export function QawaemDashboard() {
                   auditTrail: zakatPaper.auditTrail,
                   auditSummary: zakatPaper.auditSummary,
                   financeActivity: zakatPaper.financeActivity,
+                  estimatedActivity: zakatPaper.estimatedActivity,
                 }
               : null
           }
@@ -1471,19 +1474,22 @@ function ProfileSelect({
   value,
   options,
   onChange,
+  disabled = false,
 }: {
   label: string;
   value: string;
   options: [string, string][];
   onChange: (value: string) => void;
+  disabled?: boolean;
 }) {
   return (
     <label className="text-xs font-semibold text-slate-600">
       {label}
       <select
         value={value}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
-        className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2"
+        className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 disabled:bg-slate-100"
       >
         {options.map(([key, text]) => (
           <option key={key} value={key}>
@@ -1760,6 +1766,17 @@ function ZakatTab({
         nonZakatAssets: { ...profile.financeActivity.nonZakatAssets, [key]: value },
       },
     });
+  const updateEstimatedActivity = (key: keyof EstimatedActivityDetails, value: string | boolean) =>
+    onProfileChange({
+      ...profile,
+      estimatedActivity: { ...profile.estimatedActivity, [key]: value },
+    });
+  const certificationEntries: Array<[keyof typeof ZAKAT_CERTIFICATION_LABELS, string]> =
+    profile.method === "estimated"
+      ? [["workpaperComplete", ZAKAT_CERTIFICATION_LABELS.workpaperComplete]]
+      : (Object.entries(ZAKAT_CERTIFICATION_LABELS) as Array<
+          [keyof typeof ZAKAT_CERTIFICATION_LABELS, string]
+        >);
   return (
     <div className="space-y-4">
       <Card title="نطاق المكلف والفترة" badge="يحدد مسار القواعد">
@@ -1767,9 +1784,14 @@ function ZakatTab({
           <ProfileSelect
             label="طريقة المحاسبة"
             value={profile.method}
-            onChange={(value) =>
-              onProfileChange({ ...profile, method: value as ZakatProfile["method"] })
-            }
+            onChange={(value) => {
+              const method = value as ZakatProfile["method"];
+              onProfileChange({
+                ...profile,
+                method,
+                activity: method === "estimated" ? "standard" : profile.activity,
+              });
+            }}
             options={[
               ["accounts", "مكلف حسابات"],
               ["estimated", "مكلف تقديري"],
@@ -1778,6 +1800,7 @@ function ZakatTab({
           <ProfileSelect
             label="نوع النشاط"
             value={profile.activity}
+            disabled={profile.method === "estimated"}
             onChange={(value) =>
               onProfileChange({ ...profile, activity: value as ZakatProfile["activity"] })
             }
@@ -1811,6 +1834,7 @@ function ZakatTab({
           <ProfileSelect
             label="أساس السنة"
             value={profile.yearBasis}
+            disabled={profile.method === "estimated"}
             onChange={(value) =>
               onProfileChange({ ...profile, yearBasis: value as ZakatProfile["yearBasis"] })
             }
@@ -1920,7 +1944,145 @@ function ZakatTab({
             })()}
           </div>
         )}
-        {profile.activity === "finance" && (
+        {profile.method === "estimated" && (
+          <div className="mt-4 space-y-4 rounded-xl border border-amber-200 bg-amber-50/40 p-4">
+            <div>
+              <p className="text-sm font-bold text-amber-950">
+                محرك المكلف التقديري — المواد 82–91
+              </p>
+              <p className="mt-1 text-xs text-slate-600">
+                تُعتمد المبيعات من بيانات القيمة المضافة والتصرفات العقارية، وعند عدم وجود مبيعات
+                قيمة مضافة يستخدم النظام أعلى معيار من مؤشرات المادة 89.
+              </p>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-bold text-amber-950">
+                المبيعات المفصح عنها — المادة 89/2
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {(
+                  [
+                    ["vatTaxableSales", "مبيعات قيمة مضافة خاضعة"],
+                    ["vatZeroRatedSales", "مبيعات خاضعة لنسبة الصفر"],
+                    ["vatExemptSales", "مبيعات معفاة من القيمة المضافة"],
+                    ["rettEconomicSales", "تصرفات عقارية لأنشطة اقتصادية"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="text-xs font-semibold">
+                    {label}
+                    <input
+                      inputMode="decimal"
+                      dir="ltr"
+                      value={profile.estimatedActivity[key]}
+                      onChange={(event) => updateEstimatedActivity(key, event.target.value)}
+                      className="mt-1 w-full rounded-lg border p-2"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-bold text-amber-950">
+                معايير التقدير عند عدم وجود مبيعات قيمة مضافة — المادة 89/3
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {(
+                  [
+                    ["averageEmployees", "متوسط عدد الموظفين"],
+                    ["imports", "قيمة الاستيرادات"],
+                    ["vatPurchases", "مشتريات ضريبة القيمة المضافة"],
+                    ["pointOfSaleSales", "مبيعات نقاط البيع"],
+                    ["etimadSales", "مبيعات منصة اعتماد"],
+                    ["exportSales", "مبيعات التصدير"],
+                    ["privateContractSales", "مبيعات العقود الأهلية"],
+                    ["authorityAssessedSales", "مبيعات معتمدة/معدلة من الهيئة"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="text-xs font-semibold">
+                    {label}
+                    <input
+                      inputMode="decimal"
+                      dir="ltr"
+                      value={profile.estimatedActivity[key]}
+                      onChange={(event) => updateEstimatedActivity(key, event.target.value)}
+                      className="mt-1 w-full rounded-lg border p-2"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="text-xs font-semibold">
+                رأس المال في السجلات أو التراخيص
+                <input
+                  inputMode="decimal"
+                  dir="ltr"
+                  value={profile.estimatedActivity.registeredCapital}
+                  onChange={(event) =>
+                    updateEstimatedActivity("registeredCapital", event.target.value)
+                  }
+                  className="mt-1 w-full rounded-lg border p-2"
+                />
+              </label>
+              <label className="text-xs font-semibold">
+                الزكاة التي يختار المكلف زيادتها إليها — المادة 90
+                <input
+                  inputMode="decimal"
+                  dir="ltr"
+                  value={profile.estimatedActivity.voluntaryZakat}
+                  onChange={(event) =>
+                    updateEstimatedActivity("voluntaryZakat", event.target.value)
+                  }
+                  className="mt-1 w-full rounded-lg border p-2"
+                />
+              </label>
+              <label className="text-xs font-semibold">
+                مرجع الإقرارات والسجلات ومصادر البيانات
+                <input
+                  value={profile.estimatedActivity.evidence}
+                  onChange={(event) => updateEstimatedActivity("evidence", event.target.value)}
+                  className="mt-1 w-full rounded-lg border p-2"
+                  placeholder="إقرارات VAT/RETT، التأمينات، الجمارك، السجل التجاري"
+                />
+              </label>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(
+                [
+                  ["sourceDataReviewed", "تمت مراجعة مصادر المبيعات والإقرارات المرتبطة"],
+                  ["capitalVerified", "تم التحقق من رأس المال في السجلات والتراخيص"],
+                  ["authorityAdjustmentsReviewed", "تمت مراجعة ربوط وتعديلات الهيئة النهائية"],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex items-start gap-2 rounded-lg border bg-white p-2 text-xs"
+                >
+                  <input
+                    type="checkbox"
+                    checked={profile.estimatedActivity[key]}
+                    onChange={(event) => updateEstimatedActivity(key, event.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            {paper && (
+              <div className="rounded-lg border border-amber-200 bg-white p-3 text-xs">
+                <p className="mb-2 font-bold text-amber-950">
+                  معيار المبيعات المختار:{" "}
+                  {ESTIMATED_SALES_BASIS_LABELS[paper.estimatedActivity.salesBasis]}
+                </p>
+                <Row name="المبيعات المعتمدة" amount={paper.estimatedActivity.selectedSales} />
+                <Row name="الوعاء وفق المعادلة" amount={paper.estimatedActivity.formulaBase} />
+                <Row name="رأس المال المسجل" amount={paper.estimatedActivity.registeredCapital} />
+                <Row name="الوعاء النهائي" amount={paper.estimatedActivity.finalBase} strong />
+              </div>
+            )}
+          </div>
+        )}
+        {profile.method === "accounts" && profile.activity === "finance" && (
           <div className="mt-4 space-y-4 rounded-xl border border-cyan-200 bg-cyan-50/40 p-4">
             <div>
               <p className="text-sm font-bold text-cyan-950">محرك أنشطة التمويل — المواد 66–72</p>
@@ -2029,8 +2191,10 @@ function ZakatTab({
           <div className="mt-3 rounded-lg bg-red-50 p-3 text-xs font-semibold text-red-800">
             هذا المسار غير مدعوم للاحتساب حالياً. {paper.scope.blockers.join(" · ")}
             {paper.scope.finalShortPeriodNotSubject
-              ? " · الفترة النهائية القصيرة لا تخضع وفق المادة 15/4."
-              : ""}
+              ? ` · الفترة النهائية القصيرة لا تخضع وفق ${profile.method === "estimated" ? "المادة 85" : "المادة 15/4"}.`
+              : paper.scope.firstShortEstimatedPeriodNotSubject
+                ? " · الفترة الأولى القصيرة لمكلف التقديري لا تخضع وفق المادة 85."
+                : ""}
           </div>
         )}
       </Card>
@@ -2060,11 +2224,7 @@ function ZakatTab({
           </label>
         </div>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {(
-            Object.entries(ZAKAT_CERTIFICATION_LABELS) as Array<
-              [keyof typeof ZAKAT_CERTIFICATION_LABELS, string]
-            >
-          ).map(([key, label]) => (
+          {certificationEntries.map(([key, label]) => (
             <label
               key={key}
               className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-xs font-semibold"
@@ -2115,7 +2275,12 @@ function ZakatTab({
             : ""}
           .
         </p>
-        {profile.activity === "finance" ? (
+        {profile.method === "estimated" ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            هذا المسار يستخدم بيانات المبيعات ورأس المال ومعايير التقدير وفق المواد 82–91. بنود
+            الإضافات والحسميات الخاصة بمكلف الحسابات لا تدخل في معادلته.
+          </div>
+        ) : profile.activity === "finance" ? (
           <div className="rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-xs text-cyan-900">
             هذا المسار يستخدم مدخلات أنشطة التمويل أعلاه وفق المواد 67–70. بنود الإضافات والحسميات
             العامة لا تدخل في معادلته.
@@ -3672,7 +3837,16 @@ function ZakatTab({
         ) : (
           paper && (
             <>
-              {paper.calculationMode === "finance" ? (
+              {paper.calculationMode === "estimated" ? (
+                <>
+                  <Row
+                    name="المبيعات المختارة للتقدير"
+                    amount={paper.estimatedActivity.selectedSales}
+                  />
+                  <Row name="رأس المال المسجل" amount={paper.estimatedActivity.registeredCapital} />
+                  <Row name="الحد الأدنى للزكاة" amount={paper.estimatedActivity.minimumZakat} />
+                </>
+              ) : paper.calculationMode === "finance" ? (
                 <>
                   <Row name="حقوق الملكية وفق القائمة" amount={paper.financeActivity.equity} />
                   <Row
@@ -3707,13 +3881,17 @@ function ZakatTab({
                 %
                 {paper.rateBasisDays
                   ? ` = 2.5% ÷ ${paper.rateBasisDays} × ${paper.days} يوم`
-                  : " (سنة هجرية كاملة)"}
+                  : paper.calculationMode === "estimated"
+                    ? " (نسبة ثابتة للمكلف التقديري — المادة 84)"
+                    : " (سنة هجرية كاملة)"}
               </p>
               <Row
                 name={
-                  paper.calculationMode === "finance"
-                    ? "الوعاء وفق معادلة المادة 67 قبل الحدود"
-                    : "نتيجة الجمع الأولي — ليست الوعاء النظامي"
+                  paper.calculationMode === "estimated"
+                    ? "الوعاء وفق معادلة المادة 89 قبل حد رأس المال"
+                    : paper.calculationMode === "finance"
+                      ? "الوعاء وفق معادلة المادة 67 قبل الحدود"
+                      : "نتيجة الجمع الأولي — ليست الوعاء النظامي"
                 }
                 amount={paper.rawSubtotal}
                 strong
@@ -3782,7 +3960,7 @@ function ZakatTab({
                     />
                   </div>
                 </>
-              ) : (
+              ) : paper.calculationMode === "finance" ? (
                 <div className="mt-4 rounded-lg border border-cyan-200 bg-cyan-50/40 p-3 text-xs">
                   <p className="mb-2 font-bold text-cyan-950">
                     احتساب أنشطة التمويل — المواد 67–72
@@ -3829,6 +4007,41 @@ function ZakatTab({
                     strong
                   />
                 </div>
+              ) : (
+                <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/40 p-3 text-xs">
+                  <p className="mb-2 font-bold text-amber-950">
+                    احتساب المكلف التقديري — المواد 84–90
+                  </p>
+                  <p className="mb-2 text-slate-600">
+                    معيار المبيعات:{" "}
+                    {ESTIMATED_SALES_BASIS_LABELS[paper.estimatedActivity.salesBasis]}
+                  </p>
+                  <Row name="المبيعات المختارة" amount={paper.estimatedActivity.selectedSales} />
+                  <Row
+                    name="جزء رأس المال — المبيعات ÷ 8"
+                    amount={paper.estimatedActivity.capitalComponent}
+                  />
+                  <Row
+                    name="جزء الربح — المبيعات × 15%"
+                    amount={paper.estimatedActivity.profitComponent}
+                  />
+                  <Row name="نتيجة المعادلة" amount={paper.estimatedActivity.formulaBase} />
+                  <Row
+                    name={`رأس المال المسجل${paper.estimatedActivity.capitalFloorApplied ? " — طُبق كحد أدنى" : ""}`}
+                    amount={paper.estimatedActivity.registeredCapital}
+                  />
+                  <Row name="الوعاء النهائي" amount={paper.estimatedActivity.finalBase} strong />
+                  <Row
+                    name="الحد الأدنى للزكاة — المادة 86"
+                    amount={paper.estimatedActivity.minimumZakat}
+                  />
+                  {paper.estimatedActivity.voluntaryZakat > 0 && (
+                    <Row
+                      name="الزكاة التي اختار المكلف زيادتها — المادة 90"
+                      amount={paper.estimatedActivity.voluntaryZakat}
+                    />
+                  )}
+                </div>
               )}
               <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 text-xs">
                 <p className="mb-2 font-bold text-indigo-950">توزيع الوعاء حسب الملكية</p>
@@ -3868,11 +4081,15 @@ function ZakatTab({
                 </div>
                 {paper.auditTrail.length === 0 ? (
                   <p className="rounded-lg bg-white p-3 text-slate-500">
-                    {paper.calculationMode === "finance"
-                      ? paper.financeActivity.accepted
-                        ? "اكتملت مراجعة مدخلات مصادر الأموال والأصول التمويلية وفق المواد 67–70."
-                        : `نواقص مسار التمويل: ${paper.financeActivity.failedConditions.join("؛ ")}`
-                      : "أضف بنود ورقة الزكاة ليظهر تقرير التدقيق التفصيلي."}
+                    {paper.calculationMode === "estimated"
+                      ? paper.estimatedActivity.accepted
+                        ? "اكتملت مراجعة بيانات المكلف التقديري ومعايير المادة 89."
+                        : `نواقص المسار التقديري: ${paper.estimatedActivity.failedConditions.join("؛ ")}`
+                      : paper.calculationMode === "finance"
+                        ? paper.financeActivity.accepted
+                          ? "اكتملت مراجعة مدخلات مصادر الأموال والأصول التمويلية وفق المواد 67–70."
+                          : `نواقص مسار التمويل: ${paper.financeActivity.failedConditions.join("؛ ")}`
+                        : "أضف بنود ورقة الزكاة ليظهر تقرير التدقيق التفصيلي."}
                   </p>
                 ) : (
                   <div className="space-y-3">
@@ -3980,7 +4197,7 @@ function ZakatTab({
             <p className="text-xs font-bold">الزكاة المستحقة المحسوبة</p>
             <p className="mt-1 text-2xl font-extrabold">{fmt(paper.zakatDue)} ر.س</p>
             <p className="mt-1 text-xs">
-              حصة الوعاء الزكوية {fmt(paper.ownershipAllocation.zakatShareBase)} × نسبة الفترة{" "}
+              حصة الوعاء الزكوية {fmt(paper.ownershipAllocation.zakatShareBase)} × نسبة الزكاة{" "}
               {(paper.rate * 100).toLocaleString("ar-SA", { maximumFractionDigits: 6 })}%
             </p>
           </div>

@@ -9,6 +9,7 @@ import {
 import {
   DEFAULT_ZAKAT_PROFILE,
   DEFAULT_FINANCE_ACTIVITY,
+  DEFAULT_ESTIMATED_ACTIVITY,
   DEFAULT_ZAKAT_CERTIFICATION,
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
   FINANCE_SOURCE_FIELDS,
@@ -31,7 +32,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 17;
+  schemaVersion: 18;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -62,6 +63,32 @@ function validFinanceActivity(value: unknown): boolean {
     typeof value["sourceEligibilityReviewed"] === "boolean" &&
     typeof value["assetEligibilityReviewed"] === "boolean" &&
     typeof value["evidence"] === "string"
+  );
+}
+
+function validEstimatedActivity(value: unknown): boolean {
+  if (!record(value)) return false;
+  const stringFields = [
+    "vatTaxableSales",
+    "vatZeroRatedSales",
+    "vatExemptSales",
+    "rettEconomicSales",
+    "averageEmployees",
+    "imports",
+    "vatPurchases",
+    "pointOfSaleSales",
+    "etimadSales",
+    "exportSales",
+    "privateContractSales",
+    "authorityAssessedSales",
+    "registeredCapital",
+    "voluntaryZakat",
+    "evidence",
+  ];
+  const booleanFields = ["sourceDataReviewed", "capitalVerified", "authorityAdjustmentsReviewed"];
+  return (
+    stringFields.every((key) => typeof value[key] === "string") &&
+    booleanFields.every((key) => typeof value[key] === "boolean")
   );
 }
 
@@ -106,7 +133,7 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 17,
+    schemaVersion: 18,
     company: { ...company },
     accounts: accounts.map((account) => ({ ...account })),
     zakatRows: normalizedRows.map((row) => ({
@@ -135,6 +162,7 @@ export function createProjectSnapshot(
         sources: { ...zakatProfile.financeActivity.sources },
         nonZakatAssets: { ...zakatProfile.financeActivity.nonZakatAssets },
       },
+      estimatedActivity: { ...zakatProfile.estimatedActivity },
     },
     zakatCertification: { ...zakatCertification },
   };
@@ -144,7 +172,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].includes(
       value["schemaVersion"] as number,
     ) ||
     !record(value["company"]) ||
@@ -369,6 +397,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const sourceProfile: unknown =
     Number(value["schemaVersion"]) >= 3 ? value["zakatProfile"] : DEFAULT_ZAKAT_PROFILE;
   const sourceFinanceActivity = record(sourceProfile) ? sourceProfile["financeActivity"] : null;
+  const sourceEstimatedActivity = record(sourceProfile) ? sourceProfile["estimatedActivity"] : null;
   const profile: unknown = record(sourceProfile)
     ? {
         ...DEFAULT_ZAKAT_PROFILE,
@@ -388,6 +417,9 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
                 : DEFAULT_FINANCE_ACTIVITY.nonZakatAssets,
             }
           : DEFAULT_FINANCE_ACTIVITY,
+        estimatedActivity: record(sourceEstimatedActivity)
+          ? { ...DEFAULT_ESTIMATED_ACTIVITY, ...sourceEstimatedActivity }
+          : DEFAULT_ESTIMATED_ACTIVITY,
       }
     : sourceProfile;
   if (
@@ -402,6 +434,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     typeof profile["indirectOwnershipReviewed"] !== "boolean" ||
     typeof profile["listedMarketExceptionReviewed"] !== "boolean" ||
     !validFinanceActivity(profile["financeActivity"]) ||
+    !validEstimatedActivity(profile["estimatedActivity"]) ||
     !["standalone", "consolidated"].includes(String(profile["filing"])) ||
     !["normal", "first", "final", "merger"].includes(String(profile["periodKind"])) ||
     !["gregorian", "hijri"].includes(String(profile["yearBasis"]))

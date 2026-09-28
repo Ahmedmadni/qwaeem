@@ -16,6 +16,7 @@ import {
 import { buildDocxArchive, buildExportHtml } from "../src/lib/export-doc.ts";
 import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.ts";
 import {
+  DEFAULT_ESTIMATED_ACTIVITY,
   DEFAULT_FINANCE_ACTIVITY,
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
@@ -26,6 +27,7 @@ import {
   expenseAcceptanceAssessment,
   fixedAssetDeductionAssessment,
   financialPeriodDays,
+  estimatedActivityAssessment,
   financeActivityAssessment,
   intangibleDeductionAssessment,
   investmentDeductionAssessment,
@@ -172,7 +174,7 @@ test("project snapshots preserve detailed zakat classes and equity reviews", () 
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
   );
-  assert.equal(restored.schemaVersion, 17);
+  assert.equal(restored.schemaVersion, 18);
   assert.equal(restored.accounts[0]!.zakatClass, "cash");
   assert.deepEqual(restored.zakatRows[0]!.equityTreatment, row.equityTreatment);
 });
@@ -2154,7 +2156,7 @@ test("incomplete finance review blocks the statutory zakat result", () => {
   assert.ok(result.issues.some((issue) => issue.includes("مسار أنشطة التمويل غير مكتمل")));
 });
 
-test("schema 17 preserves finance reviews and schema 16 gains safe finance defaults", () => {
+test("schema 18 preserves finance reviews and schema 16 gains safe finance defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     activity: "finance",
@@ -2162,7 +2164,7 @@ test("schema 17 preserves finance reviews and schema 16 gains safe finance defau
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 17);
+  assert.equal(restored.schemaVersion, 18);
   assert.deepEqual(restored.zakatProfile.financeActivity, profile.financeActivity);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -2176,5 +2178,164 @@ test("schema 17 preserves finance reviews and schema 16 gains safe finance defau
   assert.deepEqual(
     parseProjectSnapshot(JSON.stringify(old)).zakatProfile.financeActivity,
     DEFAULT_FINANCE_ACTIVITY,
+  );
+});
+
+function acceptedEstimatedActivity() {
+  return {
+    ...DEFAULT_ESTIMATED_ACTIVITY,
+    sourceDataReviewed: true,
+    capitalVerified: true,
+    authorityAdjustmentsReviewed: true,
+    evidence: "إقرارات القيمة المضافة والتصرفات العقارية والسجل التجاري",
+  };
+}
+
+test("estimated taxpayer uses VAT and RETT sales in the article 89 formula", () => {
+  const result = estimatedActivityAssessment({
+    ...acceptedEstimatedActivity(),
+    vatTaxableSales: "800,000.00",
+    vatZeroRatedSales: "100,000.00",
+    vatExemptSales: "50,000.00",
+    rettEconomicSales: "50,000.00",
+    registeredCapital: "200,000.00",
+  });
+  assert.equal(result.accepted, true);
+  assert.equal(result.salesBasis, "vatAndRett");
+  assert.equal(result.selectedSales, 1_000_000);
+  assert.equal(result.capitalComponent, 125_000);
+  assert.equal(result.profitComponent, 150_000);
+  assert.equal(result.formulaBase, 275_000);
+  assert.equal(result.capitalFloorApplied, false);
+  assert.equal(result.finalBase, 275_000);
+});
+
+test("estimated taxpayer selects the highest article 89 benchmark without VAT sales", () => {
+  const result = estimatedActivityAssessment({
+    ...acceptedEstimatedActivity(),
+    averageEmployees: "10.5",
+    imports: "100,000.00",
+    vatPurchases: "200,000.00",
+    pointOfSaleSales: "250,000.00",
+    privateContractSales: "50,000.00",
+    authorityAssessedSales: "280,000.00",
+  });
+  assert.equal(result.hasVatSales, false);
+  assert.equal(result.employeeBenchmark, 63_000);
+  assert.equal(result.importBenchmark, 115_000);
+  assert.equal(result.purchaseBenchmark, 230_000);
+  assert.equal(result.directSales, 300_000);
+  assert.equal(result.salesBasis, "directSales");
+  assert.equal(result.selectedSales, 300_000);
+  assert.equal(result.formulaBase, 82_500);
+});
+
+test("estimated taxpayer base cannot fall below registered capital", () => {
+  const result = estimatedActivityAssessment({
+    ...acceptedEstimatedActivity(),
+    vatTaxableSales: "100,000.00",
+    registeredCapital: "200,000.00",
+  });
+  assert.equal(result.formulaBase, 27_500);
+  assert.equal(result.capitalFloorApplied, true);
+  assert.equal(result.finalBase, 200_000);
+});
+
+test("estimated workpaper applies fixed 2.5 percent, SAR 500 minimum, and voluntary increase", () => {
+  const baseProfile: ZakatProfile = {
+    ...DEFAULT_ZAKAT_PROFILE,
+    method: "estimated",
+    estimatedActivity: {
+      ...acceptedEstimatedActivity(),
+      vatTaxableSales: "10,000.00",
+    },
+  };
+  const minimum = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    baseProfile,
+    APPROVED_ZAKAT,
+  );
+  assert.equal(minimum.calculationMode, "estimated");
+  assert.equal(minimum.rate, 0.025);
+  assert.equal(minimum.estimatedActivity.finalBase, 2_750);
+  assert.equal(minimum.zakatDue, 500);
+
+  const voluntary = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    {
+      ...baseProfile,
+      estimatedActivity: { ...baseProfile.estimatedActivity, voluntaryZakat: "700.00" },
+    },
+    APPROVED_ZAKAT,
+  );
+  assert.equal(voluntary.zakatDue, 700);
+});
+
+test("estimated first and final short periods are not subject under article 85", () => {
+  const company = {
+    ...DEFAULT_COMPANY,
+    fiscalYear: "2026",
+    periodStart: "2026-01-01",
+    periodEnd: "2026-03-31",
+  };
+  const profile: ZakatProfile = {
+    ...DEFAULT_ZAKAT_PROFILE,
+    method: "estimated",
+    periodKind: "first",
+    estimatedActivity: {
+      ...acceptedEstimatedActivity(),
+      vatTaxableSales: "100,000.00",
+    },
+  };
+  const result = zakatWorkpaper(company, DEFAULT_ACCOUNTS, [], profile, APPROVED_ZAKAT);
+  assert.equal(result.scope.firstShortEstimatedPeriodNotSubject, true);
+  assert.equal(result.scope.supported, false);
+  assert.equal(result.rate, 0);
+  assert.equal(result.zakatDue, null);
+});
+
+test("incomplete estimated review blocks the statutory zakat result", () => {
+  const result = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    { ...DEFAULT_ZAKAT_PROFILE, method: "estimated" },
+    APPROVED_ZAKAT,
+  );
+  assert.equal(result.estimatedActivity.accepted, false);
+  assert.equal(result.zakatDue, null);
+  assert.ok(result.issues.some((issue) => issue.includes("مسار المكلف التقديري غير مكتمل")));
+});
+
+test("schema 18 preserves estimated reviews and schema 17 gains safe defaults", () => {
+  const profile: ZakatProfile = {
+    ...DEFAULT_ZAKAT_PROFILE,
+    method: "estimated",
+    estimatedActivity: {
+      ...acceptedEstimatedActivity(),
+      vatTaxableSales: "450,000.00",
+      registeredCapital: "100,000.00",
+    },
+  };
+  const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
+  const restored = parseProjectSnapshot(JSON.stringify(snapshot));
+  assert.equal(restored.schemaVersion, 18);
+  assert.deepEqual(restored.zakatProfile.estimatedActivity, profile.estimatedActivity);
+
+  const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
+    string,
+    unknown
+  >;
+  old["schemaVersion"] = 17;
+  const oldProfile = { ...(old["zakatProfile"] as ZakatProfile) } as Record<string, unknown>;
+  delete oldProfile["estimatedActivity"];
+  old["zakatProfile"] = oldProfile;
+  assert.deepEqual(
+    parseProjectSnapshot(JSON.stringify(old)).zakatProfile.estimatedActivity,
+    DEFAULT_ESTIMATED_ACTIVITY,
   );
 });
