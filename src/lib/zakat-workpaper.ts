@@ -651,6 +651,65 @@ export const ESTIMATED_SALES_BASIS_LABELS = {
   authority: "المبيعات المعتمدة أو المعدلة من الهيئة",
 } as const;
 
+export const CONSOLIDATED_ELIMINATION_CATEGORIES = {
+  receivablePayable: "ذمم وقروض وأرصدة بينية",
+  investmentEquity: "استثمار مقابل حقوق ملكية",
+  revenueExpense: "إيرادات ومصروفات بينية",
+  unrealizedProfit: "أرباح غير محققة في أصول أو مخزون المجموعة",
+} as const;
+
+export type ConsolidatedEliminationCategory = keyof typeof CONSOLIDATED_ELIMINATION_CATEGORIES;
+
+export interface ConsolidatedGroupMember {
+  id: string;
+  name: string;
+  registrationNumber: string;
+  jurisdiction: "saudi" | "foreign";
+  role: "parent" | "subsidiary" | "peer";
+  directOwnershipPercent: string;
+  indirectGroupOwnershipPercent: string;
+  financeActivity: boolean;
+  informationReturnConfirmed: boolean;
+}
+
+export interface ConsolidatedElimination {
+  id: string;
+  category: ConsolidatedEliminationCategory;
+  debitMemberId: string;
+  creditMemberId: string;
+  amount: string;
+  evidence: string;
+  reviewed: boolean;
+}
+
+export interface ConsolidatedFilingDetails {
+  structure: "holding" | "samePartners";
+  members: ConsolidatedGroupMember[];
+  eliminations: ConsolidatedElimination[];
+  samePartnersOwnershipConfirmed: boolean;
+  consolidatedStatementsConfirmed: boolean;
+  periodsAligned: boolean;
+  intercompanyBalancesEliminated: boolean;
+  relatedPartyPricingReviewed: boolean;
+  financeTreatmentReviewed: boolean;
+  noWithdrawalWithoutApprovalConfirmed: boolean;
+  evidence: string;
+}
+
+export const DEFAULT_CONSOLIDATED_FILING: ConsolidatedFilingDetails = {
+  structure: "holding",
+  members: [],
+  eliminations: [],
+  samePartnersOwnershipConfirmed: false,
+  consolidatedStatementsConfirmed: false,
+  periodsAligned: false,
+  intercompanyBalancesEliminated: false,
+  relatedPartyPricingReviewed: false,
+  financeTreatmentReviewed: false,
+  noWithdrawalWithoutApprovalConfirmed: false,
+  evidence: "",
+};
+
 export interface ZakatProfile {
   method: "accounts" | "estimated";
   activity: "standard" | "finance";
@@ -663,6 +722,7 @@ export interface ZakatProfile {
   listedMarketExceptionReviewed: boolean;
   financeActivity: FinanceActivityDetails;
   estimatedActivity: EstimatedActivityDetails;
+  consolidatedFiling: ConsolidatedFilingDetails;
   filing: "standalone" | "consolidated";
   periodKind: "normal" | "first" | "final" | "merger";
   yearBasis: "gregorian" | "hijri";
@@ -684,6 +744,11 @@ export const DEFAULT_ZAKAT_PROFILE: ZakatProfile = {
     nonZakatAssets: zeroFinanceNonZakatAssets(),
   },
   estimatedActivity: { ...DEFAULT_ESTIMATED_ACTIVITY },
+  consolidatedFiling: {
+    ...DEFAULT_CONSOLIDATED_FILING,
+    members: [],
+    eliminations: [],
+  },
   filing: "standalone",
   periodKind: "normal",
   yearBasis: "gregorian",
@@ -792,13 +857,125 @@ export function ownershipAssessment(profile: ZakatProfile) {
   };
 }
 
+export function consolidatedFilingAssessment(details: ConsolidatedFilingDetails) {
+  const failedConditions: string[] = [];
+  const memberIds = new Set<string>();
+  const registrationNumbers = new Set<string>();
+  if (details.members.length < 2) failedConditions.push("يجب إدراج شركتين على الأقل في المجموعة");
+  details.members.forEach((member, index) => {
+    const label = member.name.trim() || `الشركة رقم ${index + 1}`;
+    if (!member.id || memberIds.has(member.id))
+      failedConditions.push(`معرّف ${label} فارغ أو مكرر`);
+    memberIds.add(member.id);
+    if (!member.name.trim()) failedConditions.push(`اسم الشركة رقم ${index + 1} مطلوب`);
+    if (!member.registrationNumber.trim())
+      failedConditions.push(`رقم السجل أو التسجيل لـ${label} مطلوب`);
+    else if (registrationNumbers.has(member.registrationNumber.trim()))
+      failedConditions.push(`رقم التسجيل لـ${label} مكرر`);
+    registrationNumbers.add(member.registrationNumber.trim());
+    if (
+      !member.informationReturnConfirmed &&
+      (details.structure === "samePartners" || member.role !== "parent")
+    )
+      failedConditions.push(`تأكيد إقرار المعلومات المنفصل لـ${label} مطلوب`);
+  });
+  if (details.structure === "holding") {
+    const parents = details.members.filter((member) => member.role === "parent");
+    if (parents.length !== 1) failedConditions.push("هيكل القابضة يتطلب شركة قابضة واحدة فقط");
+    details.members
+      .filter((member) => member.role !== "parent")
+      .forEach((member) => {
+        let direct = Number.NaN;
+        let indirect = Number.NaN;
+        try {
+          direct = parseOwnershipPercent(member.directOwnershipPercent);
+          indirect = parseOwnershipPercent(member.indirectGroupOwnershipPercent);
+        } catch {
+          // تظهر الرسالة الموحدة أدناه.
+        }
+        if (
+          member.role !== "subsidiary" ||
+          !Number.isFinite(direct) ||
+          !Number.isFinite(indirect) ||
+          direct < 0 ||
+          indirect < 0 ||
+          Math.abs(direct + indirect - 100) > 0.0001
+        )
+          failedConditions.push(
+            `ملكية ${member.name || "الشركة التابعة"} المباشرة وغير المباشرة داخل المجموعة يجب أن تساوي 100%`,
+          );
+      });
+  } else if (!details.samePartnersOwnershipConfirmed) {
+    failedConditions.push("تأكيد ملكية جميع الشركات بالكامل للشركاء أنفسهم مطلوب");
+  } else {
+    if (details.members.some((member) => member.role !== "peer"))
+      failedConditions.push("هيكل الشركاء أنفسهم يتطلب تصنيف جميع الشركات كشركات نظيرة");
+  }
+  if (!details.consolidatedStatementsConfirmed)
+    failedConditions.push("تأكيد إعداد قوائم أو ميزان موحد بعد قيود الاستبعاد مطلوب");
+  if (!details.periodsAligned)
+    failedConditions.push("تأكيد اتساق الفترات المالية وبيانات التوحيد مطلوب");
+  if (!details.intercompanyBalancesEliminated)
+    failedConditions.push("تأكيد استبعاد الأرصدة والمعاملات والأرباح البينية مطلوب");
+  if (!details.relatedPartyPricingReviewed)
+    failedConditions.push("مراجعة تعليمات تسعير المعاملات للأطراف المرتبطة مطلوبة");
+  if (details.members.some((member) => member.financeActivity) && !details.financeTreatmentReviewed)
+    failedConditions.push("مراجعة حكم شركة أنشطة التمويل المدرجة في الإقرار الموحد مطلوبة");
+  if (!details.noWithdrawalWithoutApprovalConfirmed)
+    failedConditions.push("الإقرار بعدم العدول عن التوحيد دون موافقة الهيئة مطلوب");
+  if (!details.evidence.trim())
+    failedConditions.push("مرجع هيكل الملكية والقوائم الموحدة وقرار التوحيد مطلوب");
+  const eliminationTotalCents = Object.fromEntries(
+    (Object.keys(CONSOLIDATED_ELIMINATION_CATEGORIES) as ConsolidatedEliminationCategory[]).map(
+      (category) => [category, 0],
+    ),
+  ) as Record<ConsolidatedEliminationCategory, number>;
+  details.eliminations.forEach((elimination, index) => {
+    const amountCents = cents(elimination.amount);
+    if (amountCents <= 0)
+      failedConditions.push(`قيد الاستبعاد رقم ${index + 1}: المبلغ يجب أن يكون أكبر من صفر`);
+    if (!memberIds.has(elimination.debitMemberId) || !memberIds.has(elimination.creditMemberId))
+      failedConditions.push(`قيد الاستبعاد رقم ${index + 1}: يجب ربط الطرفين بشركات المجموعة`);
+    if (elimination.debitMemberId === elimination.creditMemberId)
+      failedConditions.push(
+        `قيد الاستبعاد رقم ${index + 1}: طرفا القيد يجب أن يكونا شركتين مختلفتين`,
+      );
+    if (!elimination.evidence.trim())
+      failedConditions.push(`قيد الاستبعاد رقم ${index + 1}: مرجع المطابقة مطلوب`);
+    if (!elimination.reviewed)
+      failedConditions.push(`قيد الاستبعاد رقم ${index + 1}: اعتماد المراجع مطلوب`);
+    eliminationTotalCents[elimination.category] += amountCents;
+  });
+  const eliminationTotals = Object.fromEntries(
+    Object.entries(eliminationTotalCents).map(([category, amount]) => [category, amount / 100]),
+  ) as Record<ConsolidatedEliminationCategory, number>;
+  return {
+    accepted: failedConditions.length === 0,
+    failedConditions,
+    memberCount: details.members.length,
+    saudiMemberCount: details.members.filter((member) => member.jurisdiction === "saudi").length,
+    foreignMemberCount: details.members.filter((member) => member.jurisdiction === "foreign")
+      .length,
+    financeMemberCount: details.members.filter((member) => member.financeActivity).length,
+    eliminationCount: details.eliminations.length,
+    eliminationTotals,
+    totalEliminations:
+      Object.values(eliminationTotalCents).reduce((total, amount) => total + amount, 0) / 100,
+  };
+}
+
 export function zakatScope(profile: ZakatProfile, days: number) {
   const blockers: string[] = [];
   const ownership = ownershipAssessment(profile);
   if (!ownership.accepted)
     blockers.push(`بيانات الملكية المختلطة غير مكتملة: ${ownership.failedConditions.join("، ")}`);
-  if (profile.filing === "consolidated")
-    blockers.push("الإقرار الموحد يحتاج بيانات الشركات التابعة ومعاملاتها");
+  const consolidatedFiling = consolidatedFilingAssessment(
+    profile.filing === "consolidated" ? profile.consolidatedFiling : DEFAULT_CONSOLIDATED_FILING,
+  );
+  if (profile.filing === "consolidated" && !consolidatedFiling.accepted)
+    blockers.push(
+      `بيانات الإقرار الموحد غير مكتملة: ${consolidatedFiling.failedConditions.join("، ")}`,
+    );
   if (profile.periodKind === "merger") blockers.push("فترة الاندماج تحتاج معالجة المادة 14");
   const finalShortPeriodNotSubject = profile.periodKind === "final" && days < 354;
   const firstShortEstimatedPeriodNotSubject =
@@ -811,6 +988,7 @@ export function zakatScope(profile: ZakatProfile, days: number) {
     firstShortEstimatedPeriodNotSubject,
     shortPeriodNotSubject,
     ownership,
+    consolidatedFiling,
   };
 }
 
@@ -1667,6 +1845,16 @@ export function zakatWorkpaper(
   const scope = zakatScope(profile, days);
   const effectiveRate = scope.shortPeriodNotSubject ? 0 : zakatRate(profile, days);
   issues.push(...scope.blockers);
+  if (profile.filing === "consolidated" && profile.consolidatedFiling.structure === "holding") {
+    const parent = profile.consolidatedFiling.members.find((member) => member.role === "parent");
+    const hasFinanceSubsidiary = profile.consolidatedFiling.members.some(
+      (member) => member.role === "subsidiary" && member.financeActivity,
+    );
+    if (parent && !parent.financeActivity && hasFinanceSubsidiary && profile.activity === "finance")
+      issues.push(
+        "شركة التمويل التابعة لقابضة غير تمويلية لا تحاسب بمسار أنشطة التمويل عند الإقرار الموحد وفق المادة 16/6",
+      );
+  }
   if (scope.finalShortPeriodNotSubject)
     warnings.push(
       profile.method === "estimated"
@@ -1689,6 +1877,10 @@ export function zakatWorkpaper(
     );
   if (profile.method === "estimated" && rows.length)
     warnings.push("بنود مكلف الحسابات لا تدخل في وعاء المكلف التقديري وفق المواد 82–91");
+  if (profile.filing === "consolidated" && profile.consolidatedFiling.eliminations.length)
+    warnings.push(
+      "سجل الاستبعادات البينية للتدقيق فقط؛ يفترض أن أرصدة ميزان المراجعة الموحد تعكس هذه القيود ولا يعاد تطبيقها على الوعاء",
+    );
   if (profile.method === "accounts")
     accounts.forEach((account) => {
       const hasBalance =
@@ -2315,6 +2507,7 @@ export function zakatWorkpaper(
     calculationMode,
     financeActivity,
     estimatedActivity,
+    consolidatedFiling: scope.consolidatedFiling,
     ownershipAllocation: {
       ownership: profile.ownership,
       zakatPercent: scope.ownership.zakatPercent,

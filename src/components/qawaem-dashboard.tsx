@@ -31,6 +31,7 @@ import { createProjectSnapshot, parseProjectSnapshot, validateProject } from "@/
 import {
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
+  DEFAULT_CONSOLIDATED_FILING,
   EMPTY_ARTICLE_60,
   EMPTY_ARTICLE_61,
   EMPTY_ARTICLE_64,
@@ -46,6 +47,7 @@ import {
   EMPTY_RECEIVABLE_DEDUCTION,
   EMPTY_SPECIAL_ASSET_DEDUCTION,
   ESTIMATED_SALES_BASIS_LABELS,
+  CONSOLIDATED_ELIMINATION_CATEGORIES,
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
   FINANCE_SOURCE_FIELDS,
   EXPENSE_CATEGORIES,
@@ -82,6 +84,8 @@ import {
   type BadDebtDetails,
   type ExpenseAcceptanceDetails,
   type EstimatedActivityDetails,
+  type ConsolidatedGroupMember,
+  type ConsolidatedElimination,
   type FixedAssetDeductionDetails,
   type FinanceNonZakatAssetField,
   type FinanceSourceField,
@@ -448,6 +452,7 @@ export function QawaemDashboard() {
                   auditSummary: zakatPaper.auditSummary,
                   financeActivity: zakatPaper.financeActivity,
                   estimatedActivity: zakatPaper.estimatedActivity,
+                  consolidatedFiling: zakatPaper.consolidatedFiling,
                 }
               : null
           }
@@ -1777,6 +1782,26 @@ function ZakatTab({
       : (Object.entries(ZAKAT_CERTIFICATION_LABELS) as Array<
           [keyof typeof ZAKAT_CERTIFICATION_LABELS, string]
         >);
+  const updateConsolidatedMember = (id: string, changes: Partial<ConsolidatedGroupMember>) =>
+    onProfileChange({
+      ...profile,
+      consolidatedFiling: {
+        ...profile.consolidatedFiling,
+        members: profile.consolidatedFiling.members.map((member) =>
+          member.id === id ? { ...member, ...changes } : member,
+        ),
+      },
+    });
+  const updateConsolidatedElimination = (id: string, changes: Partial<ConsolidatedElimination>) =>
+    onProfileChange({
+      ...profile,
+      consolidatedFiling: {
+        ...profile.consolidatedFiling,
+        eliminations: profile.consolidatedFiling.eliminations.map((elimination) =>
+          elimination.id === id ? { ...elimination, ...changes } : elimination,
+        ),
+      },
+    });
   return (
     <div className="space-y-4">
       <Card title="نطاق المكلف والفترة" badge="يحدد مسار القواعد">
@@ -1823,9 +1848,45 @@ function ZakatTab({
           <ProfileSelect
             label="نوع الإقرار"
             value={profile.filing}
-            onChange={(value) =>
-              onProfileChange({ ...profile, filing: value as ZakatProfile["filing"] })
-            }
+            onChange={(value) => {
+              const filing = value as ZakatProfile["filing"];
+              const needsMembers =
+                filing === "consolidated" && profile.consolidatedFiling.members.length === 0;
+              onProfileChange({
+                ...profile,
+                filing,
+                consolidatedFiling: needsMembers
+                  ? {
+                      ...DEFAULT_CONSOLIDATED_FILING,
+                      members: [
+                        {
+                          id: uid(),
+                          name: company.name,
+                          registrationNumber: company.crNumber,
+                          jurisdiction: "saudi",
+                          role: "parent",
+                          directOwnershipPercent: "0.0000",
+                          indirectGroupOwnershipPercent: "0.0000",
+                          financeActivity: profile.activity === "finance",
+                          informationReturnConfirmed: false,
+                        },
+                        {
+                          id: uid(),
+                          name: "",
+                          registrationNumber: "",
+                          jurisdiction: "saudi",
+                          role: "subsidiary",
+                          directOwnershipPercent: "100.0000",
+                          indirectGroupOwnershipPercent: "0.0000",
+                          financeActivity: false,
+                          informationReturnConfirmed: false,
+                        },
+                      ],
+                      eliminations: [],
+                    }
+                  : profile.consolidatedFiling,
+              });
+            }}
             options={[
               ["standalone", "مستقل"],
               ["consolidated", "موحد"],
@@ -1942,6 +2003,426 @@ function ZakatTab({
                 </p>
               );
             })()}
+          </div>
+        )}
+        {profile.filing === "consolidated" && (
+          <div className="mt-4 space-y-4 rounded-xl border border-violet-200 bg-violet-50/40 p-4">
+            <div>
+              <p className="text-sm font-bold text-violet-950">الإقرار الزكوي الموحد — المادة 16</p>
+              <p className="mt-1 text-xs text-slate-600">
+                لا تُدرج إلا الشركات المملوكة بالكامل. سجل الاستبعادات أدناه للتدقيق، ويفترض أن
+                ميزان المراجعة المستورد موحد ويعكس قيود الاستبعاد فعلياً.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <ProfileSelect
+                label="هيكل المجموعة"
+                value={profile.consolidatedFiling.structure}
+                onChange={(value) => {
+                  const structure = value as "holding" | "samePartners";
+                  onProfileChange({
+                    ...profile,
+                    consolidatedFiling: {
+                      ...profile.consolidatedFiling,
+                      structure,
+                      members: profile.consolidatedFiling.members.map((member, index) => ({
+                        ...member,
+                        role:
+                          structure === "holding"
+                            ? index === 0
+                              ? "parent"
+                              : "subsidiary"
+                            : "peer",
+                        directOwnershipPercent:
+                          structure === "holding" && index > 0 ? "100.0000" : "0.0000",
+                        indirectGroupOwnershipPercent: "0.0000",
+                      })),
+                    },
+                  });
+                }}
+                options={[
+                  ["holding", "شركة قابضة وشركات تابعة"],
+                  ["samePartners", "شركات مملوكة للشركاء أنفسهم"],
+                ]}
+              />
+              <label className="text-xs font-semibold">
+                مرجع هيكل الملكية والقوائم الموحدة
+                <input
+                  value={profile.consolidatedFiling.evidence}
+                  onChange={(event) =>
+                    onProfileChange({
+                      ...profile,
+                      consolidatedFiling: {
+                        ...profile.consolidatedFiling,
+                        evidence: event.target.value,
+                      },
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border p-2"
+                  placeholder="عقود التأسيس، سجل الملكية، القوائم الموحدة وقرار التوحيد"
+                />
+              </label>
+            </div>
+            <div className="space-y-3">
+              {profile.consolidatedFiling.members.map((member, index) => (
+                <div key={member.id} className="rounded-lg border border-violet-200 bg-white p-3">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    <label className="text-xs font-semibold">
+                      اسم الشركة
+                      <input
+                        value={member.name}
+                        onChange={(event) =>
+                          updateConsolidatedMember(member.id, { name: event.target.value })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      السجل التجاري/رقم التسجيل
+                      <input
+                        value={member.registrationNumber}
+                        onChange={(event) =>
+                          updateConsolidatedMember(member.id, {
+                            registrationNumber: event.target.value,
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <ProfileSelect
+                      label="الدولة"
+                      value={member.jurisdiction}
+                      onChange={(value) =>
+                        updateConsolidatedMember(member.id, {
+                          jurisdiction: value as ConsolidatedGroupMember["jurisdiction"],
+                        })
+                      }
+                      options={[
+                        ["saudi", "داخل المملكة"],
+                        ["foreign", "خارج المملكة"],
+                      ]}
+                    />
+                    <ProfileSelect
+                      label="الدور"
+                      value={member.role}
+                      disabled={profile.consolidatedFiling.structure === "samePartners"}
+                      onChange={(value) =>
+                        updateConsolidatedMember(member.id, {
+                          role: value as ConsolidatedGroupMember["role"],
+                        })
+                      }
+                      options={[
+                        ["parent", "قابضة"],
+                        ["subsidiary", "تابعة"],
+                        ["peer", "مملوكة للشركاء أنفسهم"],
+                      ]}
+                    />
+                    {profile.consolidatedFiling.structure === "holding" &&
+                      member.role === "subsidiary" && (
+                        <>
+                          <label className="text-xs font-semibold">
+                            ملكية القابضة المباشرة (%)
+                            <input
+                              inputMode="decimal"
+                              dir="ltr"
+                              value={member.directOwnershipPercent}
+                              onChange={(event) =>
+                                updateConsolidatedMember(member.id, {
+                                  directOwnershipPercent: event.target.value,
+                                })
+                              }
+                              className="mt-1 w-full rounded-lg border p-2"
+                            />
+                          </label>
+                          <label className="text-xs font-semibold">
+                            ملكية شركات المجموعة غير المباشرة (%)
+                            <input
+                              inputMode="decimal"
+                              dir="ltr"
+                              value={member.indirectGroupOwnershipPercent}
+                              onChange={(event) =>
+                                updateConsolidatedMember(member.id, {
+                                  indirectGroupOwnershipPercent: event.target.value,
+                                })
+                              }
+                              className="mt-1 w-full rounded-lg border p-2"
+                            />
+                          </label>
+                        </>
+                      )}
+                    <label className="flex items-start gap-2 rounded-lg border p-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={member.financeActivity}
+                        onChange={(event) =>
+                          updateConsolidatedMember(member.id, {
+                            financeActivity: event.target.checked,
+                          })
+                        }
+                      />
+                      شركة تمارس نشاط تمويل
+                    </label>
+                    {member.role !== "parent" && (
+                      <label className="flex items-start gap-2 rounded-lg border p-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={member.informationReturnConfirmed}
+                          onChange={(event) =>
+                            updateConsolidatedMember(member.id, {
+                              informationReturnConfirmed: event.target.checked,
+                            })
+                          }
+                        />
+                        تأكيد إقرار المعلومات المنفصل
+                      </label>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onProfileChange({
+                        ...profile,
+                        consolidatedFiling: {
+                          ...profile.consolidatedFiling,
+                          members: profile.consolidatedFiling.members.filter(
+                            (item) => item.id !== member.id,
+                          ),
+                          eliminations: profile.consolidatedFiling.eliminations.filter(
+                            (item) =>
+                              item.debitMemberId !== member.id && item.creditMemberId !== member.id,
+                          ),
+                        },
+                      })
+                    }
+                    className="mt-2 text-xs font-semibold text-red-700"
+                  >
+                    حذف الشركة {index + 1}
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  onProfileChange({
+                    ...profile,
+                    consolidatedFiling: {
+                      ...profile.consolidatedFiling,
+                      members: [
+                        ...profile.consolidatedFiling.members,
+                        {
+                          id: uid(),
+                          name: "",
+                          registrationNumber: "",
+                          jurisdiction: "saudi",
+                          role:
+                            profile.consolidatedFiling.structure === "holding"
+                              ? "subsidiary"
+                              : "peer",
+                          directOwnershipPercent:
+                            profile.consolidatedFiling.structure === "holding"
+                              ? "100.0000"
+                              : "0.0000",
+                          indirectGroupOwnershipPercent: "0.0000",
+                          financeActivity: false,
+                          informationReturnConfirmed: false,
+                        },
+                      ],
+                    },
+                  })
+                }
+                className="rounded-lg border border-violet-300 px-4 py-2 text-xs font-bold"
+              >
+                + إضافة شركة للمجموعة
+              </button>
+            </div>
+            <div className="space-y-3">
+              <p className="text-xs font-bold text-violet-950">سجل قيود الاستبعاد البينية</p>
+              {profile.consolidatedFiling.eliminations.map((elimination, index) => (
+                <div key={elimination.id} className="rounded-lg border bg-white p-3">
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    <ProfileSelect
+                      label="نوع الاستبعاد"
+                      value={elimination.category}
+                      onChange={(value) =>
+                        updateConsolidatedElimination(elimination.id, {
+                          category: value as ConsolidatedElimination["category"],
+                        })
+                      }
+                      options={Object.entries(CONSOLIDATED_ELIMINATION_CATEGORIES)}
+                    />
+                    {(
+                      [
+                        ["debitMemberId", "الطرف المدين"],
+                        ["creditMemberId", "الطرف الدائن"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label key={key} className="text-xs font-semibold">
+                        {label}
+                        <select
+                          value={elimination[key]}
+                          onChange={(event) =>
+                            updateConsolidatedElimination(elimination.id, {
+                              [key]: event.target.value,
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg border p-2"
+                        >
+                          <option value="">اختر الشركة</option>
+                          {profile.consolidatedFiling.members.map((member) => (
+                            <option key={member.id} value={member.id}>
+                              {member.name || member.registrationNumber || "شركة غير مسماة"}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                    <label className="text-xs font-semibold">
+                      المبلغ
+                      <input
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={elimination.amount}
+                        onChange={(event) =>
+                          updateConsolidatedElimination(elimination.id, {
+                            amount: event.target.value,
+                            reviewed: false,
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold">
+                      مرجع المطابقة
+                      <input
+                        value={elimination.evidence}
+                        onChange={(event) =>
+                          updateConsolidatedElimination(elimination.id, {
+                            evidence: event.target.value,
+                            reviewed: false,
+                          })
+                        }
+                        className="mt-1 w-full rounded-lg border p-2"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 rounded-lg border p-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={elimination.reviewed}
+                        onChange={(event) =>
+                          updateConsolidatedElimination(elimination.id, {
+                            reviewed: event.target.checked,
+                          })
+                        }
+                      />
+                      تمت مطابقة واعتماد القيد
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onProfileChange({
+                        ...profile,
+                        consolidatedFiling: {
+                          ...profile.consolidatedFiling,
+                          eliminations: profile.consolidatedFiling.eliminations.filter(
+                            (item) => item.id !== elimination.id,
+                          ),
+                        },
+                      })
+                    }
+                    className="mt-2 text-xs font-semibold text-red-700"
+                  >
+                    حذف الاستبعاد {index + 1}
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                disabled={profile.consolidatedFiling.members.length < 2}
+                onClick={() => {
+                  const [first, second] = profile.consolidatedFiling.members;
+                  if (!first || !second) return;
+                  onProfileChange({
+                    ...profile,
+                    consolidatedFiling: {
+                      ...profile.consolidatedFiling,
+                      eliminations: [
+                        ...profile.consolidatedFiling.eliminations,
+                        {
+                          id: uid(),
+                          category: "receivablePayable",
+                          debitMemberId: first.id,
+                          creditMemberId: second.id,
+                          amount: "0.00",
+                          evidence: "",
+                          reviewed: false,
+                        },
+                      ],
+                    },
+                  });
+                }}
+                className="rounded-lg border border-violet-300 px-4 py-2 text-xs font-bold disabled:opacity-50"
+              >
+                + إضافة قيد استبعاد
+              </button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {(
+                [
+                  ["samePartnersOwnershipConfirmed", "جميع الشركات مملوكة بالكامل للشركاء أنفسهم"],
+                  [
+                    "consolidatedStatementsConfirmed",
+                    "القوائم أو الميزان الموحد يعكس قيود الاستبعاد",
+                  ],
+                  ["periodsAligned", "تمت مطابقة الفترات والسياسات المستخدمة في التوحيد"],
+                  [
+                    "intercompanyBalancesEliminated",
+                    "استُبعدت الأرصدة والمعاملات والأرباح البينية",
+                  ],
+                  ["relatedPartyPricingReviewed", "تمت مراجعة تعليمات تسعير المعاملات"],
+                  ["financeTreatmentReviewed", "تمت مراجعة حكم شركات أنشطة التمويل داخل المجموعة"],
+                  [
+                    "noWithdrawalWithoutApprovalConfirmed",
+                    "لن يتم العدول عن التوحيد دون موافقة الهيئة",
+                  ],
+                ] as const
+              )
+                .filter(
+                  ([key]) =>
+                    key !== "samePartnersOwnershipConfirmed" ||
+                    profile.consolidatedFiling.structure === "samePartners",
+                )
+                .map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="flex items-start gap-2 rounded-lg border bg-white p-2 text-xs"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={profile.consolidatedFiling[key]}
+                      onChange={(event) =>
+                        onProfileChange({
+                          ...profile,
+                          consolidatedFiling: {
+                            ...profile.consolidatedFiling,
+                            [key]: event.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+            </div>
+            {paper && (
+              <p
+                className={`rounded-lg p-3 text-xs font-semibold ${paper.consolidatedFiling.accepted ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}
+              >
+                {paper.consolidatedFiling.accepted
+                  ? `المجموعة مؤهلة مبدئياً: ${paper.consolidatedFiling.memberCount} شركات، و${paper.consolidatedFiling.eliminationCount} قيود استبعاد موثقة.`
+                  : paper.consolidatedFiling.failedConditions.join(" · ")}
+              </p>
+            )}
           </div>
         )}
         {profile.method === "estimated" && (

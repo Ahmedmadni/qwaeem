@@ -5,6 +5,7 @@ import {
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
   FINANCE_SOURCE_FIELDS,
   ESTIMATED_SALES_BASIS_LABELS,
+  CONSOLIDATED_ELIMINATION_CATEGORIES,
   ZAKAT_PROFILE_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   article60Calculation,
@@ -1228,6 +1229,67 @@ export function exportWorkbook(
     ["مرجع البيانات", zakatProfile.estimatedActivity.evidence || "—"],
   ];
 
+  const consolidatedRows: Row[] = [
+    ...companyRows(company, "سجل الإقرار الزكوي الموحد — المادة 16"),
+    [
+      "هيكل المجموعة",
+      zakatProfile.consolidatedFiling.structure === "holding"
+        ? "قابضة وتابعات"
+        : "مملوكة للشركاء أنفسهم",
+    ],
+    ["مرجع الملكية والتوحيد", zakatProfile.consolidatedFiling.evidence || "—"],
+    ["حالة الأهلية", zakatPaper.consolidatedFiling.accepted ? "مكتمل مبدئياً" : "غير مكتمل"],
+    ["عدد الشركات", zakatPaper.consolidatedFiling.memberCount],
+    ["داخل المملكة", zakatPaper.consolidatedFiling.saudiMemberCount],
+    ["خارج المملكة", zakatPaper.consolidatedFiling.foreignMemberCount],
+    ["شركات أنشطة التمويل", zakatPaper.consolidatedFiling.financeMemberCount],
+    ["النواقص", zakatPaper.consolidatedFiling.failedConditions.join("؛ ") || "لا يوجد"],
+    [""],
+    [
+      "الشركة",
+      "السجل/التسجيل",
+      "الدولة",
+      "الدور",
+      "ملكية مباشرة %",
+      "ملكية غير مباشرة %",
+      "نشاط تمويل",
+      "إقرار المعلومات",
+    ],
+    ...zakatProfile.consolidatedFiling.members.map((member) => [
+      member.name,
+      member.registrationNumber,
+      member.jurisdiction === "saudi" ? "داخل المملكة" : "خارج المملكة",
+      member.role === "parent"
+        ? "قابضة"
+        : member.role === "subsidiary"
+          ? "تابعة"
+          : "مملوكة للشركاء أنفسهم",
+      member.directOwnershipPercent,
+      member.indirectGroupOwnershipPercent,
+      member.financeActivity ? "نعم" : "لا",
+      member.role === "parent"
+        ? "غير مطلوب"
+        : member.informationReturnConfirmed
+          ? "مؤكد"
+          : "غير مؤكد",
+    ]),
+    [""],
+    ["فئة الاستبعاد", "الطرف المدين", "الطرف الدائن", "المبلغ", "المرجع", "مراجع"],
+    ...zakatProfile.consolidatedFiling.eliminations.map((elimination) => [
+      CONSOLIDATED_ELIMINATION_CATEGORIES[elimination.category],
+      zakatProfile.consolidatedFiling.members.find(
+        (member) => member.id === elimination.debitMemberId,
+      )?.name || "—",
+      zakatProfile.consolidatedFiling.members.find(
+        (member) => member.id === elimination.creditMemberId,
+      )?.name || "—",
+      r2(parseAmount(elimination.amount)),
+      elimination.evidence,
+      elimination.reviewed ? "نعم" : "لا",
+    ]),
+    ["إجمالي الاستبعادات الموثقة", r2(zakatPaper.consolidatedFiling.totalEliminations)],
+  ];
+
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, sheetFrom(tbRows, [38, 22, 42, 16, 16, 16]), "ميزان المراجعة");
@@ -1244,6 +1306,12 @@ export function exportWorkbook(
     XLSX.utils.book_append_sheet(wb, sheetFrom(financeRows, [72, 22]), "احتساب أنشطة التمويل");
   if (zakatProfile.method === "estimated")
     XLSX.utils.book_append_sheet(wb, sheetFrom(estimatedRows, [72, 28]), "احتساب المكلف التقديري");
+  if (zakatProfile.filing === "consolidated")
+    XLSX.utils.book_append_sheet(
+      wb,
+      sheetFrom(consolidatedRows, [34, 24, 20, 24, 18, 20, 16, 20]),
+      "الإقرار الموحد",
+    );
   if (notes.length) {
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),
