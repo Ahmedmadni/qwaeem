@@ -7,10 +7,12 @@ import {
   DEFAULT_COMPANY,
   STATEMENT_CLASSIFICATIONS,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
+  accountPresentationSlices,
   balanceSheet,
   cashFlowStatement,
   classificationDefaults,
   completeStatementAccounts,
+  createAccountAllocation,
   equityChangesStatement,
   generateNotes,
   incomeStatement,
@@ -27,6 +29,7 @@ import {
   DEFAULT_MERGER_DETAILS,
   DEFAULT_FILING_COMPLIANCE,
   DEFAULT_FINANCE_ACTIVITY,
+  EMPTY_SPECIAL_ASSET_DEDUCTION,
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
   article60Calculation,
@@ -285,10 +288,156 @@ test("schema 21 projects migrate safely to the multi-dimensional account taxonom
     return migrated;
   });
   const restored = parseProjectSnapshot(JSON.stringify(old));
-  assert.equal(restored.schemaVersion, 22);
+  assert.equal(restored.schemaVersion, 23);
   assert.equal(restored.accounts[0]?.statementClass, "cashOnHand");
   assert.equal(restored.accounts[0]?.priorDebit, "0.00");
   assert.equal(restored.accounts[0]?.mappingSource, "inferred");
+});
+
+test("one ledger account can be allocated across statement, note, cash-flow and zakat classes", () => {
+  const account = {
+    ...DEFAULT_ACCOUNTS[0]!,
+    id: "split-bank-account",
+    debit: "100.00",
+    credit: "0.00",
+    priorDebit: "80.00",
+    priorCredit: "0.00",
+    allocations: [
+      createAccountAllocation("bankBalances", "60.00", "40.00", "رصيد متاح"),
+      createAccountAllocation("statutoryDeposits", "40.00", "40.00", "وديعة نظامية"),
+    ],
+  };
+  const slices = accountPresentationSlices([account]);
+  assert.equal(slices.length, 2);
+  assert.equal(slices.find((slice) => slice.statementClass === "bankBalances")?.amount, 60);
+  assert.equal(
+    slices.find((slice) => slice.statementClass === "statutoryDeposits")?.zakatClass,
+    "statutoryDeposit",
+  );
+
+  const position = balanceSheet([account]);
+  assert.equal(position.totalAssets, 100);
+  assert.equal(position.assets.find((line) => line.id === "SOFP.A.CA.CASH")?.amount, 60);
+  assert.equal(
+    position.assets.find((line) => line.id === "SOFP.A.NCA.STATUTORY_DEPOSITS")?.amount,
+    40,
+  );
+  const notes = generateNotes([account], DEFAULT_COMPANY);
+  assert.equal(notes.find((note) => note.noteClass === "cashEquivalents")?.currentAmount, 60);
+  assert.equal(notes.find((note) => note.noteClass === "otherAssets")?.currentAmount, 40);
+
+  const restored = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, [account])),
+  );
+  assert.equal(restored.schemaVersion, 23);
+  assert.equal(restored.accounts[0]?.allocations?.length, 2);
+  assert.equal(restored.accounts[0]?.allocations?.[1]?.statementClass, "statutoryDeposits");
+});
+
+test("project validation rejects an allocation that does not equal the account balance", () => {
+  const account = {
+    ...DEFAULT_ACCOUNTS[0]!,
+    id: "unbalanced-split",
+    debit: "100.00",
+    credit: "0.00",
+    priorDebit: "80.00",
+    priorCredit: "0.00",
+    allocations: [
+      createAccountAllocation("bankBalances", "50.00", "40.00", "متاح"),
+      createAccountAllocation("statutoryDeposits", "40.00", "40.00", "مقيد"),
+    ],
+  };
+  assert.throws(
+    () => createProjectSnapshot(DEFAULT_COMPANY, [account]),
+    /توزيع الحساب.*لا يساوي رصيده/,
+  );
+});
+
+test("zakat workpaper links a review to the exact allocated source and balance", () => {
+  const account = {
+    ...DEFAULT_ACCOUNTS[0]!,
+    id: "zakat-split-source",
+    debit: "100.00",
+    credit: "0.00",
+    priorDebit: "80.00",
+    priorCredit: "0.00",
+    allocations: [
+      createAccountAllocation("bankBalances", "60.00", "40.00", "رصيد متاح"),
+      createAccountAllocation("statutoryDeposits", "40.00", "40.00", "وديعة نظامية"),
+    ],
+  };
+  const statutoryAllocation = account.allocations[1]!;
+  const row: ZakatWorkpaperRow = {
+    id: "statutory-deposit-review",
+    rule: "specialAsset",
+    amount: "40.00",
+    accountId: account.id,
+    allocationId: statutoryAllocation.id,
+    evidence: "شهادة الجهة المختصة",
+    reviewed: true,
+    specialAssetDeduction: {
+      ...EMPTY_SPECIAL_ASSET_DEDUCTION,
+      carryingAmount: "40.00",
+      category: "statutoryDeposit",
+      listedInStatements: true,
+      classifiedNonCurrent: true,
+      legallyRequiredDeposit: true,
+      noReturn: true,
+    },
+  };
+  const paper = zakatWorkpaper(DEFAULT_COMPANY, [account], [row]);
+  assert.equal(paper.reconciliations[0]?.accountBalance, 40);
+  assert.match(paper.reconciliations[0]?.accountName ?? "", /وديعة نظامية/);
+  assert.match(paper.auditTrail[0]?.zakatClassification ?? "", /وديعة نظامية/);
+  assert.ok(!paper.issues.some((issue) => issue.includes("اختر جزء التوزيع")));
+  assert.ok(!paper.issues.some((issue) => issue.includes("يجب أن تصنف غير متداولة")));
+});
+
+test("trial-balance import attaches and validates the optional allocation sheet", async () => {
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.aoa_to_sheet([
+      [
+        "رقم الحساب",
+        "اسم الحساب",
+        "نوع الحساب",
+        "التصنيف المالي التفصيلي",
+        "مدين حالي",
+        "دائن حالي",
+        "مدين مقارن",
+        "دائن مقارن",
+      ],
+      [111020, "حساب بنكي متعدد الأغراض", "أصول متداولة", "الحسابات البنكية", 100, 0, 80, 0],
+    ]),
+    "ميزان المراجعة",
+  );
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.aoa_to_sheet([
+      [
+        "رقم الحساب",
+        "اسم الحساب",
+        "وصف الجزء",
+        "بند القوائم",
+        "رصيد حالي",
+        "رصيد مقارن",
+        "التصنيف الزكوي",
+      ],
+      [111020, "حساب بنكي متعدد الأغراض", "متاح", "الحسابات البنكية", 60, 40, "نقدية وما في حكمها"],
+      [111020, "حساب بنكي متعدد الأغراض", "نظامي", "ودائع نظامية", 40, 40, "وديعة نظامية"],
+    ]),
+    "توزيعات الحسابات",
+  );
+  const bytes = XLSX.write(workbook, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  const accounts = await parseTrialBalanceFile(
+    new File([bytes], "allocated-trial-balance.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }),
+  );
+  assert.equal(accounts[0]?.allocations?.length, 2);
+  assert.equal(accounts[0]?.allocations?.[1]?.statementClass, "statutoryDeposits");
+  assert.equal(balanceSheet(accounts).totalAssets, 100);
 });
 
 test("indirect cash-flow statement reconciles current and comparative cash balances", () => {
@@ -365,7 +514,7 @@ test("project snapshots preserve detailed zakat classes and equity reviews", () 
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
   );
-  assert.equal(restored.schemaVersion, 22);
+  assert.equal(restored.schemaVersion, 23);
   assert.equal(restored.accounts[0]!.zakatClass, "cash");
   assert.deepEqual(restored.zakatRows[0]!.equityTreatment, row.equityTreatment);
 });
@@ -2347,7 +2496,7 @@ test("incomplete finance review blocks the statutory zakat result", () => {
   assert.ok(result.issues.some((issue) => issue.includes("مسار أنشطة التمويل غير مكتمل")));
 });
 
-test("schema 22 preserves finance reviews and schema 16 gains safe finance defaults", () => {
+test("schema 23 preserves finance reviews and schema 16 gains safe finance defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     activity: "finance",
@@ -2355,7 +2504,7 @@ test("schema 22 preserves finance reviews and schema 16 gains safe finance defau
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 22);
+  assert.equal(restored.schemaVersion, 23);
   assert.deepEqual(restored.zakatProfile.financeActivity, profile.financeActivity);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -2502,7 +2651,7 @@ test("incomplete estimated review blocks the statutory zakat result", () => {
   assert.ok(result.issues.some((issue) => issue.includes("مسار المكلف التقديري غير مكتمل")));
 });
 
-test("schema 22 preserves estimated reviews and schema 17 gains safe defaults", () => {
+test("schema 23 preserves estimated reviews and schema 17 gains safe defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     method: "estimated",
@@ -2514,7 +2663,7 @@ test("schema 22 preserves estimated reviews and schema 17 gains safe defaults", 
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 22);
+  assert.equal(restored.schemaVersion, 23);
   assert.deepEqual(restored.zakatProfile.estimatedActivity, profile.estimatedActivity);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -2703,7 +2852,7 @@ test("finance subsidiary under a non-finance parent cannot use the finance path 
   assert.ok(result.issues.some((issue) => issue.includes("16/6")));
 });
 
-test("schema 22 preserves consolidated filing and schema 18 gains safe defaults", () => {
+test("schema 23 preserves consolidated filing and schema 18 gains safe defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     filing: "consolidated",
@@ -2711,7 +2860,7 @@ test("schema 22 preserves consolidated filing and schema 18 gains safe defaults"
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 22);
+  assert.equal(restored.schemaVersion, 23);
   assert.deepEqual(restored.zakatProfile.consolidatedFiling, profile.consolidatedFiling);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -2860,7 +3009,7 @@ test("acquisition merger follows the acquirer's period and requires its last ret
   assert.ok(invalid.issues.some((issue) => issue.includes("آخر إقرار")));
 });
 
-test("schema 22 preserves merger treatment and schema 19 gains safe defaults", () => {
+test("schema 23 preserves merger treatment and schema 19 gains safe defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     periodKind: "merger",
@@ -2869,7 +3018,7 @@ test("schema 22 preserves merger treatment and schema 19 gains safe defaults", (
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile)),
   );
-  assert.equal(restored.schemaVersion, 22);
+  assert.equal(restored.schemaVersion, 23);
   assert.deepEqual(restored.zakatProfile.mergerDetails, profile.mergerDetails);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -2972,7 +3121,7 @@ test("pre-filing gate blocks a material account without a zakat classification",
   );
 });
 
-test("schema 22 preserves pre-filing evidence and schema 20 gains safe defaults", () => {
+test("schema 23 preserves pre-filing evidence and schema 20 gains safe defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     filingCompliance: acceptedFilingCompliance(),
@@ -2980,7 +3129,7 @@ test("schema 22 preserves pre-filing evidence and schema 20 gains safe defaults"
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile)),
   );
-  assert.equal(restored.schemaVersion, 22);
+  assert.equal(restored.schemaVersion, 23);
   assert.deepEqual(restored.zakatProfile.filingCompliance, profile.filingCompliance);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<

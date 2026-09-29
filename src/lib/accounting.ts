@@ -343,8 +343,24 @@ export interface Account {
   holdingPurpose?: HoldingPurpose;
   mappingConfidence?: MappingConfidence;
   mappingSource?: MappingSource;
+  /** تقسيم اختياري لرصيد الحساب على أكثر من بند عرض أو معالجة. */
+  allocations?: AccountAllocation[];
   zakatClass?: ZakatAccountClassification;
   zakatFlag?: boolean; // علامة أولية للمراجعة، لا تحدد المعالجة النظامية وحدها
+}
+
+export interface AccountAllocation {
+  id: string;
+  label: string;
+  statementClass: StatementClassification;
+  amount: string;
+  priorAmount: string;
+  noteClass: NoteClassification;
+  cashFlowClass: CashFlowClassification;
+  taxClass: TaxClassification;
+  counterpartyClass: CounterpartyClassification;
+  holdingPurpose: HoldingPurpose;
+  zakatClass: ZakatAccountClassification;
 }
 
 export interface AccountClassificationDefaults {
@@ -386,7 +402,7 @@ export function normalizeAccountClassification(account: Account): Account {
     account.type,
   );
   const defaults = classificationDefaults(statementClass, account.mappingSource ?? "inferred");
-  return {
+  const normalized: Account = {
     ...account,
     code: account.code ?? "",
     priorDebit: account.priorDebit ?? "0.00",
@@ -399,6 +415,100 @@ export function normalizeAccountClassification(account: Account): Account {
     holdingPurpose: account.holdingPurpose ?? defaults.holdingPurpose,
     mappingConfidence: account.mappingConfidence ?? defaults.mappingConfidence,
     mappingSource: account.mappingSource ?? defaults.mappingSource,
+  };
+  if (account.allocations)
+    normalized.allocations = account.allocations.map((allocation) =>
+      normalizeAccountAllocation(allocation),
+    );
+  return normalized;
+}
+
+export type AccountClassificationFamily = "asset" | "liability" | "equity" | "revenue" | "expense";
+
+export function accountClassificationFamily(type: AccountType): AccountClassificationFamily {
+  if (isAssetType(type)) return "asset";
+  if (isLiabilityType(type)) return "liability";
+  if (type === "equity") return "equity";
+  if (type === "revenue") return "revenue";
+  return "expense";
+}
+
+export function statementClassificationsForFamily(type: AccountType) {
+  const family = accountClassificationFamily(type);
+  return (
+    Object.entries(STATEMENT_CLASSIFICATIONS) as Array<
+      [StatementClassification, (typeof STATEMENT_CLASSIFICATIONS)[StatementClassification]]
+    >
+  ).filter(([, definition]) => accountClassificationFamily(definition.accountType) === family);
+}
+
+export function naturalAccountBalance(account: Account, prior = false) {
+  if (isAssetType(account.type) || isExpenseType(account.type))
+    return prior ? priorDebitBalance(account) : debitBalance(account);
+  return prior ? priorCreditBalance(account) : creditBalance(account);
+}
+
+export function normalizeAccountAllocation(allocation: AccountAllocation): AccountAllocation {
+  const defaults = classificationDefaults(allocation.statementClass, "manual");
+  return {
+    ...allocation,
+    label: allocation.label ?? "",
+    amount: allocation.amount ?? "0.00",
+    priorAmount: allocation.priorAmount ?? "0.00",
+    noteClass: allocation.noteClass ?? defaults.noteClass,
+    cashFlowClass: allocation.cashFlowClass ?? defaults.cashFlowClass,
+    taxClass: allocation.taxClass ?? defaults.taxClass,
+    counterpartyClass: allocation.counterpartyClass ?? defaults.counterpartyClass,
+    holdingPurpose: allocation.holdingPurpose ?? defaults.holdingPurpose,
+    zakatClass: allocation.zakatClass ?? recommendedZakatClassification(allocation.statementClass),
+  };
+}
+
+export function createAccountAllocation(
+  statementClass: StatementClassification,
+  amount = "0.00",
+  priorAmount = "0.00",
+  label = "",
+): AccountAllocation {
+  const defaults = classificationDefaults(statementClass, "manual");
+  return {
+    id: uid(),
+    label,
+    statementClass,
+    amount,
+    priorAmount,
+    noteClass: defaults.noteClass,
+    cashFlowClass: defaults.cashFlowClass,
+    taxClass: defaults.taxClass,
+    counterpartyClass: defaults.counterpartyClass,
+    holdingPurpose: defaults.holdingPurpose,
+    zakatClass: recommendedZakatClassification(statementClass),
+  };
+}
+
+export function accountAllocationTotals(account: Account) {
+  const allocations = account.allocations ?? [];
+  const allocatedAmount = allocations.reduce(
+    (total, allocation) => total + parseAmount(allocation.amount),
+    0,
+  );
+  const allocatedPriorAmount = allocations.reduce(
+    (total, allocation) => total + parseAmount(allocation.priorAmount),
+    0,
+  );
+  const accountAmount = naturalAccountBalance(account);
+  const accountPriorAmount = naturalAccountBalance(account, true);
+  return {
+    accountAmount,
+    accountPriorAmount,
+    allocatedAmount,
+    allocatedPriorAmount,
+    variance: accountAmount - allocatedAmount,
+    priorVariance: accountPriorAmount - allocatedPriorAmount,
+    balanced:
+      allocations.length > 0 &&
+      isZero(accountAmount - allocatedAmount) &&
+      isZero(accountPriorAmount - allocatedPriorAmount),
   };
 }
 
@@ -711,9 +821,12 @@ export const DEFAULT_ACCOUNTS: Account[] = DEFAULT_ACCOUNT_ROWS.map((account) =>
 export function completeStatementAccounts(accounts: Account[]): Account[] {
   const normalizedAccounts = accounts.map(normalizeAccountClassification);
   const existing = new Set(
-    normalizedAccounts.map((account) => account.statementClass).filter(Boolean),
+    normalizedAccounts.flatMap((account) => [
+      account.statementClass!,
+      ...(account.allocations?.map((allocation) => allocation.statementClass) ?? []),
+    ]),
   );
-  const missing = DEFAULT_ACCOUNTS.filter((account) => !existing.has(account.statementClass)).map(
+  const missing = DEFAULT_ACCOUNTS.filter((account) => !existing.has(account.statementClass!)).map(
     (account, index) => ({
       ...account,
       id: `statement-template-${account.type}-${index}`,
@@ -772,6 +885,91 @@ export const priorDebitBalance = (a: Account) =>
 export const priorCreditBalance = (a: Account) =>
   parseAmount(a.priorCredit ?? "0.00") - parseAmount(a.priorDebit ?? "0.00");
 
+export interface AccountPresentationSlice {
+  id: string;
+  accountId: string;
+  code: string;
+  name: string;
+  type: AccountType;
+  statementClass: StatementClassification;
+  noteClass: NoteClassification;
+  cashFlowClass: CashFlowClassification;
+  taxClass: TaxClassification;
+  counterpartyClass: CounterpartyClassification;
+  holdingPurpose: HoldingPurpose;
+  zakatClass: ZakatAccountClassification;
+  amount: number;
+  priorAmount: number;
+  isRemainder: boolean;
+}
+
+/**
+ * يحول كل حساب إلى شرائح عرض. إذا كان التوزيع الجاري غير مكتمل أثناء التحرير
+ * يبقى الفرق مؤقتاً على التصنيف الأساسي حتى لا تختل القوائم، بينما يمنع تحقق
+ * المشروع التصدير النهائي إلى أن يصبح الفرق صفراً.
+ */
+export function accountPresentationSlices(accounts: Account[]): AccountPresentationSlice[] {
+  return accounts.map(normalizeAccountClassification).flatMap((account) => {
+    const primaryDefaults = classificationDefaults(account.statementClass!, "manual");
+    const primary = {
+      accountId: account.id,
+      code: account.code ?? "",
+      name: account.name,
+      type: primaryDefaults.type,
+      statementClass: account.statementClass!,
+      noteClass: account.noteClass ?? primaryDefaults.noteClass,
+      cashFlowClass: account.cashFlowClass ?? primaryDefaults.cashFlowClass,
+      taxClass: account.taxClass ?? primaryDefaults.taxClass,
+      counterpartyClass: account.counterpartyClass ?? primaryDefaults.counterpartyClass,
+      holdingPurpose: account.holdingPurpose ?? primaryDefaults.holdingPurpose,
+      zakatClass: account.zakatClass ?? recommendedZakatClassification(account.statementClass!),
+    };
+    if (!account.allocations?.length)
+      return [
+        {
+          id: `${account.id}-primary`,
+          ...primary,
+          amount: naturalAccountBalance(account),
+          priorAmount: naturalAccountBalance(account, true),
+          isRemainder: false,
+        },
+      ];
+
+    const slices: AccountPresentationSlice[] = account.allocations.map((raw, index) => {
+      const allocation = normalizeAccountAllocation(raw);
+      const defaults = classificationDefaults(allocation.statementClass, "manual");
+      return {
+        id: allocation.id || `${account.id}-allocation-${index}`,
+        accountId: account.id,
+        code: account.code ?? "",
+        name: allocation.label ? `${account.name} — ${allocation.label}` : account.name,
+        type: defaults.type,
+        statementClass: allocation.statementClass,
+        noteClass: allocation.noteClass,
+        cashFlowClass: allocation.cashFlowClass,
+        taxClass: allocation.taxClass,
+        counterpartyClass: allocation.counterpartyClass,
+        holdingPurpose: allocation.holdingPurpose,
+        zakatClass: allocation.zakatClass,
+        amount: parseAmount(allocation.amount),
+        priorAmount: parseAmount(allocation.priorAmount),
+        isRemainder: false,
+      };
+    });
+    const totals = accountAllocationTotals(account);
+    if (!isZero(totals.variance) || !isZero(totals.priorVariance))
+      slices.push({
+        id: `${account.id}-unallocated`,
+        ...primary,
+        name: `${account.name} — فرق غير موزع`,
+        amount: totals.variance,
+        priorAmount: totals.priorVariance,
+        isRemainder: true,
+      });
+    return slices;
+  });
+}
+
 export interface TrialBalanceTotals {
   totalDebit: number;
   totalCredit: number;
@@ -819,28 +1017,21 @@ export interface IncomeStatement {
   netMargin: number;
 }
 
-const linesOf = (accounts: Account[], type: AccountType, credit = false): StatementLine[] => {
+const linesOf = (accounts: Account[], type: AccountType, _credit = false): StatementLine[] => {
   const presentationLines = STATEMENT_PRESENTATION_LINES.filter(
     (line) => line.accountType === type,
   );
-  const normalized = accounts.map(normalizeAccountClassification).filter((a) => a.type === type);
+  const slices = accountPresentationSlices(accounts).filter((slice) => slice.type === type);
   return presentationLines.map((line) => {
-    const matched = normalized.filter((account) => {
-      const definition = STATEMENT_CLASSIFICATIONS[account.statementClass!];
+    const matched = slices.filter((slice) => {
+      const definition = STATEMENT_CLASSIFICATIONS[slice.statementClass];
       return definition.lineCode === line.id;
     });
     return {
       id: line.id,
       name: line.name,
-      amount: matched.reduce(
-        (total, account) => total + (credit ? creditBalance(account) : debitBalance(account)),
-        0,
-      ),
-      priorAmount: matched.reduce(
-        (total, account) =>
-          total + (credit ? priorCreditBalance(account) : priorDebitBalance(account)),
-        0,
-      ),
+      amount: matched.reduce((total, slice) => total + slice.amount, 0),
+      priorAmount: matched.reduce((total, slice) => total + slice.priorAmount, 0),
       level1: line.level1,
       level2: line.level2,
       noteClass: line.noteClass,
@@ -1027,20 +1218,19 @@ const BALANCE_SHEET_TYPES: AccountType[] = [
   "equity",
 ];
 
-function cashMovement(account: Account) {
-  if (isAssetType(account.type)) return priorDebitBalance(account) - debitBalance(account);
-  if (isLiabilityType(account.type) || account.type === "equity")
-    return creditBalance(account) - priorCreditBalance(account);
-  if (isExpenseType(account.type)) return debitBalance(account);
-  return -creditBalance(account);
+function cashMovement(slice: AccountPresentationSlice) {
+  if (isAssetType(slice.type)) return slice.priorAmount - slice.amount;
+  if (isLiabilityType(slice.type) || slice.type === "equity")
+    return slice.amount - slice.priorAmount;
+  if (isExpenseType(slice.type)) return slice.amount;
+  return -slice.amount;
 }
 
 function cashFlowCategoryLines(
-  accounts: Account[],
+  slices: AccountPresentationSlice[],
   cashFlowClass: CashFlowClassification,
   accountTypes: AccountType[],
 ): CashFlowLine[] {
-  const normalized = accounts.map(normalizeAccountClassification);
   const presentationLines = STATEMENT_PRESENTATION_LINES.filter((line) => {
     if (!accountTypes.includes(line.accountType)) return false;
     return Object.values(STATEMENT_CLASSIFICATIONS).some(
@@ -1053,16 +1243,16 @@ function cashFlowCategoryLines(
   return presentationLines.map((line) => ({
     id: `cash-flow-${cashFlowClass}-${line.id}`,
     name: line.name,
-    amount: normalized
-      .filter((account) => {
-        const definition = STATEMENT_CLASSIFICATIONS[account.statementClass!];
+    amount: slices
+      .filter((slice) => {
+        const definition = STATEMENT_CLASSIFICATIONS[slice.statementClass];
         return (
           definition.lineCode === line.id &&
-          definition.cashFlowClass === cashFlowClass &&
-          accountTypes.includes(account.type)
+          slice.cashFlowClass === cashFlowClass &&
+          accountTypes.includes(slice.type)
         );
       })
-      .reduce((total, account) => total + cashMovement(account), 0),
+      .reduce((total, slice) => total + cashMovement(slice), 0),
   }));
 }
 
@@ -1073,11 +1263,12 @@ function cashFlowCategoryLines(
  */
 export function cashFlowStatement(accounts: Account[]): CashFlowStatement {
   const normalized = accounts.map(normalizeAccountClassification);
+  const slices = accountPresentationSlices(normalized);
   const income = incomeStatement(normalized);
-  const nonCashAdjustments = cashFlowCategoryLines(normalized, "nonCash", EXPENSE_TYPES);
-  const workingCapitalChanges = cashFlowCategoryLines(normalized, "operating", BALANCE_SHEET_TYPES);
-  const investingActivities = cashFlowCategoryLines(normalized, "investing", BALANCE_SHEET_TYPES);
-  const financingActivities = cashFlowCategoryLines(normalized, "financing", BALANCE_SHEET_TYPES);
+  const nonCashAdjustments = cashFlowCategoryLines(slices, "nonCash", EXPENSE_TYPES);
+  const workingCapitalChanges = cashFlowCategoryLines(slices, "operating", BALANCE_SHEET_TYPES);
+  const investingActivities = cashFlowCategoryLines(slices, "investing", BALANCE_SHEET_TYPES);
+  const financingActivities = cashFlowCategoryLines(slices, "financing", BALANCE_SHEET_TYPES);
   const total = (lines: CashFlowLine[]) => lines.reduce((sum, line) => sum + line.amount, 0);
   const totalNonCashAdjustments = total(nonCashAdjustments);
   const totalWorkingCapitalChanges = total(workingCapitalChanges);
@@ -1086,15 +1277,9 @@ export function cashFlowStatement(accounts: Account[]): CashFlowStatement {
   const netInvestingCashFlow = total(investingActivities);
   const netFinancingCashFlow = total(financingActivities);
   const netCashChange = netOperatingCashFlow + netInvestingCashFlow + netFinancingCashFlow;
-  const cashAccounts = normalized.filter(
-    (account) =>
-      STATEMENT_CLASSIFICATIONS[account.statementClass!].cashFlowClass === "cashEquivalent",
-  );
-  const cashAtBeginning = cashAccounts.reduce(
-    (sum, account) => sum + priorDebitBalance(account),
-    0,
-  );
-  const cashAtEnd = cashAccounts.reduce((sum, account) => sum + debitBalance(account), 0);
+  const cashAccounts = slices.filter((slice) => slice.cashFlowClass === "cashEquivalent");
+  const cashAtBeginning = cashAccounts.reduce((sum, slice) => sum + slice.priorAmount, 0);
+  const cashAtEnd = cashAccounts.reduce((sum, slice) => sum + slice.amount, 0);
   const actualCashChange = cashAtEnd - cashAtBeginning;
   const reconciliationVariance = actualCashChange - netCashChange;
   const hasComparativeData = normalized.some(
@@ -1257,6 +1442,32 @@ function normalizeStatementClassificationValue(
   return match;
 }
 
+function normalizeAllocationStatementClassification(
+  raw: unknown,
+  account: Account,
+): StatementClassification {
+  const text = String(raw ?? "").trim();
+  if (!text) return account.statementClass!;
+  const match = (
+    Object.entries(STATEMENT_CLASSIFICATIONS) as Array<
+      [StatementClassification, (typeof STATEMENT_CLASSIFICATIONS)[StatementClassification]]
+    >
+  ).find(
+    ([key, definition]) =>
+      key === text ||
+      definition.code === text ||
+      definition.label === text ||
+      statementClassificationPath(key) === text,
+  )?.[0];
+  if (
+    !match ||
+    accountClassificationFamily(STATEMENT_CLASSIFICATIONS[match].accountType) !==
+      accountClassificationFamily(account.type)
+  )
+    throw new Error(`بند توزيع غير متوافق مع الحساب «${account.name}»: ${text}`);
+  return match;
+}
+
 function normalizeEnumValue<T extends string>(
   raw: unknown,
   values: Record<T, string>,
@@ -1381,6 +1592,102 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
     throw new Error(
       "لم يتم العثور على حسابات. تأكد من وجود أعمدة: اسم الحساب، نوع الحساب، مدين، دائن",
     );
+
+  const allocationSheetName = wb.SheetNames.find((name) => /توزيع|allocation/i.test(name));
+  const allocationSheet = allocationSheetName ? wb.Sheets[allocationSheetName] : undefined;
+  if (allocationSheet) {
+    const allocationRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(allocationSheet, {
+      defval: "",
+    });
+    for (const row of allocationRows) {
+      const code = String(pick(row, /(رقم الحساب|كود الحساب|account code)/i) ?? "").trim();
+      const accountName = String(
+        pick(row, /^(اسم الحساب|الحساب|account|account name)$/i) ?? "",
+      ).trim();
+      if (!code && !accountName) continue;
+      const candidates = accounts.filter(
+        (account) => (code && account.code === code) || (!code && account.name === accountName),
+      );
+      if (candidates.length !== 1)
+        throw new Error(
+          `تعذر ربط توزيع الحساب «${code || accountName}» بحساب واحد في ميزان المراجعة`,
+        );
+      const account = candidates[0]!;
+      const statementClass = normalizeAllocationStatementClassification(
+        pick(
+          row,
+          /(التصنيف المالي التفصيلي|بند القوائم|statement class|financial classification)/i,
+        ),
+        account,
+      );
+      const defaults = classificationDefaults(statementClass, "imported");
+      const targetType = defaults.type;
+      const allocation: AccountAllocation = {
+        id: uid(),
+        label: String(pick(row, /(وصف الجزء|وصف التوزيع|allocation label|label)/i) ?? "").trim(),
+        statementClass,
+        amount: fmt(
+          parseAmount(
+            String(pick(row, /^(رصيد حالي|المبلغ الحالي|current amount|amount)$/i) ?? "0"),
+          ),
+        ),
+        priorAmount: fmt(
+          parseAmount(String(pick(row, /^(رصيد مقارن|المبلغ المقارن|prior amount)$/i) ?? "0")),
+        ),
+        noteClass: normalizeEnumValue(
+          pick(row, /(تصنيف الإيضاح|note class)/i),
+          NOTE_CLASSIFICATIONS,
+          defaults.noteClass,
+          "تصنيف الإيضاح",
+          account.name,
+        ),
+        cashFlowClass: normalizeEnumValue(
+          pick(row, /(تصنيف التدفق النقدي|cash.?flow class)/i),
+          CASH_FLOW_CLASSIFICATIONS,
+          defaults.cashFlowClass,
+          "تصنيف التدفق النقدي",
+          account.name,
+        ),
+        taxClass: normalizeEnumValue(
+          pick(row, /(التصنيف الضريبي|tax class)/i),
+          TAX_CLASSIFICATIONS,
+          defaults.taxClass,
+          "التصنيف الضريبي",
+          account.name,
+        ),
+        counterpartyClass: normalizeEnumValue(
+          pick(row, /(نوع الطرف المقابل|counterparty class)/i),
+          COUNTERPARTY_CLASSIFICATIONS,
+          defaults.counterpartyClass,
+          "نوع الطرف المقابل",
+          account.name,
+        ),
+        holdingPurpose: normalizeEnumValue(
+          pick(row, /(غرض الاحتفاظ|holding purpose)/i),
+          HOLDING_PURPOSES,
+          defaults.holdingPurpose,
+          "غرض الاحتفاظ",
+          account.name,
+        ),
+        zakatClass: normalizeZakatClassification(
+          pick(row, /(التصنيف الزكوي|zakat class|zakat classification)/i),
+          account.name,
+          targetType,
+          statementClass,
+        ),
+      };
+      account.allocations = [...(account.allocations ?? []), allocation];
+    }
+    accounts
+      .filter((account) => account.allocations?.length)
+      .forEach((account) => {
+        const totals = accountAllocationTotals(account);
+        if (!totals.balanced)
+          throw new Error(
+            `توزيعات الحساب «${account.name}» لا تطابق رصيده: فرق الحالي ${fmt(totals.variance)} وفرق المقارن ${fmt(totals.priorVariance)}`,
+          );
+      });
+  }
   return accounts;
 }
 
@@ -1507,6 +1814,55 @@ export function downloadImportTemplate() {
     sheetFrom(rows, [15, 34, 22, 40, 34, 24, 30, 22, 22, 36, 16, 16, 16, 16]),
     "ميزان المراجعة",
   );
+  const allocationTemplateRows: Row[] = [
+    [
+      "رقم الحساب",
+      "اسم الحساب",
+      "وصف الجزء",
+      "بند القوائم",
+      "رصيد حالي",
+      "رصيد مقارن",
+      "تصنيف الإيضاح",
+      "تصنيف التدفق النقدي",
+      "التصنيف الضريبي",
+      "نوع الطرف المقابل",
+      "غرض الاحتفاظ",
+      "التصنيف الزكوي",
+    ],
+    [
+      111020,
+      "البنك الأهلي — جاري",
+      "رصيد متاح",
+      "الحسابات البنكية",
+      80000,
+      70000,
+      "",
+      "",
+      "",
+      "",
+      "",
+      "نقدية وما في حكمها",
+    ],
+    [
+      111020,
+      "البنك الأهلي — جاري",
+      "وديعة نظامية طويلة الأجل",
+      "ودائع نظامية",
+      20000,
+      15000,
+      "",
+      "",
+      "",
+      "",
+      "",
+      "وديعة نظامية",
+    ],
+  ];
+  XLSX.utils.book_append_sheet(
+    wb,
+    sheetFrom(allocationTemplateRows, [15, 34, 28, 40, 16, 16, 30, 24, 28, 22, 22, 36]),
+    "توزيعات الحسابات",
+  );
   XLSX.writeFile(wb, "قالب-ميزان-المراجعة.xlsx");
 }
 
@@ -1615,6 +1971,57 @@ export function exportWorkbook(
       "",
     ],
     ["", "الفرق", "", "", "", "", "", "", "", "", "", "", "", r2(tb.variance)],
+  ];
+
+  const allocationRows: Row[] = [
+    ...companyRows(company, "سجل توزيع أرصدة الحسابات"),
+    [
+      "رقم الحساب",
+      "اسم الحساب",
+      "وصف الجزء",
+      "المستوى الأول",
+      "المستوى الثاني",
+      "بند القوائم",
+      "التفصيل",
+      "رصيد حالي",
+      "رصيد مقارن",
+      "الإيضاح",
+      "التدفق النقدي",
+      "التصنيف الضريبي",
+      "الطرف المقابل",
+      "غرض الاحتفاظ",
+      "التصنيف الزكوي",
+      "المادة",
+      "حالة المطابقة",
+    ],
+    ...accounts.flatMap((account) => {
+      const totals = accountAllocationTotals(account);
+      return (account.allocations ?? []).map((rawAllocation) => {
+        const allocation = normalizeAccountAllocation(rawAllocation);
+        const definition = STATEMENT_CLASSIFICATIONS[allocation.statementClass];
+        return [
+          account.code ?? "",
+          account.name,
+          allocation.label,
+          definition.level1,
+          definition.level2,
+          definition.line,
+          definition.label,
+          r2(parseAmount(allocation.amount)),
+          r2(parseAmount(allocation.priorAmount)),
+          NOTE_CLASSIFICATIONS[allocation.noteClass],
+          CASH_FLOW_CLASSIFICATIONS[allocation.cashFlowClass],
+          TAX_CLASSIFICATIONS[allocation.taxClass],
+          COUNTERPARTY_CLASSIFICATIONS[allocation.counterpartyClass],
+          HOLDING_PURPOSES[allocation.holdingPurpose],
+          ZAKAT_ACCOUNT_CLASSIFICATIONS[allocation.zakatClass].label,
+          ZAKAT_ACCOUNT_CLASSIFICATIONS[allocation.zakatClass].article,
+          totals.balanced
+            ? "متطابق"
+            : `فرق الحالي ${r2(totals.variance)}؛ المقارن ${r2(totals.priorVariance)}`,
+        ];
+      });
+    }),
   ];
 
   const isRows: Row[] = [
@@ -1826,11 +2233,17 @@ export function exportWorkbook(
         const assessment = specialAssetDeductionAssessment(row.specialAssetDeduction);
         details = `الفئة: ${assessment.categoryRule.label}؛ القيمة الدفترية: ${r2(assessment.carryingAmount)}؛ النتيجة: ${assessment.accepted ? "مؤهل" : "غير مؤهل"}؛ الشروط غير المستوفاة: ${assessment.failedConditions.join("، ") || "لا يوجد"}`;
       }
+      const sourceAccount = accounts.find((account) => account.id === row.accountId);
+      const sourceAllocation = sourceAccount?.allocations?.find(
+        (allocation) => allocation.id === row.allocationId,
+      );
       return [
         row.rule === "profit"
           ? ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].label
           : row.rule,
-        accounts.find((a) => a.id === row.accountId)?.name ?? "حساب غير معروف",
+        sourceAllocation
+          ? `${sourceAccount?.name ?? "حساب غير معروف"} — ${sourceAllocation.label || "جزء توزيع"}`
+          : (sourceAccount?.name ?? "حساب غير معروف"),
         r2(parseAmount(row.amount)),
         row.evidence,
         row.reviewed ? "نعم" : "لا",
@@ -2083,6 +2496,15 @@ export function exportWorkbook(
     sheetFrom(tbRows, [15, 34, 18, 22, 34, 34, 30, 22, 28, 22, 22, 36, 14, 16, 16, 16, 16, 18]),
     "ميزان المراجعة",
   );
+  if (allocationRows.length > 5)
+    XLSX.utils.book_append_sheet(
+      wb,
+      sheetFrom(
+        allocationRows,
+        [15, 30, 24, 18, 22, 30, 34, 16, 16, 28, 22, 26, 22, 22, 36, 14, 30],
+      ),
+      "توزيعات الحسابات",
+    );
   XLSX.utils.book_append_sheet(wb, sheetFrom(isRows, [42, 18, 18]), "قائمة الدخل");
   XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 18, 18]), "المركز المالي");
   XLSX.utils.book_append_sheet(wb, sheetFrom(equityRows, [42, 18, 18, 18]), "تغيرات حقوق الملكية");
@@ -2162,8 +2584,19 @@ export function generateNotes(accounts: Account[], company: CompanyProfile): Fin
         .map((line) => `${line.name}: ${fmt(line.amount)} ر.س (مقارن ${fmt(line.priorAmount)} ر.س)`)
         .join("؛ ");
       const accountDetails = normalized
-        .filter((account) => account.noteClass === noteClass)
-        .map((account) => `${account.code ? `${account.code} — ` : ""}${account.name}`)
+        .flatMap((account) => {
+          if (!account.allocations?.length)
+            return account.noteClass === noteClass
+              ? [`${account.code ? `${account.code} — ` : ""}${account.name}`]
+              : [];
+          return account.allocations
+            .map(normalizeAccountAllocation)
+            .filter((allocation) => allocation.noteClass === noteClass)
+            .map(
+              (allocation) =>
+                `${account.code ? `${account.code} — ` : ""}${account.name}${allocation.label ? ` (${allocation.label})` : ""}: ${fmt(parseAmount(allocation.amount))} ر.س`,
+            );
+        })
         .join("، ");
       notes.push({
         id: `note-${noteClass}`,

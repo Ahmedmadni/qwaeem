@@ -12,9 +12,11 @@ import {
   TAX_CLASSIFICATIONS,
   TYPE_BADGE,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
+  accountAllocationTotals,
   balanceSheet,
   cashFlowStatement,
   classificationDefaults,
+  createAccountAllocation,
   downloadImportTemplate,
   equityChangesStatement,
   exportWorkbook,
@@ -23,6 +25,7 @@ import {
   incomeStatement,
   inferStatementClassification,
   normalizeAccountClassification,
+  naturalAccountBalance,
   parseAmount,
   parseTrialBalanceFile,
   recommendedZakatClassification,
@@ -30,8 +33,10 @@ import {
   uid,
   validZakatClassification,
   statementClassificationsForType,
+  statementClassificationsForFamily,
   zakatClassificationsForType,
   type Account,
+  type AccountAllocation,
   type AccountType,
   type CashFlowLine,
   type CompanyProfile,
@@ -1076,6 +1081,7 @@ function TrialBalanceTab({
                       onUpdate(a.id, {
                         ...classificationDefaults(statementClass, "inferred"),
                         type,
+                        allocations: [],
                         mappingConfidence: "inferred",
                         zakatClass: validZakatClassification(type, zakatClass)
                           ? zakatClass
@@ -1222,6 +1228,7 @@ function TrialBalanceTab({
                         })
                       }
                     />
+                    <AllocationEditor account={normalized} onUpdate={onUpdate} />
                   </div>
                 )}
               </div>
@@ -1300,6 +1307,209 @@ function ClassificationSelect({
         ))}
       </select>
     </label>
+  );
+}
+
+function AllocationEditor({
+  account,
+  onUpdate,
+}: {
+  account: Account;
+  onUpdate: (id: string, patch: Partial<Account>) => void;
+}) {
+  const allocations = account.allocations ?? [];
+  const availableClasses = statementClassificationsForFamily(account.type);
+  const totals = accountAllocationTotals(account);
+  const setAllocations = (next: AccountAllocation[]) =>
+    onUpdate(account.id, { allocations: next, mappingSource: "manual" });
+  const updateAllocation = (id: string, patch: Partial<AccountAllocation>) =>
+    setAllocations(
+      allocations.map((allocation) =>
+        allocation.id === id ? { ...allocation, ...patch } : allocation,
+      ),
+    );
+
+  if (!allocations.length)
+    return (
+      <div className="col-span-2 rounded-xl border border-dashed border-indigo-200 bg-white/70 p-3 lg:col-span-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-slate-700">توزيع رصيد الحساب على عدة بنود</p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              استخدم التوزيع عند احتواء حساب واحد على جزء متداول وغير متداول، أو أكثر من معالجة
+              مالية أو زكوية.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const primary = account.statementClass!;
+              const secondary =
+                availableClasses.find(([statementClass]) => statementClass !== primary)?.[0] ??
+                primary;
+              setAllocations([
+                createAccountAllocation(
+                  primary,
+                  fmt(naturalAccountBalance(account)),
+                  fmt(naturalAccountBalance(account, true)),
+                  "الرصيد الأساسي",
+                ),
+                createAccountAllocation(secondary, "0.00", "0.00", "جزء إضافي"),
+              ]);
+            }}
+            className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+          >
+            تقسيم الرصيد
+          </button>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="col-span-2 rounded-xl border border-indigo-200 bg-white/80 p-3 lg:col-span-6">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-xs font-bold text-slate-800">شرائح توزيع الرصيد</p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            يجب أن يساوي مجموع الحالي والمقارن رصيد الحساب تمامًا قبل حفظ المشروع أو تصديره.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setAllocations([])}
+          className="text-[11px] font-bold text-slate-500 hover:text-bad"
+        >
+          إلغاء التقسيم
+        </button>
+      </div>
+
+      <div className="space-y-3">
+        {allocations.map((allocation, index) => {
+          const definition = STATEMENT_CLASSIFICATIONS[allocation.statementClass];
+          return (
+            <div
+              key={allocation.id}
+              className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50/80 p-2 md:grid-cols-[150px_minmax(260px,1fr)_130px_130px_minmax(230px,1fr)_36px]"
+            >
+              <label className="text-[10px] font-bold text-slate-500">
+                وصف الجزء
+                <input
+                  value={allocation.label}
+                  onChange={(event) =>
+                    updateAllocation(allocation.id, { label: event.target.value })
+                  }
+                  className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-800 outline-none"
+                />
+              </label>
+              <label className="text-[10px] font-bold text-slate-500">
+                بند القوائم
+                <select
+                  value={allocation.statementClass}
+                  onChange={(event) => {
+                    const statementClass = event.target.value as StatementClassification;
+                    const defaults = classificationDefaults(statementClass, "manual");
+                    updateAllocation(allocation.id, {
+                      statementClass,
+                      noteClass: defaults.noteClass,
+                      cashFlowClass: defaults.cashFlowClass,
+                      taxClass: defaults.taxClass,
+                      counterpartyClass: defaults.counterpartyClass,
+                      holdingPurpose: defaults.holdingPurpose,
+                      zakatClass: recommendedZakatClassification(statementClass),
+                    });
+                  }}
+                  className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 outline-none"
+                >
+                  {availableClasses.map(([key, item]) => (
+                    <option key={key} value={key}>
+                      {item.code} — {item.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1 block truncate font-normal text-slate-400">
+                  {definition.level1} ← {definition.level2} ← {definition.line}
+                </span>
+              </label>
+              <label className="text-[10px] font-bold text-slate-500">
+                الحالي
+                <span className="mt-1 block">
+                  <AmountInput
+                    value={allocation.amount}
+                    onChange={(amount) => updateAllocation(allocation.id, { amount })}
+                  />
+                </span>
+              </label>
+              <label className="text-[10px] font-bold text-slate-500">
+                المقارن
+                <span className="mt-1 block">
+                  <AmountInput
+                    value={allocation.priorAmount}
+                    onChange={(priorAmount) => updateAllocation(allocation.id, { priorAmount })}
+                  />
+                </span>
+              </label>
+              <label className="text-[10px] font-bold text-slate-500">
+                المعالجة الزكوية للجزء
+                <select
+                  value={allocation.zakatClass}
+                  onChange={(event) =>
+                    updateAllocation(allocation.id, {
+                      zakatClass: event.target.value as ZakatAccountClassification,
+                    })
+                  }
+                  className="mt-1 w-full rounded-md border border-indigo-100 bg-indigo-50 px-2 py-1.5 text-xs font-semibold text-indigo-900 outline-none"
+                >
+                  {zakatClassificationsForType(definition.accountType).map(
+                    ([key, classification]) => (
+                      <option key={key} value={key}>
+                        {classification.label} — مادة {classification.article}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+              <button
+                type="button"
+                aria-label={`حذف الجزء ${index + 1}`}
+                onClick={() =>
+                  setAllocations(allocations.filter((item) => item.id !== allocation.id))
+                }
+                className="self-end rounded-md px-2 py-2 text-slate-400 hover:text-bad"
+              >
+                ✕
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      <div
+        className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-[11px] font-bold ${
+          totals.balanced ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"
+        }`}
+      >
+        <span>
+          {totals.balanced
+            ? "التوزيع متطابق مع رصيد الحساب"
+            : "يوجد فرق غير موزع؛ سيبقى مؤقتًا في البند الأساسي ولن يسمح باعتماد المشروع"}
+        </span>
+        <span dir="ltr" className="font-mono">
+          فرق الحالي {fmt(totals.variance)} · فرق المقارن {fmt(totals.priorVariance)}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() =>
+          setAllocations([
+            ...allocations,
+            createAccountAllocation(account.statementClass!, "0.00", "0.00", "جزء إضافي"),
+          ])
+        }
+        className="mt-3 rounded-lg border border-dashed border-indigo-300 px-3 py-2 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50"
+      >
+        + إضافة جزء توزيع
+      </button>
+    </div>
   );
 }
 
@@ -3526,23 +3736,58 @@ function ZakatTab({
                       حساب المصدر
                       <select
                         value={row.accountId}
-                        onChange={(e) =>
-                          patch(row.id, { accountId: e.target.value, reviewed: false })
-                        }
+                        onChange={(e) => {
+                          const accountId = e.target.value;
+                          const sourceAccount = accounts.find(
+                            (account) => account.id === accountId,
+                          );
+                          patch(row.id, {
+                            accountId,
+                            allocationId: sourceAccount?.allocations?.[0]?.id ?? "",
+                            reviewed: false,
+                          });
+                        }}
                         className="mt-1 w-full rounded-lg border p-2"
                       >
                         <option value="">اختر حساباً</option>
                         {accounts.map((account) => (
                           <option key={account.id} value={account.id}>
                             {account.name || account.id} —{" "}
-                            {
-                              ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"]
-                                .label
-                            }
+                            {account.allocations?.length
+                              ? `موزع على ${account.allocations.length} أجزاء`
+                              : ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"]
+                                  .label}
                           </option>
                         ))}
                       </select>
                     </label>
+                    {(accounts.find((account) => account.id === row.accountId)?.allocations
+                      ?.length ?? 0) > 0 && (
+                      <label className="text-xs font-semibold">
+                        جزء التوزيع المصدر
+                        <select
+                          value={row.allocationId ?? ""}
+                          onChange={(event) =>
+                            patch(row.id, {
+                              allocationId: event.target.value,
+                              reviewed: false,
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg border border-indigo-200 bg-indigo-50 p-2"
+                        >
+                          <option value="">اختر الجزء المحدد</option>
+                          {(
+                            accounts.find((account) => account.id === row.accountId)?.allocations ??
+                            []
+                          ).map((allocation) => (
+                            <option key={allocation.id} value={allocation.id}>
+                              {allocation.label || "جزء غير مسمى"} — {allocation.amount} ر.س —{" "}
+                              {ZAKAT_ACCOUNT_CLASSIFICATIONS[allocation.zakatClass].label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <label className="text-xs font-semibold">
                       مرجع المستند وسبب المعالجة
                       <input
@@ -5205,7 +5450,7 @@ function ZakatTab({
                     </thead>
                     <tbody>
                       {paper.reconciliations.map((item) => (
-                        <tr key={item.accountId}>
+                        <tr key={`${item.accountId}-${item.allocationId || "account"}`}>
                           <td className="border p-2">{item.accountName}</td>
                           <td className="border p-2">{fmt(item.accountBalance)}</td>
                           <td className="border p-2">{fmt(item.allocated)}</td>

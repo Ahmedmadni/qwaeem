@@ -8,7 +8,10 @@ import {
   STATEMENT_CLASSIFICATIONS,
   TAX_CLASSIFICATIONS,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
+  accountAllocationTotals,
+  accountClassificationFamily,
   normalizeAccountClassification,
+  normalizeAccountAllocation,
   parseAmount,
   validStatementClassification,
   validZakatClassification,
@@ -45,7 +48,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 22;
+  schemaVersion: 23;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -55,6 +58,31 @@ export interface ProjectSnapshot {
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validAllocationRecord(value: unknown): boolean {
+  if (!record(value)) return false;
+  const statementClass = value["statementClass"];
+  return (
+    typeof value["id"] === "string" &&
+    typeof value["label"] === "string" &&
+    typeof statementClass === "string" &&
+    Object.hasOwn(STATEMENT_CLASSIFICATIONS, statementClass) &&
+    typeof value["amount"] === "string" &&
+    typeof value["priorAmount"] === "string" &&
+    typeof value["noteClass"] === "string" &&
+    Object.hasOwn(NOTE_CLASSIFICATIONS, value["noteClass"]) &&
+    typeof value["cashFlowClass"] === "string" &&
+    Object.hasOwn(CASH_FLOW_CLASSIFICATIONS, value["cashFlowClass"]) &&
+    typeof value["taxClass"] === "string" &&
+    Object.hasOwn(TAX_CLASSIFICATIONS, value["taxClass"]) &&
+    typeof value["counterpartyClass"] === "string" &&
+    Object.hasOwn(COUNTERPARTY_CLASSIFICATIONS, value["counterpartyClass"]) &&
+    typeof value["holdingPurpose"] === "string" &&
+    Object.hasOwn(HOLDING_PURPOSES, value["holdingPurpose"]) &&
+    typeof value["zakatClass"] === "string" &&
+    Object.hasOwn(ZAKAT_ACCOUNT_CLASSIFICATIONS, value["zakatClass"])
+  );
 }
 
 function validDate(value: unknown): value is string {
@@ -240,6 +268,33 @@ export function validateProject(company: CompanyProfile, accounts: Account[]): v
     if (account.priorDebit !== undefined) parseAmount(account.priorDebit);
     if (account.priorCredit !== undefined) parseAmount(account.priorCredit);
     if (account.openingBalance !== undefined) parseAmount(account.openingBalance);
+    if (account.allocations?.length) {
+      const allocationIds = new Set<string>();
+      account.allocations.forEach((rawAllocation, allocationIndex) => {
+        const allocation = normalizeAccountAllocation(rawAllocation);
+        if (!allocation.id || allocationIds.has(allocation.id))
+          throw new Error(
+            `معرّف توزيع مكرر أو فارغ في الحساب «${account.name}» عند السطر ${allocationIndex + 1}`,
+          );
+        allocationIds.add(allocation.id);
+        const targetType = STATEMENT_CLASSIFICATIONS[allocation.statementClass].accountType;
+        if (accountClassificationFamily(targetType) !== accountClassificationFamily(account.type))
+          throw new Error(
+            `بند التوزيع «${allocation.label || allocationIndex + 1}» في الحساب «${account.name}» لا ينتمي إلى عائلة الحساب المحاسبية`,
+          );
+        parseAmount(allocation.amount);
+        parseAmount(allocation.priorAmount);
+        if (!validZakatClassification(targetType, allocation.zakatClass))
+          throw new Error(
+            `التصنيف الزكوي لتوزيع «${allocation.label || allocationIndex + 1}» في الحساب «${account.name}» غير متوافق مع بند العرض`,
+          );
+      });
+      const totals = accountAllocationTotals(account);
+      if (!totals.balanced)
+        throw new Error(
+          `توزيع الحساب «${account.name}» لا يساوي رصيده: فرق الحالي ${totals.variance.toFixed(2)} وفرق المقارن ${totals.priorVariance.toFixed(2)}`,
+        );
+    }
   });
 }
 
@@ -256,9 +311,14 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   return {
-    schemaVersion: 22,
+    schemaVersion: 23,
     company: { ...company },
-    accounts: accounts.map((account) => normalizeAccountClassification({ ...account })),
+    accounts: accounts.map((account) => {
+      const normalized = normalizeAccountClassification({ ...account });
+      if (normalized.allocations)
+        normalized.allocations = normalized.allocations.map((allocation) => ({ ...allocation }));
+      return normalized;
+    }),
     zakatRows: normalizedRows.map((row) => ({
       ...row,
       ...(row.article60 ? { article60: { ...row.article60 } } : {}),
@@ -307,7 +367,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23].includes(
       value["schemaVersion"] as number,
     ) ||
     !record(value["company"]) ||
@@ -362,6 +422,9 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
             !Object.hasOwn(MAPPING_CONFIDENCE_LEVELS, a["mappingConfidence"]))) ||
         (a["mappingSource"] !== undefined &&
           !["default", "inferred", "imported", "manual"].includes(String(a["mappingSource"]))) ||
+        (a["allocations"] !== undefined &&
+          (!Array.isArray(a["allocations"]) ||
+            a["allocations"].some((allocation: unknown) => !validAllocationRecord(allocation)))) ||
         (a["zakatClass"] !== undefined &&
           (typeof a["zakatClass"] !== "string" ||
             !Object.hasOwn(ZAKAT_ACCOUNT_CLASSIFICATIONS, a["zakatClass"]))) ||
@@ -380,6 +443,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
         !Object.hasOwn(ZAKAT_RULES, row["rule"]) ||
         typeof row["amount"] !== "string" ||
         typeof row["accountId"] !== "string" ||
+        (row["allocationId"] !== undefined && typeof row["allocationId"] !== "string") ||
         typeof row["evidence"] !== "string" ||
         typeof row["reviewed"] !== "boolean" ||
         (row["profitType"] !== undefined &&
