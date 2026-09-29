@@ -4,6 +4,7 @@ import {
   DEFAULT_ACCOUNTS,
   DEFAULT_COMPANY,
   CASH_FLOW_CLASSIFICATIONS,
+  CASH_FLOW_ADJUSTMENT_CATEGORIES,
   COUNTERPARTY_CLASSIFICATIONS,
   HOLDING_PURPOSES,
   MAPPING_CONFIDENCE_LEVELS,
@@ -17,6 +18,7 @@ import {
   cashFlowStatement,
   classificationDefaults,
   createAccountAllocation,
+  createCashFlowAdjustment,
   downloadImportTemplate,
   equityChangesStatement,
   exportWorkbook,
@@ -39,6 +41,7 @@ import {
   type AccountAllocation,
   type AccountType,
   type CashFlowLine,
+  type CashFlowAdjustment,
   type CompanyProfile,
   type FinancialNote,
   type StatementLine,
@@ -267,6 +270,7 @@ export function QawaemDashboard() {
   const [company, setCompany] = useState<CompanyProfile>(DEFAULT_COMPANY);
   const [notes, setNotes] = useState<FinancialNote[]>([]);
   const [zakatRows, setZakatRows] = useState<ZakatWorkpaperRow[]>([]);
+  const [cashFlowAdjustments, setCashFlowAdjustments] = useState<CashFlowAdjustment[]>([]);
   const [zakatProfile, setZakatProfile] = useState<ZakatProfile>(DEFAULT_ZAKAT_PROFILE);
   const [zakatCertification, setZakatCertification] = useState<ZakatCertification>(
     DEFAULT_ZAKAT_CERTIFICATION,
@@ -283,7 +287,10 @@ export function QawaemDashboard() {
   const is = useMemo(() => incomeStatement(accounts), [accounts]);
   const bs = useMemo(() => balanceSheet(accounts), [accounts]);
   const equityChanges = useMemo(() => equityChangesStatement(accounts), [accounts]);
-  const cashFlow = useMemo(() => cashFlowStatement(accounts), [accounts]);
+  const cashFlow = useMemo(
+    () => cashFlowStatement(accounts, cashFlowAdjustments),
+    [accounts, cashFlowAdjustments],
+  );
   const zakatPaper = useMemo(() => {
     try {
       return zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
@@ -334,6 +341,7 @@ export function QawaemDashboard() {
       validateProject(company, imported);
       setAccounts(imported);
       setZakatRows([]);
+      setCashFlowAdjustments([]);
       setZakatCertification(DEFAULT_ZAKAT_CERTIFICATION);
       setNotes([]);
       setTab("trial");
@@ -351,6 +359,7 @@ export function QawaemDashboard() {
         zakatRows,
         zakatProfile,
         zakatCertification,
+        cashFlowAdjustments,
       );
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }),
@@ -375,6 +384,7 @@ export function QawaemDashboard() {
       setZakatRows(snapshot.zakatRows);
       setZakatProfile(snapshot.zakatProfile);
       setZakatCertification(snapshot.zakatCertification);
+      setCashFlowAdjustments(snapshot.cashFlowAdjustments);
       setNotes([]);
       setTab("trial");
       setMsg({ kind: "ok", text: "فُتح ملف المشروع؛ راجع الأرصدة قبل التصدير" });
@@ -424,7 +434,15 @@ export function QawaemDashboard() {
 
   const doExcel = () => {
     if (!canExport()) return;
-    exportWorkbook(accounts, company, notes, zakatRows, zakatProfile, zakatCertification);
+    exportWorkbook(
+      accounts,
+      company,
+      notes,
+      zakatRows,
+      zakatProfile,
+      zakatCertification,
+      cashFlowAdjustments,
+    );
     setMsg({ kind: "ok", text: "تم تصدير ملف Excel" });
   };
 
@@ -460,6 +478,7 @@ export function QawaemDashboard() {
           zakatProfile={zakatProfile}
           zakatCertification={zakatCertification}
           zakatDue={zakatPaper?.zakatDue ?? null}
+          cashFlowAdjustments={cashFlowAdjustments}
           zakatSummary={
             zakatPaper
               ? {
@@ -652,7 +671,13 @@ export function QawaemDashboard() {
         {tab === "income" && <IncomeTab is={is} />}
         {tab === "balance" && <BalanceTab bs={bs} />}
         {tab === "equity" && <EquityChangesTab statement={equityChanges} />}
-        {tab === "cashflow" && <CashFlowTab statement={cashFlow} />}
+        {tab === "cashflow" && (
+          <CashFlowTab
+            statement={cashFlow}
+            adjustments={cashFlowAdjustments}
+            onChange={setCashFlowAdjustments}
+          />
+        )}
         {tab === "zakat" && (
           <ZakatTab
             company={company}
@@ -1725,7 +1750,21 @@ function EquityChangesTab({ statement }: { statement: ReturnType<typeof equityCh
 const cashFlowRows = (lines: CashFlowLine[]) =>
   lines.map((line) => <Row key={line.id} name={line.name} amount={line.amount} />);
 
-function CashFlowTab({ statement }: { statement: ReturnType<typeof cashFlowStatement> }) {
+function CashFlowTab({
+  statement,
+  adjustments,
+  onChange,
+}: {
+  statement: ReturnType<typeof cashFlowStatement>;
+  adjustments: CashFlowAdjustment[];
+  onChange: (adjustments: CashFlowAdjustment[]) => void;
+}) {
+  const patchAdjustment = (id: string, changes: Partial<CashFlowAdjustment>) =>
+    onChange(
+      adjustments.map((adjustment) =>
+        adjustment.id === id ? { ...adjustment, ...changes } : adjustment,
+      ),
+    );
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
       <div className="lg:col-span-2">
@@ -1797,6 +1836,115 @@ function CashFlowTab({ statement }: { statement: ReturnType<typeof cashFlowState
               تمت مطابقة القائمة مع حركة النقد، ولا توجد ملاحظات تصنيف مانعة.
             </p>
           )}
+        </Card>
+      </div>
+      <div className="lg:col-span-3">
+        <Card title="سجل تسويات التدفقات النقدية" badge={`${adjustments.length} تسوية يدوية`}>
+          <p className="mb-3 text-xs leading-6 text-slate-600">
+            استخدم موجب للتدفق الداخل أو الإضافة لصافي الربح، وسالب للتدفق الخارج. لا تعتمد التسوية
+            في حالة القائمة إلا بعد إدخال مرجع المستند واعتماد المراجع.
+          </p>
+          {adjustments.length ? (
+            <div className="space-y-2">
+              {adjustments.map((adjustment, index) => (
+                <div
+                  key={adjustment.id}
+                  className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-3 md:grid-cols-[220px_minmax(240px,1fr)_140px_minmax(220px,1fr)_120px_36px]"
+                >
+                  <label className="text-[11px] font-bold text-slate-600">
+                    نوع التسوية
+                    <select
+                      value={adjustment.category}
+                      onChange={(event) =>
+                        patchAdjustment(adjustment.id, {
+                          category: event.target.value as CashFlowAdjustment["category"],
+                          reviewed: false,
+                        })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-xs"
+                    >
+                      {Object.entries(CASH_FLOW_ADJUSTMENT_CATEGORIES).map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-[11px] font-bold text-slate-600">
+                    البيان
+                    <input
+                      value={adjustment.description}
+                      onChange={(event) =>
+                        patchAdjustment(adjustment.id, {
+                          description: event.target.value,
+                          reviewed: false,
+                        })
+                      }
+                      placeholder="مثال: شراء آلات مدفوع نقداً"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-xs"
+                    />
+                  </label>
+                  <label className="text-[11px] font-bold text-slate-600">
+                    المبلغ
+                    <span className="mt-1 block">
+                      <AmountInput
+                        value={adjustment.amount}
+                        onChange={(amount) =>
+                          patchAdjustment(adjustment.id, { amount, reviewed: false })
+                        }
+                      />
+                    </span>
+                  </label>
+                  <label className="text-[11px] font-bold text-slate-600">
+                    مرجع المستند
+                    <input
+                      value={adjustment.evidence}
+                      onChange={(event) =>
+                        patchAdjustment(adjustment.id, {
+                          evidence: event.target.value,
+                          reviewed: false,
+                        })
+                      }
+                      placeholder="رقم القيد/كشف البنك/العقد"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-xs"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 self-end rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={adjustment.reviewed}
+                      onChange={(event) =>
+                        patchAdjustment(adjustment.id, { reviewed: event.target.checked })
+                      }
+                    />
+                    راجعها المختص
+                  </label>
+                  <button
+                    type="button"
+                    aria-label={`حذف تسوية التدفق ${index + 1}`}
+                    onClick={() =>
+                      onChange(adjustments.filter((item) => item.id !== adjustment.id))
+                    }
+                    className="self-end rounded-lg px-2 py-2 text-slate-400 hover:text-bad"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+              لا توجد تسويات يدوية. أضفها فقط للحركات التي لا يمكن اشتقاقها بدقة من ميزاني المراجعة
+              الحالي والمقارن.
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => onChange([...adjustments, createCashFlowAdjustment()])}
+            className="mt-3 rounded-lg border border-dashed border-brand/40 px-4 py-2 text-xs font-bold text-brand hover:bg-brand/5"
+          >
+            + إضافة تسوية تدفق
+          </button>
         </Card>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { forwardRef } from "react";
 import {
+  CASH_FLOW_ADJUSTMENT_CATEGORIES,
   STATEMENT_CLASSIFICATIONS,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
   accountAllocationTotals,
@@ -14,6 +15,7 @@ import {
   resolveStatementClassification,
   trialBalanceTotals,
   type Account,
+  type CashFlowAdjustment,
   type CompanyProfile,
   type FinancialNote,
 } from "@/lib/accounting";
@@ -305,10 +307,21 @@ export const StatementsPrint = forwardRef<
     zakatProfile: ZakatProfile;
     zakatCertification: ZakatCertification;
     zakatDue: number | null;
+    cashFlowAdjustments: CashFlowAdjustment[];
     zakatSummary?: ZakatPrintSummary | null;
   }
 >(function StatementsPrint(
-  { accounts, company, notes, zakatRows, zakatProfile, zakatCertification, zakatDue, zakatSummary },
+  {
+    accounts,
+    company,
+    notes,
+    zakatRows,
+    zakatProfile,
+    zakatCertification,
+    zakatDue,
+    cashFlowAdjustments,
+    zakatSummary,
+  },
   ref,
 ) {
   const exportAccounts = completeStatementAccounts(accounts);
@@ -316,7 +329,7 @@ export const StatementsPrint = forwardRef<
   const income = incomeStatement(exportAccounts);
   const position = balanceSheet(exportAccounts);
   const equityChanges = equityChangesStatement(exportAccounts);
-  const cashFlow = cashFlowStatement(exportAccounts);
+  const cashFlow = cashFlowStatement(exportAccounts, cashFlowAdjustments);
   const allocatedAccounts = exportAccounts.filter((account) => account.allocations?.length);
   const prior = (lines: Array<{ priorAmount: number }>) =>
     lines.reduce((total, line) => total + line.priorAmount, 0);
@@ -774,6 +787,34 @@ export const StatementsPrint = forwardRef<
           </div>
         )}
       </section>
+
+      {cashFlowAdjustments.length > 0 && (
+        <section className="print-page" style={page}>
+          <h2 style={h2}>سجل تسويات التدفقات النقدية</h2>
+          <table style={table}>
+            <thead>
+              <tr>
+                <th style={th}>النوع</th>
+                <th style={th}>البيان</th>
+                <th style={th}>المبلغ</th>
+                <th style={th}>مرجع المستند</th>
+                <th style={th}>المراجعة</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cashFlowAdjustments.map((adjustment) => (
+                <tr key={adjustment.id}>
+                  <td style={td}>{CASH_FLOW_ADJUSTMENT_CATEGORIES[adjustment.category]}</td>
+                  <td style={td}>{adjustment.description || "—"}</td>
+                  <td style={num}>{fmt(parseAmount(adjustment.amount))}</td>
+                  <td style={td}>{adjustment.evidence || "—"}</td>
+                  <td style={td}>{adjustment.reviewed ? "راجعه المختص" : "غير مراجع"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <section className="print-page" style={page}>
         <h2 style={h2}>الإقرار وورقة العمل الزكوية</h2>
