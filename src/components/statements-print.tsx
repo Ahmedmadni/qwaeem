@@ -2,12 +2,14 @@ import { forwardRef } from "react";
 import {
   STATEMENT_CLASSIFICATIONS,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
+  accountAllocationTotals,
   balanceSheet,
   cashFlowStatement,
   completeStatementAccounts,
   equityChangesStatement,
   fmt,
   incomeStatement,
+  normalizeAccountAllocation,
   parseAmount,
   resolveStatementClassification,
   trialBalanceTotals,
@@ -315,6 +317,7 @@ export const StatementsPrint = forwardRef<
   const position = balanceSheet(exportAccounts);
   const equityChanges = equityChangesStatement(exportAccounts);
   const cashFlow = cashFlowStatement(exportAccounts);
+  const allocatedAccounts = exportAccounts.filter((account) => account.allocations?.length);
   const prior = (lines: Array<{ priorAmount: number }>) =>
     lines.reduce((total, line) => total + line.priorAmount, 0);
   const priorRevenue = prior(income.revenues);
@@ -444,6 +447,59 @@ export const StatementsPrint = forwardRef<
           </tbody>
         </table>
       </section>
+
+      {allocatedAccounts.length > 0 && (
+        <section className="print-page" style={page}>
+          <h2 style={h2}>دليل توزيع أرصدة الحسابات</h2>
+          <p style={{ fontSize: 11, color: "#475569", margin: "0 0 12px" }}>
+            يوضح هذا السجل الأجزاء التي وزع عليها الحساب الواحد لأغراض العرض والإيضاحات والمعالجة
+            الزكوية.
+          </p>
+          <table style={table}>
+            <thead>
+              <tr>
+                <th style={th}>الحساب</th>
+                <th style={th}>وصف الجزء</th>
+                <th style={th}>بند القوائم</th>
+                <th style={th}>الحالي</th>
+                <th style={th}>المقارن</th>
+                <th style={th}>المعالجة الزكوية</th>
+                <th style={th}>المطابقة</th>
+              </tr>
+            </thead>
+            <tbody>
+              {allocatedAccounts.flatMap((account) => {
+                const totals = accountAllocationTotals(account);
+                return (account.allocations ?? []).map((rawAllocation) => {
+                  const allocation = normalizeAccountAllocation(rawAllocation);
+                  const definition = STATEMENT_CLASSIFICATIONS[allocation.statementClass];
+                  const zakat = ZAKAT_ACCOUNT_CLASSIFICATIONS[allocation.zakatClass];
+                  return (
+                    <tr key={`${account.id}-${allocation.id}`}>
+                      <td style={td}>
+                        {account.code ? `${account.code} — ` : ""}
+                        {account.name}
+                      </td>
+                      <td style={td}>{allocation.label || "—"}</td>
+                      <td style={td}>{definition.line}</td>
+                      <td style={num}>{fmt(parseAmount(allocation.amount))}</td>
+                      <td style={num}>{fmt(parseAmount(allocation.priorAmount))}</td>
+                      <td style={td}>
+                        {zakat.label} — {zakat.article}
+                      </td>
+                      <td style={td}>
+                        {totals.balanced
+                          ? "متطابق"
+                          : `فرق ${fmt(totals.variance)} / ${fmt(totals.priorVariance)}`}
+                      </td>
+                    </tr>
+                  );
+                });
+              })}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <section className="print-page" style={page}>
         <h2 style={h2}>قائمة الدخل</h2>
@@ -1086,6 +1142,10 @@ export const StatementsPrint = forwardRef<
         ) : (
           zakatRows.map((row, index) => {
             const details = detailObject(row);
+            const sourceAccount = accounts.find((account) => account.id === row.accountId);
+            const sourceAllocation = sourceAccount?.allocations?.find(
+              (allocation) => allocation.id === row.allocationId,
+            );
             return (
               <div key={row.id} style={{ marginBottom: 16, pageBreakInside: "avoid" }}>
                 <table style={table}>
@@ -1099,8 +1159,9 @@ export const StatementsPrint = forwardRef<
                     <tr>
                       <td style={strongTd}>الحساب</td>
                       <td style={td}>
-                        {accounts.find((account) => account.id === row.accountId)?.name ||
-                          "حساب غير معروف"}
+                        {sourceAccount
+                          ? `${sourceAccount.name}${sourceAllocation ? ` — ${sourceAllocation.label || "جزء توزيع"}` : ""}`
+                          : "حساب غير معروف"}
                       </td>
                     </tr>
                     <tr>

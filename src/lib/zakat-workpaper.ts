@@ -1,5 +1,6 @@
 import {
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
+  accountPresentationSlices,
   balanceSheet,
   creditBalance,
   debitBalance,
@@ -1152,6 +1153,8 @@ export interface ZakatWorkpaperRow {
   rule: ZakatRule;
   amount: string;
   accountId: string;
+  /** معرّف شريحة التوزيع عند تقسيم الحساب الواحد على أكثر من معالجة. */
+  allocationId?: string;
   evidence: string;
   reviewed: boolean;
   profitType?: ZakatProfitAdjustment;
@@ -1997,10 +2000,11 @@ export function filingComplianceAssessment(
       : initialDeadline;
   const unclassifiedAccounts =
     context.method === "accounts"
-      ? accounts.filter(
-          (account) =>
-            Math.abs(parseAmount(account.debit) - parseAmount(account.credit)) >= 0.005 &&
-            (!account.zakatClass || account.zakatClass === "unclassified"),
+      ? accountPresentationSlices(accounts).filter(
+          (slice) =>
+            !slice.isRemainder &&
+            Math.abs(slice.amount) >= 0.005 &&
+            slice.zakatClass === "unclassified",
         )
       : [];
   const checks = [
@@ -2137,6 +2141,9 @@ export function zakatWorkpaper(
   const trial = trialBalanceTotals(accounts);
   const accountIds = new Set(accounts.map((a) => a.id));
   const allocated = new Map<string, number>();
+  const presentationSlices = accountPresentationSlices(accounts).filter(
+    (slice) => !slice.isRemainder,
+  );
   const equityCents = Math.round(assets.totalEquity * 100);
   const bookResultCents = Math.round(income.netIncome * 100);
   let additionCents = 0;
@@ -2212,32 +2219,33 @@ export function zakatWorkpaper(
       "سجل الاستبعادات البينية للتدقيق فقط؛ يفترض أن أرصدة ميزان المراجعة الموحد تعكس هذه القيود ولا يعاد تطبيقها على الوعاء",
     );
   if (profile.method === "accounts")
-    accounts.forEach((account) => {
-      const hasBalance =
-        Math.abs(parseAmount(account.debit) - parseAmount(account.credit)) >= 0.005;
-      if (hasBalance && (!account.zakatClass || account.zakatClass === "unclassified"))
-        warnings.push(`الحساب «${account.name}» له رصيد ولم يحدد له تصنيف زكوي تفصيلي`);
-      if (
-        hasBalance &&
-        (account.zakatClass === "relatedPartyReceivable" ||
-          account.zakatClass === "relatedPartyPayable" ||
-          account.zakatClass === "partnerLoan")
-      )
-        warnings.push(
-          `الحساب «${account.name}» مرتبط بطرف ذي علاقة؛ يلزم توثيق العلاقة وتعليمات التسعير`,
-        );
-      if (
-        hasBalance &&
-        (account.zakatClass === "inventoryForUse" ||
-          account.zakatClass === "rawMaterialsNotFinal" ||
-          account.zakatClass === "employeeHousingLoan" ||
-          account.zakatClass === "statutoryDeposit" ||
-          account.zakatClass === "sukukBond")
-      )
-        warnings.push(
-          `الحساب «${account.name}» ذو تصنيف قد يؤثر في الحسم؛ اربطه بفحص زكوي ومستند مؤيد`,
-        );
-    });
+    accountPresentationSlices(accounts)
+      .filter((slice) => !slice.isRemainder)
+      .forEach((slice) => {
+        const hasBalance = Math.abs(slice.amount) >= 0.005;
+        if (hasBalance && slice.zakatClass === "unclassified")
+          warnings.push(`البند «${slice.name}» له رصيد ولم يحدد له تصنيف زكوي تفصيلي`);
+        if (
+          hasBalance &&
+          (slice.zakatClass === "relatedPartyReceivable" ||
+            slice.zakatClass === "relatedPartyPayable" ||
+            slice.zakatClass === "partnerLoan")
+        )
+          warnings.push(
+            `البند «${slice.name}» مرتبط بطرف ذي علاقة؛ يلزم توثيق العلاقة وتعليمات التسعير`,
+          );
+        if (
+          hasBalance &&
+          (slice.zakatClass === "inventoryForUse" ||
+            slice.zakatClass === "rawMaterialsNotFinal" ||
+            slice.zakatClass === "employeeHousingLoan" ||
+            slice.zakatClass === "statutoryDeposit" ||
+            slice.zakatClass === "sukukBond")
+        )
+          warnings.push(
+            `البند «${slice.name}» ذو تصنيف قد يؤثر في الحسم؛ اربطه بفحص زكوي ومستند مؤيد`,
+          );
+      });
   const seen = new Set<string>();
   calculationRows.forEach((row, index) => {
     const issueStart = issues.length;
@@ -2445,68 +2453,81 @@ export function zakatWorkpaper(
       issues.push(`البند ${index + 1}: اربطه بحساب موجود في ميزان المراجعة`);
     const account = accounts.find((a) => a.id === row.accountId);
     if (account) {
-      if (!account.zakatClass || account.zakatClass === "unclassified")
+      const sourceSlices = presentationSlices.filter((slice) => slice.accountId === account.id);
+      const sourceSlice = row.allocationId
+        ? sourceSlices.find((slice) => slice.id === row.allocationId)
+        : account.allocations?.length
+          ? undefined
+          : sourceSlices[0];
+      const sourceType = sourceSlice?.type ?? account.type;
+      if (account.allocations?.length && !row.allocationId)
+        issues.push(`البند ${index + 1}: اختر جزء التوزيع المحدد من حساب المصدر`);
+      if (row.allocationId && !sourceSlice)
+        issues.push(`البند ${index + 1}: جزء توزيع حساب المصدر غير موجود`);
+      if (!sourceSlice || sourceSlice.zakatClass === "unclassified")
         warnings.push(`البند ${index + 1}: يفضّل استكمال التصنيف الزكوي التفصيلي لحساب المصدر`);
       if (
         (row.rule === "liability" || row.rule === "provision" || row.rule === "equityEquivalent") &&
-        !isLiabilityType(account.type)
+        !isLiabilityType(sourceType)
       )
         issues.push(`البند ${index + 1}: حساب المصدر ليس التزاماً`);
-      if (row.rule === "equityTreatment" && account.type !== "equity")
+      if (row.rule === "equityTreatment" && sourceType !== "equity")
         issues.push(`البند ${index + 1}: حساب معالجة المواد 37–41 ليس ضمن حقوق الملكية`);
       if (row.rule === "liability" && row.liabilityAddition) {
         const expectedType = liabilityAdditionAssessment(row.liabilityAddition).expectedAccountType;
-        if (account.type !== expectedType)
+        if (sourceType !== expectedType)
           issues.push(
             `البند ${index + 1}: تصنيف حساب الالتزام لا يطابق ${expectedType === "currentLiability" ? "الحالة المتداولة" : "الحالة غير المتداولة"} المختارة`,
           );
       }
       if (
         (row.rule === "fixedAsset" || row.rule === "intangible") &&
-        account.type !== "nonCurrentAsset"
+        sourceType !== "nonCurrentAsset"
       )
         issues.push(`البند ${index + 1}: حساب المصدر ليس أصلاً غير متداول`);
-      if (row.rule === "investment" && !isAssetType(account.type))
+      if (row.rule === "investment" && !isAssetType(sourceType))
         issues.push(`البند ${index + 1}: حساب الاستثمار ليس أصلاً`);
-      if (row.rule === "investment" && account.type !== "nonCurrentAsset")
+      if (row.rule === "investment" && sourceType !== "nonCurrentAsset")
         issues.push(`البند ${index + 1}: الاستثمار المحسوم يجب أن يكون مصنفاً غير متداول`);
-      if (row.rule === "receivable" && !isAssetType(account.type))
+      if (row.rule === "receivable" && !isAssetType(sourceType))
         issues.push(`البند ${index + 1}: حساب الرصيد المدين ليس أصلاً`);
-      if (row.rule === "specialAsset" && !isAssetType(account.type))
+      if (row.rule === "specialAsset" && !isAssetType(sourceType))
         issues.push(`البند ${index + 1}: حساب الأصل الخاص ليس أصلاً`);
       if (
         row.rule === "receivable" &&
         row.receivableDeduction?.category === "governmentOverdue" &&
-        account.type !== "currentAsset"
+        sourceType !== "currentAsset"
       )
         issues.push(`البند ${index + 1}: المستحق الحكومي المتأخر يجب أن يصنف أصلاً متداولاً`);
       if (
         row.rule === "specialAsset" &&
         (row.specialAssetDeduction?.category === "biologicalAsset" ||
           row.specialAssetDeduction?.category === "employeeHousing") &&
-        account.type !== "nonCurrentAsset"
+        sourceType !== "nonCurrentAsset"
       )
         issues.push(`البند ${index + 1}: فئة الأصل الخاص المختارة يجب أن تصنف غير متداولة`);
       if (
         row.rule === "specialAsset" &&
         row.specialAssetDeduction?.category === "rawMaterials" &&
-        account.type !== "currentAsset"
+        sourceType !== "currentAsset"
       )
         issues.push(`البند ${index + 1}: المواد الخام المحسومة يجب أن تصنف أصلاً متداولاً`);
       if (
         row.rule === "profit" &&
-        (isAssetType(account.type) || isLiabilityType(account.type) || account.type === "equity")
+        (isAssetType(sourceType) || isLiabilityType(sourceType) || sourceType === "equity")
       )
         issues.push(`البند ${index + 1}: تسوية نتيجة النشاط مرتبطة بحساب مركز مالي`);
-      if (row.rule !== "profit" && row.rule !== "equityTreatment")
-        allocated.set(account.id, (allocated.get(account.id) ?? 0) + amount);
-      if (rule.kind === "deduction" && account.type === "nonCurrentAsset")
+      if (row.rule !== "profit" && row.rule !== "equityTreatment") {
+        const sourceKey = JSON.stringify([account.id, row.allocationId || ""]);
+        allocated.set(sourceKey, (allocated.get(sourceKey) ?? 0) + amount);
+      }
+      if (rule.kind === "deduction" && sourceType === "nonCurrentAsset")
         nonCurrentDeductionCents += amount;
-      if (rule.kind === "deduction" && account.type === "currentAsset")
+      if (rule.kind === "deduction" && sourceType === "currentAsset")
         currentDeductionCents += amount;
       if (
         (row.rule === "provision" || row.rule === "equityEquivalent") &&
-        account.type === "nonCurrentLiability"
+        sourceType === "nonCurrentLiability"
       )
         equityEquivalentLiabilityCents += amount;
     }
@@ -2514,33 +2535,46 @@ export function zakatWorkpaper(
     if (!row.reviewed) issues.push(`البند ${index + 1}: لم يراجعه المختص`);
     rowAuditIssues.set(row.id, issues.slice(issueStart));
   });
-  const reconciliations = [...allocated].map(([accountId, amount]) => {
+  const reconciliations = [...allocated].map(([sourceKey, amount]) => {
+    const [accountId, allocationId] = JSON.parse(sourceKey) as [string, string];
     const account = accounts.find((a) => a.id === accountId)!;
+    const allocation = allocationId
+      ? presentationSlices.find(
+          (slice) => slice.accountId === accountId && slice.id === allocationId,
+        )
+      : undefined;
     const balance = Math.round(
-      (isAssetType(account.type) ? debitBalance(account) : creditBalance(account)) * 100,
+      (allocation
+        ? allocation.amount
+        : isAssetType(account.type)
+          ? debitBalance(account)
+          : creditBalance(account)) * 100,
     );
     if (amount > balance)
-      issues.push(`الحساب «${account.name}»: مجموع البنود المرتبطة يتجاوز رصيده في المركز المالي`);
+      issues.push(
+        `المصدر «${allocation?.name ?? account.name}»: مجموع البنود المرتبطة يتجاوز رصيده في المركز المالي`,
+      );
     return {
       accountId,
-      accountName: account.name,
+      allocationId,
+      accountName: allocation?.name ?? account.name,
       accountBalance: balance / 100,
       allocated: amount / 100,
       difference: (balance - amount) / 100,
     };
   });
-  const totalNonCurrentAssetsCents = accounts
-    .filter((account) => account.type === "nonCurrentAsset")
-    .reduce((total, account) => total + Math.round(debitBalance(account) * 100), 0);
-  const totalNonCurrentLiabilitiesCents = accounts
-    .filter((account) => account.type === "nonCurrentLiability")
-    .reduce((total, account) => total + Math.round(creditBalance(account) * 100), 0);
-  const totalCurrentAssetsCents = accounts
-    .filter((account) => account.type === "currentAsset")
-    .reduce((total, account) => total + Math.round(debitBalance(account) * 100), 0);
-  const totalCurrentLiabilitiesCents = accounts
-    .filter((account) => account.type === "currentLiability")
-    .reduce((total, account) => total + Math.round(creditBalance(account) * 100), 0);
+  const totalNonCurrentAssetsCents = presentationSlices
+    .filter((slice) => slice.type === "nonCurrentAsset")
+    .reduce((total, slice) => total + Math.round(slice.amount * 100), 0);
+  const totalNonCurrentLiabilitiesCents = presentationSlices
+    .filter((slice) => slice.type === "nonCurrentLiability")
+    .reduce((total, slice) => total + Math.round(slice.amount * 100), 0);
+  const totalCurrentAssetsCents = presentationSlices
+    .filter((slice) => slice.type === "currentAsset")
+    .reduce((total, slice) => total + Math.round(slice.amount * 100), 0);
+  const totalCurrentLiabilitiesCents = presentationSlices
+    .filter((slice) => slice.type === "currentLiability")
+    .reduce((total, slice) => total + Math.round(slice.amount * 100), 0);
   const eligibleNonCurrentDeductionsCents = Math.min(
     nonCurrentDeductionCents,
     totalNonCurrentAssetsCents,
@@ -2672,6 +2706,11 @@ export function zakatWorkpaper(
       item.replace(new RegExp(`^البند ${index + 1}:\\s*`), ""),
     );
     const account = accounts.find((item) => item.id === row.accountId);
+    const auditSource = row.allocationId
+      ? presentationSlices.find(
+          (slice) => slice.accountId === row.accountId && slice.id === row.allocationId,
+        )
+      : undefined;
     const status: ZakatAuditStatus = missingRequirements.length ? "incomplete" : "accepted";
     return {
       rowId: row.id,
@@ -2685,10 +2724,19 @@ export function zakatWorkpaper(
           ? ZAKAT_PROFIT_ADJUSTMENTS[row.profitType ?? "legacy"].article
           : rule.article,
       accountId: row.accountId,
-      accountName: account?.name ?? "حساب غير معروف",
-      zakatClassification: account
-        ? ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"].label
-        : "غير مرتبط",
+      accountName: auditSource?.name ?? account?.name ?? "حساب غير معروف",
+      zakatClassification: auditSource
+        ? ZAKAT_ACCOUNT_CLASSIFICATIONS[auditSource.zakatClass].label
+        : account
+          ? [
+              ...new Set(
+                accountPresentationSlices([account])
+                  .filter((slice) => !slice.isRemainder && Math.abs(slice.amount) >= 0.005)
+                  .map((slice) => ZAKAT_ACCOUNT_CLASSIFICATIONS[slice.zakatClass].label),
+              ),
+            ].join("، ") ||
+            ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"].label
+          : "غير مرتبط",
       treatment: rule.kind,
       amount: amountCents / 100,
       proposedImpact: proposedImpactCents / 100,
