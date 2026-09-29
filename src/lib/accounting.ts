@@ -1189,6 +1189,38 @@ export interface CashFlowLine {
   amount: number;
 }
 
+export const CASH_FLOW_ADJUSTMENT_CATEGORIES = {
+  nonCash: "تسوية بند غير نقدي",
+  operating: "تسوية نشاط تشغيلي",
+  investing: "تدفق نشاط استثماري",
+  financing: "تدفق نشاط تمويلي",
+} as const;
+
+export type CashFlowAdjustmentCategory = keyof typeof CASH_FLOW_ADJUSTMENT_CATEGORIES;
+
+export interface CashFlowAdjustment {
+  id: string;
+  category: CashFlowAdjustmentCategory;
+  description: string;
+  /** موجب للتدفق الداخل أو الإضافة، وسالب للتدفق الخارج أو العكس. */
+  amount: string;
+  evidence: string;
+  reviewed: boolean;
+}
+
+export function createCashFlowAdjustment(
+  category: CashFlowAdjustmentCategory = "investing",
+): CashFlowAdjustment {
+  return {
+    id: uid(),
+    category,
+    description: "",
+    amount: "0.00",
+    evidence: "",
+    reviewed: false,
+  };
+}
+
 export interface CashFlowStatement {
   netIncome: number;
   nonCashAdjustments: CashFlowLine[];
@@ -1261,14 +1293,37 @@ function cashFlowCategoryLines(
  * حالي ومقارن وتصنيف التدفق لكل حساب، وتبقى مسودة إلى أن يتصالح صافي الحركة
  * مع النقد وما في حكمه وتراجع الحركات غير النقدية والاستبعادات.
  */
-export function cashFlowStatement(accounts: Account[]): CashFlowStatement {
+export function cashFlowStatement(
+  accounts: Account[],
+  adjustments: CashFlowAdjustment[] = [],
+): CashFlowStatement {
   const normalized = accounts.map(normalizeAccountClassification);
   const slices = accountPresentationSlices(normalized);
   const income = incomeStatement(normalized);
-  const nonCashAdjustments = cashFlowCategoryLines(slices, "nonCash", EXPENSE_TYPES);
-  const workingCapitalChanges = cashFlowCategoryLines(slices, "operating", BALANCE_SHEET_TYPES);
-  const investingActivities = cashFlowCategoryLines(slices, "investing", BALANCE_SHEET_TYPES);
-  const financingActivities = cashFlowCategoryLines(slices, "financing", BALANCE_SHEET_TYPES);
+  const manualLines = (category: CashFlowAdjustmentCategory): CashFlowLine[] =>
+    adjustments
+      .filter((adjustment) => adjustment.category === category)
+      .map((adjustment) => ({
+        id: `cash-flow-adjustment-${adjustment.id}`,
+        name: adjustment.description || "تسوية يدوية غير مسماة",
+        amount: parseAmount(adjustment.amount),
+      }));
+  const nonCashAdjustments = [
+    ...cashFlowCategoryLines(slices, "nonCash", EXPENSE_TYPES),
+    ...manualLines("nonCash"),
+  ];
+  const workingCapitalChanges = [
+    ...cashFlowCategoryLines(slices, "operating", BALANCE_SHEET_TYPES),
+    ...manualLines("operating"),
+  ];
+  const investingActivities = [
+    ...cashFlowCategoryLines(slices, "investing", BALANCE_SHEET_TYPES),
+    ...manualLines("investing"),
+  ];
+  const financingActivities = [
+    ...cashFlowCategoryLines(slices, "financing", BALANCE_SHEET_TYPES),
+    ...manualLines("financing"),
+  ];
   const total = (lines: CashFlowLine[]) => lines.reduce((sum, line) => sum + line.amount, 0);
   const totalNonCashAdjustments = total(nonCashAdjustments);
   const totalWorkingCapitalChanges = total(workingCapitalChanges);
@@ -1297,6 +1352,11 @@ export function cashFlowStatement(accounts: Account[]): CashFlowStatement {
     issues.push(
       `يلزم مراجعة تصنيف التدفق للحسابات: ${reviewRequired.map((account) => account.name).join("، ")}`,
     );
+  adjustments.forEach((adjustment, index) => {
+    if (!adjustment.description.trim()) issues.push(`تسوية التدفق ${index + 1}: الوصف مطلوب`);
+    if (!adjustment.evidence.trim()) issues.push(`تسوية التدفق ${index + 1}: مرجع المستند مطلوب`);
+    if (!adjustment.reviewed) issues.push(`تسوية التدفق ${index + 1}: لم يراجعها المختص`);
+  });
   if (!isZero(reconciliationVariance))
     issues.push(
       `صافي التدفقات لا يتصالح مع حركة النقد بفارق ${fmt(reconciliationVariance)} ر.س؛ راجع الحركات غير النقدية وعمليات شراء/استبعاد الأصول والتمويلات`,
@@ -1318,7 +1378,7 @@ export function cashFlowStatement(accounts: Account[]): CashFlowStatement {
     actualCashChange,
     reconciliationVariance,
     hasComparativeData,
-    balanced: hasComparativeData && isZero(reconciliationVariance),
+    balanced: hasComparativeData && isZero(reconciliationVariance) && issues.length === 0,
     issues,
   };
 }
@@ -1894,12 +1954,13 @@ export function exportWorkbook(
   zakatRows: ZakatWorkpaperRow[] = [],
   zakatProfile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
   zakatCertification: ZakatCertification = DEFAULT_ZAKAT_CERTIFICATION,
+  cashFlowAdjustments: CashFlowAdjustment[] = [],
 ) {
   const tb = trialBalanceTotals(accounts);
   const is = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
   const equityChanges = equityChangesStatement(accounts);
-  const cashFlow = cashFlowStatement(accounts);
+  const cashFlow = cashFlowStatement(accounts, cashFlowAdjustments);
   const zakatPaper = zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
   const prior = (lines: StatementLine[]) =>
     lines.reduce((total, line) => total + line.priorAmount, 0);
@@ -2119,6 +2180,18 @@ export function exportWorkbook(
     ["فرق المطابقة", r2(cashFlow.reconciliationVariance)],
     ["حالة القائمة", cashFlow.balanced ? "متصالحة" : "مسودة تحتاج مراجعة"],
     ["ملاحظات الاعتماد", cashFlow.issues.join("؛ ") || "لا توجد ملاحظات"],
+  ];
+
+  const cashFlowAdjustmentRows: Row[] = [
+    ...companyRows(company, "سجل تسويات التدفقات النقدية"),
+    ["نوع التسوية", "البيان", "المبلغ (ر.س)", "مرجع المستند", "حالة المراجعة"],
+    ...cashFlowAdjustments.map((adjustment) => [
+      CASH_FLOW_ADJUSTMENT_CATEGORIES[adjustment.category],
+      adjustment.description,
+      r2(parseAmount(adjustment.amount)),
+      adjustment.evidence,
+      adjustment.reviewed ? "راجعه المختص" : "غير مراجع",
+    ]),
   ];
 
   const zkRows: Row[] = [
@@ -2509,6 +2582,12 @@ export function exportWorkbook(
   XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 18, 18]), "المركز المالي");
   XLSX.utils.book_append_sheet(wb, sheetFrom(equityRows, [42, 18, 18, 18]), "تغيرات حقوق الملكية");
   XLSX.utils.book_append_sheet(wb, sheetFrom(cashFlowRows, [70, 24]), "التدفقات النقدية");
+  if (cashFlowAdjustments.length)
+    XLSX.utils.book_append_sheet(
+      wb,
+      sheetFrom(cashFlowAdjustmentRows, [28, 54, 20, 42, 18]),
+      "تسويات التدفقات",
+    );
   XLSX.utils.book_append_sheet(wb, sheetFrom(zkRows, [28, 38, 18, 48, 16, 72]), "ورقة زكاة أولية");
   XLSX.utils.book_append_sheet(
     wb,

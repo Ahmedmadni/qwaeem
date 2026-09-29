@@ -1,6 +1,7 @@
 import {
   ACCOUNT_TYPES,
   CASH_FLOW_CLASSIFICATIONS,
+  CASH_FLOW_ADJUSTMENT_CATEGORIES,
   COUNTERPARTY_CLASSIFICATIONS,
   HOLDING_PURPOSES,
   MAPPING_CONFIDENCE_LEVELS,
@@ -16,6 +17,7 @@ import {
   validStatementClassification,
   validZakatClassification,
   type Account,
+  type CashFlowAdjustment,
   type CompanyProfile,
 } from "./accounting.ts";
 import {
@@ -48,12 +50,13 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 23;
+  schemaVersion: 24;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
   zakatProfile: ZakatProfile;
   zakatCertification: ZakatCertification;
+  cashFlowAdjustments: CashFlowAdjustment[];
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -82,6 +85,19 @@ function validAllocationRecord(value: unknown): boolean {
     Object.hasOwn(HOLDING_PURPOSES, value["holdingPurpose"]) &&
     typeof value["zakatClass"] === "string" &&
     Object.hasOwn(ZAKAT_ACCOUNT_CLASSIFICATIONS, value["zakatClass"])
+  );
+}
+
+function validCashFlowAdjustment(value: unknown): value is CashFlowAdjustment {
+  return (
+    record(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["category"] === "string" &&
+    Object.hasOwn(CASH_FLOW_ADJUSTMENT_CATEGORIES, value["category"]) &&
+    typeof value["description"] === "string" &&
+    typeof value["amount"] === "string" &&
+    typeof value["evidence"] === "string" &&
+    typeof value["reviewed"] === "boolean"
   );
 }
 
@@ -304,14 +320,16 @@ export function createProjectSnapshot(
   zakatRows: ZakatWorkpaperRow[] = [],
   zakatProfile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
   zakatCertification: ZakatCertification = DEFAULT_ZAKAT_CERTIFICATION,
+  cashFlowAdjustments: CashFlowAdjustment[] = [],
 ): ProjectSnapshot {
   validateProject(company, accounts);
   const normalizedRows = zakatRows.map((row) =>
     row.rule === "profit" && !row.profitType ? { ...row, profitType: "legacy" as const } : row,
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
+  const cashFlowAdjustmentIds = new Set<string>();
   return {
-    schemaVersion: 23,
+    schemaVersion: 24,
     company: { ...company },
     accounts: accounts.map((account) => {
       const normalized = normalizeAccountClassification({ ...account });
@@ -360,6 +378,15 @@ export function createProjectSnapshot(
       filingCompliance: { ...zakatProfile.filingCompliance },
     },
     zakatCertification: { ...zakatCertification },
+    cashFlowAdjustments: cashFlowAdjustments.map((adjustment, index) => {
+      if (!validCashFlowAdjustment(adjustment))
+        throw new Error(`تسوية التدفق النقدي رقم ${index + 1} غير صالحة`);
+      if (!adjustment.id || cashFlowAdjustmentIds.has(adjustment.id))
+        throw new Error(`معرّف تسوية التدفق النقدي رقم ${index + 1} مكرر أو فارغ`);
+      cashFlowAdjustmentIds.add(adjustment.id);
+      parseAmount(adjustment.amount);
+      return { ...adjustment };
+    }),
   };
 }
 
@@ -367,9 +394,9 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   const value: unknown = JSON.parse(text);
   if (
     !record(value) ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23].includes(
-      value["schemaVersion"] as number,
-    ) ||
+    ![
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+    ].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
@@ -432,6 +459,16 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     )
   )
     throw new Error("بيانات الحسابات في ملف المشروع غير صالحة");
+  const cashFlowAdjustments: unknown =
+    Number(value["schemaVersion"]) >= 24 ? value["cashFlowAdjustments"] : [];
+  if (
+    !Array.isArray(cashFlowAdjustments) ||
+    cashFlowAdjustments.some((adjustment) => !validCashFlowAdjustment(adjustment))
+  )
+    throw new Error("بيانات تسويات التدفقات النقدية في ملف المشروع غير صالحة");
+  (cashFlowAdjustments as CashFlowAdjustment[]).forEach((adjustment) =>
+    parseAmount(adjustment.amount),
+  );
   const rows: unknown = value["schemaVersion"] === 1 ? [] : value["zakatRows"];
   if (
     !Array.isArray(rows) ||
@@ -718,5 +755,6 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     normalizedRows,
     profile as unknown as ZakatProfile,
     sourceCertification as unknown as ZakatCertification,
+    cashFlowAdjustments as CashFlowAdjustment[],
   );
 }
