@@ -82,6 +82,11 @@ export const ZAKAT_ACCOUNT_CLASSIFICATIONS = {
   unclassified: { label: "غير مصنف زكوياً", article: "—", types: [] as AccountType[] },
   cash: { label: "نقدية وما في حكمها", article: "17، 26", types: ["currentAsset"] },
   tradeReceivable: { label: "ذمم مدينة تجارية", article: "17، 26", types: ["currentAsset"] },
+  receivableAllowance: {
+    label: "مخصص خسائر ائتمانية مقابل للذمم",
+    article: "17، 65",
+    types: ["currentAsset"],
+  },
   relatedPartyReceivable: {
     label: "ذمم مدينة لطرف ذي علاقة",
     article: "22، 31–34",
@@ -108,6 +113,21 @@ export const ZAKAT_ACCOUNT_CLASSIFICATIONS = {
     label: "مصروفات ودفعات مقدمة",
     article: "17، 26",
     types: ["currentAsset", "nonCurrentAsset"],
+  },
+  taxReceivable: {
+    label: "أرصدة ضريبية مدينة تحتاج فحص المعالجة",
+    article: "17، 31–35",
+    types: ["currentAsset", "nonCurrentAsset"],
+  },
+  otherCurrentAsset: {
+    label: "أصل متداول آخر يحتاج فحص المعالجة",
+    article: "17، 26",
+    types: ["currentAsset"],
+  },
+  otherNonCurrentAsset: {
+    label: "أصل غير متداول آخر يحتاج فحص شروط الحسم",
+    article: "17، 26",
+    types: ["nonCurrentAsset"],
   },
   fixedAssets: { label: "ممتلكات وآلات ومعدات", article: "48، 49", types: ["nonCurrentAsset"] },
   rightOfUseAsset: { label: "أصل حق استخدام", article: "49", types: ["nonCurrentAsset"] },
@@ -167,6 +187,36 @@ export const ZAKAT_ACCOUNT_CLASSIFICATIONS = {
     types: ["currentLiability", "nonCurrentLiability", "equity"],
   },
   accruedExpenses: { label: "مصروفات مستحقة", article: "25، 29", types: ["currentLiability"] },
+  employeePayable: {
+    label: "مستحقات موظفين",
+    article: "22، 25، 29",
+    types: ["currentLiability"],
+  },
+  taxPayable: {
+    label: "التزامات ضريبية مستحقة",
+    article: "22، 25، 29",
+    types: ["currentLiability", "nonCurrentLiability"],
+  },
+  zakatProvision: {
+    label: "مخصص أو التزام زكوي",
+    article: "23، 24، 63",
+    types: ["currentLiability", "nonCurrentLiability"],
+  },
+  declaredDividends: {
+    label: "أرباح معلنة واجبة التوزيع",
+    article: "36",
+    types: ["currentLiability"],
+  },
+  otherCurrentLiability: {
+    label: "التزام متداول آخر يحتاج فحص الإضافة",
+    article: "22، 25، 29",
+    types: ["currentLiability"],
+  },
+  otherNonCurrentLiability: {
+    label: "التزام غير متداول آخر يحتاج فحص الإضافة",
+    article: "22، 25، 29",
+    types: ["nonCurrentLiability"],
+  },
   eosProvision: {
     label: "مخصص مكافأة نهاية الخدمة",
     article: "24، 29",
@@ -209,6 +259,7 @@ export const ZAKAT_ACCOUNT_CLASSIFICATIONS = {
   sellingExpense: { label: "مصروفات بيع وتسويق", article: "61–64", types: ["selling"] },
   adminExpense: { label: "مصروفات عمومية وإدارية", article: "61–65", types: ["admin"] },
   financeCost: { label: "تكاليف تمويل", article: "61–64", types: ["other"] },
+  incomeTaxExpense: { label: "مصروف ضريبة الدخل", article: "23، 63", types: ["other"] },
   zakatExpense: { label: "مصروف الزكاة", article: "23، 63", types: ["zakat"] },
 } as const;
 
@@ -245,12 +296,15 @@ const STATEMENT_ZAKAT_DEFAULTS: Partial<
   governmentReceivables: "governmentReceivable",
   employeeReceivables: "otherReceivable",
   otherReceivables: "otherReceivable",
+  allowanceExpectedCreditLosses: "receivableAllowance",
   commercialInventory: "inventoryForSale",
   rawMaterials: "inventoryForSale",
   workInProgress: "inventoryForSale",
   finishedGoods: "inventoryForSale",
   inventoryForUse: "inventoryForUse",
   prepayments: "prepayments",
+  vatReceivable: "taxReceivable",
+  otherCurrentAssets: "otherCurrentAsset",
   land: "fixedAssets",
   buildings: "fixedAssets",
   machineryEquipment: "fixedAssets",
@@ -268,12 +322,20 @@ const STATEMENT_ZAKAT_DEFAULTS: Partial<
   employeeHousing: "employeeHousingAsset",
   statutoryDeposits: "statutoryDeposit",
   deferredTaxAssets: "deferredTaxAsset",
+  otherNonCurrentAssets: "otherNonCurrentAsset",
   tradePayables: "tradePayable",
   relatedPartyPayables: "relatedPartyPayable",
   accruedExpenses: "accruedExpenses",
+  employeePayables: "employeePayable",
+  customerAdvances: "contractLiability",
   currentContractLiabilities: "contractLiability",
   currentBankFinance: "bankFinanceCurrent",
   currentLeaseLiabilities: "leaseLiability",
+  vatPayable: "taxPayable",
+  zakatPayable: "zakatProvision",
+  withholdingTaxPayable: "taxPayable",
+  dividendsPayable: "declaredDividends",
+  otherCurrentLiabilities: "otherCurrentLiability",
   nonCurrentBankFinance: "bankFinanceNonCurrent",
   nonCurrentRelatedPartyPayables: "relatedPartyPayable",
   nonCurrentLeaseLiabilities: "leaseLiability",
@@ -281,7 +343,9 @@ const STATEMENT_ZAKAT_DEFAULTS: Partial<
   leaveProvision: "leaveProvision",
   nonCurrentContractLiabilities: "contractLiability",
   deferredTaxLiabilities: "deferredTaxLiability",
+  otherNonCurrentLiabilities: "otherNonCurrentLiability",
   capital: "capital",
+  additionalCapital: "capital",
   statutoryReserve: "statutoryReserve",
   otherReserves: "statutoryReserve",
   retainedEarnings: "retainedEarnings",
@@ -313,6 +377,7 @@ const STATEMENT_ZAKAT_DEFAULTS: Partial<
   financeCosts: "financeCost",
   disposalGainLoss: "financeCost",
   otherExpenses: "financeCost",
+  incomeTaxExpense: "incomeTaxExpense",
   zakatExpense: "zakatExpense",
 };
 
@@ -814,32 +879,49 @@ export const DEFAULT_ACCOUNTS: Account[] = DEFAULT_ACCOUNT_ROWS.map((account) =>
 );
 
 /**
+ * دليل الحسابات المرجعي الكامل المستخدم في القوالب والمخرجات.
+ * لا يمثل أرصدة فعلية، ولا يحفظ داخل مشروع المستخدم إلا إذا استورده بنفسه.
+ */
+export const FULL_DEFAULT_ACCOUNT_TEMPLATE: Account[] = (
+  Object.entries(STATEMENT_CLASSIFICATIONS) as Array<
+    [StatementClassification, (typeof STATEMENT_CLASSIFICATIONS)[StatementClassification]]
+  >
+)
+  .sort(([, left], [, right]) => left.order - right.order)
+  .map(([statementClass, definition]) => ({
+    id: `statement-template-${statementClass}`,
+    code: definition.code,
+    name: definition.label,
+    debit: "0.00",
+    credit: "0.00",
+    priorDebit: "0.00",
+    priorCredit: "0.00",
+    ...(definition.accountType === "equity" ? { openingBalance: "0.00" } : {}),
+    ...classificationDefaults(statementClass, "default"),
+    zakatClass: recommendedZakatClassification(statementClass),
+    zakatFlag: false,
+  }));
+
+/**
  * يبني نموذج التصدير الكامل دون التأثير في دفاتر المستخدم.
- * الحسابات الافتراضية غير الموجودة تضاف بأرصدة صفرية فقط، بينما تبقى
- * الحسابات الفعلية وقيمها كما أدخلها المستخدم.
+ * كل تصنيف مالي غير مستخدم يضاف كحساب مرجعي صفري، بينما تبقى الحسابات
+ * الفعلية وقيمها كما أدخلها المستخدم. يرتب الناتج وفق تسلسل الدليل المرجعي.
  */
 export function completeStatementAccounts(accounts: Account[]): Account[] {
   const normalizedAccounts = accounts.map(normalizeAccountClassification);
-  const existing = new Set(
-    normalizedAccounts.flatMap((account) => [
-      account.statementClass!,
-      ...(account.allocations?.map((allocation) => allocation.statementClass) ?? []),
-    ]),
-  );
-  const missing = DEFAULT_ACCOUNTS.filter((account) => !existing.has(account.statementClass!)).map(
-    (account, index) => ({
-      ...account,
-      id: `statement-template-${account.type}-${index}`,
-      debit: "0.00",
-      credit: "0.00",
-      priorDebit: "0.00",
-      priorCredit: "0.00",
-      ...(account.type === "equity" ? { openingBalance: "0.00" } : {}),
-      zakatFlag: false,
-    }),
-  );
+  const byClassification = new Map<StatementClassification, Account[]>();
+  normalizedAccounts.forEach((account) => {
+    const statementClass = account.statementClass!;
+    byClassification.set(statementClass, [
+      ...(byClassification.get(statementClass) ?? []),
+      account,
+    ]);
+  });
 
-  return [...normalizedAccounts, ...missing];
+  return FULL_DEFAULT_ACCOUNT_TEMPLATE.flatMap((template) => {
+    const actual = byClassification.get(template.statementClass!);
+    return actual?.length ? actual : [{ ...template }];
+  });
 }
 
 export function parseAmount(raw: string): number {
@@ -1600,6 +1682,17 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
       credit: fmt(credit),
       priorDebit: fmt(priorDebit),
       priorCredit: fmt(priorCredit),
+      ...(type === "equity"
+        ? {
+            openingBalance: fmt(
+              parseAmount(
+                String(
+                  pick(row, /(رصيد.*(أول|اول).*(المدة|الفترة)|opening (balance|equity))/i) ?? "0",
+                ),
+              ),
+            ),
+          }
+        : {}),
       statementClass,
       noteClass: normalizeEnumValue(
         pick(row, /(تصنيف الإيضاح|note class)/i),
@@ -1751,9 +1844,9 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
   return accounts;
 }
 
-/** قالب استيراد فارغ */
+/** قالب استيراد كامل يغطي جميع التصنيفات المالية بأرصدة صفرية */
 export function downloadImportTemplate() {
-  const rows: Row[] = [
+  const exampleRows: Row[] = [
     [
       "رقم الحساب",
       "اسم الحساب",
@@ -1867,12 +1960,42 @@ export function downloadImportTemplate() {
       0,
     ],
   ];
+  const rows: Row[] = [
+    [...exampleRows[0]!, "رصيد أول المدة للملكية"],
+    ...FULL_DEFAULT_ACCOUNT_TEMPLATE.map((account) => {
+      const normalized = normalizeAccountClassification(account);
+      const definition = STATEMENT_CLASSIFICATIONS[normalized.statementClass!];
+      const zakat = ZAKAT_ACCOUNT_CLASSIFICATIONS[account.zakatClass ?? "unclassified"];
+      return [
+        account.code ?? "",
+        account.name,
+        TYPE_LABEL[account.type],
+        definition.label,
+        NOTE_CLASSIFICATIONS[normalized.noteClass!],
+        CASH_FLOW_CLASSIFICATIONS[normalized.cashFlowClass!],
+        TAX_CLASSIFICATIONS[normalized.taxClass!],
+        COUNTERPARTY_CLASSIFICATIONS[normalized.counterpartyClass!],
+        HOLDING_PURPOSES[normalized.holdingPurpose!],
+        zakat.label,
+        0,
+        0,
+        0,
+        0,
+        account.type === "equity" ? 0 : "",
+      ];
+    }),
+  ];
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(
     wb,
-    sheetFrom(rows, [15, 34, 22, 40, 34, 24, 30, 22, 22, 36, 16, 16, 16, 16]),
+    sheetFrom(rows, [15, 34, 22, 40, 34, 24, 30, 22, 22, 36, 16, 16, 16, 16, 24]),
     "ميزان المراجعة",
+  );
+  XLSX.utils.book_append_sheet(
+    wb,
+    sheetFrom(exampleRows, [15, 34, 22, 40, 34, 24, 30, 22, 22, 36, 16, 16, 16, 16]),
+    "مثال تعبئة",
   );
   const allocationTemplateRows: Row[] = [
     [
@@ -1923,7 +2046,7 @@ export function downloadImportTemplate() {
     sheetFrom(allocationTemplateRows, [15, 34, 28, 40, 16, 16, 30, 24, 28, 22, 22, 36]),
     "توزيعات الحسابات",
   );
-  XLSX.writeFile(wb, "قالب-ميزان-المراجعة.xlsx");
+  XLSX.writeFile(wb, "قالب-ميزان-المراجعة-الكامل.xlsx");
 }
 
 /* ---------------- تصدير Excel ---------------- */
@@ -1957,6 +2080,7 @@ export function exportWorkbook(
   cashFlowAdjustments: CashFlowAdjustment[] = [],
   noteDisclosures: NoteDisclosure[] = [],
 ) {
+  const exportAccounts = completeStatementAccounts(accounts);
   const tb = trialBalanceTotals(accounts);
   const is = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
@@ -1986,9 +2110,10 @@ export function exportWorkbook(
       "دائن حالي",
       "مدين مقارن",
       "دائن مقارن",
+      "رصيد أول المدة للملكية",
       "ثقة الربط",
     ],
-    ...accounts.map((a) => [
+    ...exportAccounts.map((a) => [
       a.code ?? "",
       a.name,
       STATEMENT_CLASSIFICATIONS[resolveStatementClassification(a.statementClass, a.name, a.type)]
@@ -2010,6 +2135,7 @@ export function exportWorkbook(
       r2(parseAmount(a.credit)),
       r2(parseAmount(a.priorDebit ?? "0.00")),
       r2(parseAmount(a.priorCredit ?? "0.00")),
+      a.type === "equity" ? r2(parseAmount(a.openingBalance ?? "0.00")) : "",
       MAPPING_CONFIDENCE_LEVELS[normalizeAccountClassification(a).mappingConfidence!],
     ]),
     [
@@ -2031,8 +2157,9 @@ export function exportWorkbook(
       "",
       "",
       "",
+      "",
     ],
-    ["", "الفرق", "", "", "", "", "", "", "", "", "", "", "", r2(tb.variance)],
+    ["", "الفرق", "", "", "", "", "", "", "", "", "", "", "", r2(tb.variance), "", "", "", "", ""],
   ];
 
   const allocationRows: Row[] = [
@@ -2590,7 +2717,7 @@ export function exportWorkbook(
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(
     wb,
-    sheetFrom(tbRows, [15, 34, 18, 22, 34, 34, 30, 22, 28, 22, 22, 36, 14, 16, 16, 16, 16, 18]),
+    sheetFrom(tbRows, [15, 34, 18, 22, 34, 34, 30, 22, 28, 22, 22, 36, 14, 16, 16, 16, 16, 24, 18]),
     "ميزان المراجعة",
   );
   if (allocationRows.length > 5)
