@@ -19,6 +19,7 @@ import {
   type Account,
   type CashFlowAdjustment,
   type CompanyProfile,
+  type NoteDisclosure,
 } from "./accounting.ts";
 import {
   DEFAULT_ZAKAT_PROFILE,
@@ -50,13 +51,14 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 24;
+  schemaVersion: 25;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
   zakatProfile: ZakatProfile;
   zakatCertification: ZakatCertification;
   cashFlowAdjustments: CashFlowAdjustment[];
+  noteDisclosures: NoteDisclosure[];
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -96,6 +98,19 @@ function validCashFlowAdjustment(value: unknown): value is CashFlowAdjustment {
     Object.hasOwn(CASH_FLOW_ADJUSTMENT_CATEGORIES, value["category"]) &&
     typeof value["description"] === "string" &&
     typeof value["amount"] === "string" &&
+    typeof value["evidence"] === "string" &&
+    typeof value["reviewed"] === "boolean"
+  );
+}
+
+function validNoteDisclosure(value: unknown): value is NoteDisclosure {
+  return (
+    record(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["noteClass"] === "string" &&
+    Object.hasOwn(NOTE_CLASSIFICATIONS, value["noteClass"]) &&
+    typeof value["accountingPolicy"] === "string" &&
+    typeof value["details"] === "string" &&
     typeof value["evidence"] === "string" &&
     typeof value["reviewed"] === "boolean"
   );
@@ -321,6 +336,7 @@ export function createProjectSnapshot(
   zakatProfile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
   zakatCertification: ZakatCertification = DEFAULT_ZAKAT_CERTIFICATION,
   cashFlowAdjustments: CashFlowAdjustment[] = [],
+  noteDisclosures: NoteDisclosure[] = [],
 ): ProjectSnapshot {
   validateProject(company, accounts);
   const normalizedRows = zakatRows.map((row) =>
@@ -328,8 +344,10 @@ export function createProjectSnapshot(
   );
   zakatWorkpaper(company, accounts, normalizedRows, zakatProfile, zakatCertification);
   const cashFlowAdjustmentIds = new Set<string>();
+  const noteDisclosureIds = new Set<string>();
+  const disclosedNoteClasses = new Set<string>();
   return {
-    schemaVersion: 24,
+    schemaVersion: 25,
     company: { ...company },
     accounts: accounts.map((account) => {
       const normalized = normalizeAccountClassification({ ...account });
@@ -387,6 +405,19 @@ export function createProjectSnapshot(
       parseAmount(adjustment.amount);
       return { ...adjustment };
     }),
+    noteDisclosures: noteDisclosures.map((disclosure, index) => {
+      if (!validNoteDisclosure(disclosure))
+        throw new Error(`إجابة الإيضاح رقم ${index + 1} غير صالحة`);
+      if (!disclosure.id || noteDisclosureIds.has(disclosure.id))
+        throw new Error(`معرّف إجابة الإيضاح رقم ${index + 1} مكرر أو فارغ`);
+      if (disclosedNoteClasses.has(disclosure.noteClass))
+        throw new Error(
+          `توجد أكثر من إجابة للإيضاح «${NOTE_CLASSIFICATIONS[disclosure.noteClass]}»`,
+        );
+      noteDisclosureIds.add(disclosure.id);
+      disclosedNoteClasses.add(disclosure.noteClass);
+      return { ...disclosure };
+    }),
   };
 }
 
@@ -395,7 +426,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   if (
     !record(value) ||
     ![
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
     ].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
@@ -469,6 +500,13 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   (cashFlowAdjustments as CashFlowAdjustment[]).forEach((adjustment) =>
     parseAmount(adjustment.amount),
   );
+  const noteDisclosures: unknown =
+    Number(value["schemaVersion"]) >= 25 ? value["noteDisclosures"] : [];
+  if (
+    !Array.isArray(noteDisclosures) ||
+    noteDisclosures.some((disclosure) => !validNoteDisclosure(disclosure))
+  )
+    throw new Error("بيانات استبيانات الإيضاحات في ملف المشروع غير صالحة");
   const rows: unknown = value["schemaVersion"] === 1 ? [] : value["zakatRows"];
   if (
     !Array.isArray(rows) ||
@@ -756,5 +794,6 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     profile as unknown as ZakatProfile,
     sourceCertification as unknown as ZakatCertification,
     cashFlowAdjustments as CashFlowAdjustment[],
+    noteDisclosures as NoteDisclosure[],
   );
 }

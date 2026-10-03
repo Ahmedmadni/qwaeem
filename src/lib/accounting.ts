@@ -1955,6 +1955,7 @@ export function exportWorkbook(
   zakatProfile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
   zakatCertification: ZakatCertification = DEFAULT_ZAKAT_CERTIFICATION,
   cashFlowAdjustments: CashFlowAdjustment[] = [],
+  noteDisclosures: NoteDisclosure[] = [],
 ) {
   const tb = trialBalanceTotals(accounts);
   const is = incomeStatement(accounts);
@@ -2562,6 +2563,29 @@ export function exportWorkbook(
     ],
   ];
 
+  const requiredNoteClasses = new Set(
+    noteDisclosureRequirements(accounts).map((requirement) => requirement.noteClass),
+  );
+  const noteDisclosureRows: Row[] = [
+    ...companyRows(company, "سجل استكمال الإيضاحات"),
+    [
+      "الإيضاح",
+      "مطلوب من الأرصدة",
+      "السياسة المحاسبية",
+      "التفصيل النوعي",
+      "مرجع المستند",
+      "حالة المراجعة",
+    ],
+    ...noteDisclosures.map((disclosure) => [
+      NOTE_CLASSIFICATIONS[disclosure.noteClass],
+      requiredNoteClasses.has(disclosure.noteClass) ? "نعم" : "اختياري",
+      disclosure.accountingPolicy,
+      disclosure.details,
+      disclosure.evidence,
+      disclosure.reviewed ? "راجعه المختص" : "غير مراجع",
+    ]),
+  ];
+
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(
@@ -2614,6 +2638,12 @@ export function exportWorkbook(
     ];
     XLSX.utils.book_append_sheet(wb, sheetFrom(nRows, [34, 110]), "الإيضاحات المتممة");
   }
+  if (noteDisclosures.length)
+    XLSX.utils.book_append_sheet(
+      wb,
+      sheetFrom(noteDisclosureRows, [32, 18, 70, 80, 44, 18]),
+      "استكمال الإيضاحات",
+    );
   XLSX.writeFile(wb, `القوائم-المالية-${company.fiscalYear || ""}.xlsx`);
 }
 
@@ -2628,9 +2658,70 @@ export interface FinancialNote {
   priorAmount?: number;
 }
 
+export interface NoteDisclosure {
+  id: string;
+  noteClass: NoteClassification;
+  accountingPolicy: string;
+  details: string;
+  evidence: string;
+  reviewed: boolean;
+}
+
+export interface NoteDisclosureRequirement {
+  noteClass: NoteClassification;
+  title: string;
+  currentAmount: number;
+  priorAmount: number;
+}
+
+export function createNoteDisclosure(noteClass: NoteClassification): NoteDisclosure {
+  return {
+    id: uid(),
+    noteClass,
+    accountingPolicy: "",
+    details: "",
+    evidence: "",
+    reviewed: false,
+  };
+}
+
+/** الإيضاحات ذات الرصيد في الفترة الحالية أو المقارنة هي الإيضاحات المطلوبة فعلياً. */
+export function noteDisclosureRequirements(accounts: Account[]): NoteDisclosureRequirement[] {
+  const income = incomeStatement(accounts);
+  const position = balanceSheet(accounts);
+  const lines = [
+    ...position.assets,
+    ...position.liabilities,
+    ...position.equity.filter((line) => line.id !== "net-income"),
+    ...income.revenues,
+    ...income.cogs,
+    ...income.selling,
+    ...income.admin,
+    ...income.other,
+    ...income.zakat,
+  ];
+  return (Object.entries(NOTE_CLASSIFICATIONS) as Array<[NoteClassification, string]>)
+    .map(([noteClass, title]) => {
+      const related = lines.filter((line) => line.noteClass === noteClass);
+      return {
+        noteClass,
+        title,
+        currentAmount: related.reduce((total, line) => total + line.amount, 0),
+        priorAmount: related.reduce((total, line) => total + line.priorAmount, 0),
+      };
+    })
+    .filter(
+      (requirement) => !isZero(requirement.currentAmount) || !isZero(requirement.priorAmount),
+    );
+}
+
 const pctText = (n: number) => `${(n * 100).toFixed(1)}%`;
 
-export function generateNotes(accounts: Account[], company: CompanyProfile): FinancialNote[] {
+export function generateNotes(
+  accounts: Account[],
+  company: CompanyProfile,
+  disclosures: NoteDisclosure[] = [],
+): FinancialNote[] {
   const income = incomeStatement(accounts);
   const bs = balanceSheet(accounts);
   const tb = trialBalanceTotals(accounts);
@@ -2646,6 +2737,9 @@ export function generateNotes(accounts: Account[], company: CompanyProfile): Fin
     ...income.other,
     ...income.zakat,
   ];
+  const requiredNoteClasses = new Set(
+    noteDisclosureRequirements(accounts).map((requirement) => requirement.noteClass),
+  );
   const notes: FinancialNote[] = [
     {
       id: "summary",
@@ -2677,16 +2771,38 @@ export function generateNotes(accounts: Account[], company: CompanyProfile): Fin
             );
         })
         .join("، ");
+      const disclosure = disclosures.find((item) => item.noteClass === noteClass);
+      const disclosureText = disclosure
+        ? ` السياسة المحاسبية: ${disclosure.accountingPolicy || "غير مستكملة"}. التفصيل النوعي: ${disclosure.details || "غير مستكمل"}. مرجع المستند: ${disclosure.evidence || "غير مرفق"}. حالة المراجعة: ${disclosure.reviewed ? "راجعه المختص" : "لم يراجعه المختص"}.`
+        : requiredNoteClasses.has(noteClass)
+          ? " لم تستكمل إجابات هذا الإيضاح الجوهري بعد."
+          : " لا يوجد رصيد حالي أو مقارن يتطلب تفصيلاً نوعياً إضافياً.";
       notes.push({
         id: `note-${noteClass}`,
         title: `إيضاح — ${title}`,
-        body: `${lineDetails}. الحسابات المرتبطة بهذا الإيضاح: ${accountDetails || "لا توجد حسابات ذات رصيد، وتعرض البنود بقيمة صفر"}. يلزم استكمال السياسة المحاسبية والتفصيل النوعي من المستندات المؤيدة قبل الاعتماد النهائي.`,
+        body: `${lineDetails}. الحسابات المرتبطة بهذا الإيضاح: ${accountDetails || "لا توجد حسابات ذات رصيد، وتعرض البنود بقيمة صفر"}.${disclosureText}`,
         noteClass,
         currentAmount,
         priorAmount,
       });
     },
   );
+  const required = noteDisclosureRequirements(accounts);
+  const incomplete = required.filter((requirement) => {
+    const disclosure = disclosures.find((item) => item.noteClass === requirement.noteClass);
+    return (
+      !disclosure?.accountingPolicy.trim() ||
+      !disclosure.details.trim() ||
+      !disclosure.evidence.trim() ||
+      !disclosure.reviewed
+    );
+  });
+  if (incomplete.length)
+    notes.push({
+      id: "disclosure-readiness",
+      title: "إيضاحات جوهرية غير مكتملة",
+      body: `يلزم استكمال السياسة والتفصيل والمستند والمراجعة للإيضاحات التالية قبل الاعتماد: ${incomplete.map((item) => item.title).join("، ")}.`,
+    });
   const anomalies = detectAnomalies(accounts);
   if (anomalies.length)
     notes.push({ id: "anomalies", title: "فحوص أولية تحتاج مراجعة", body: anomalies.join(" · ") });

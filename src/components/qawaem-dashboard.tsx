@@ -19,6 +19,7 @@ import {
   classificationDefaults,
   createAccountAllocation,
   createCashFlowAdjustment,
+  createNoteDisclosure,
   downloadImportTemplate,
   equityChangesStatement,
   exportWorkbook,
@@ -28,6 +29,7 @@ import {
   inferStatementClassification,
   normalizeAccountClassification,
   naturalAccountBalance,
+  noteDisclosureRequirements,
   parseAmount,
   parseTrialBalanceFile,
   recommendedZakatClassification,
@@ -44,6 +46,8 @@ import {
   type CashFlowAdjustment,
   type CompanyProfile,
   type FinancialNote,
+  type NoteDisclosure,
+  type NoteClassification,
   type StatementLine,
   type StatementClassification,
   type ZakatAccountClassification,
@@ -271,6 +275,7 @@ export function QawaemDashboard() {
   const [notes, setNotes] = useState<FinancialNote[]>([]);
   const [zakatRows, setZakatRows] = useState<ZakatWorkpaperRow[]>([]);
   const [cashFlowAdjustments, setCashFlowAdjustments] = useState<CashFlowAdjustment[]>([]);
+  const [noteDisclosures, setNoteDisclosures] = useState<NoteDisclosure[]>([]);
   const [zakatProfile, setZakatProfile] = useState<ZakatProfile>(DEFAULT_ZAKAT_PROFILE);
   const [zakatCertification, setZakatCertification] = useState<ZakatCertification>(
     DEFAULT_ZAKAT_CERTIFICATION,
@@ -290,6 +295,10 @@ export function QawaemDashboard() {
   const cashFlow = useMemo(
     () => cashFlowStatement(accounts, cashFlowAdjustments),
     [accounts, cashFlowAdjustments],
+  );
+  const effectiveNotes = useMemo(
+    () => (notes.length ? notes : generateNotes(accounts, company, noteDisclosures)),
+    [notes, accounts, company, noteDisclosures],
   );
   const zakatPaper = useMemo(() => {
     try {
@@ -342,6 +351,7 @@ export function QawaemDashboard() {
       setAccounts(imported);
       setZakatRows([]);
       setCashFlowAdjustments([]);
+      setNoteDisclosures([]);
       setZakatCertification(DEFAULT_ZAKAT_CERTIFICATION);
       setNotes([]);
       setTab("trial");
@@ -360,6 +370,7 @@ export function QawaemDashboard() {
         zakatProfile,
         zakatCertification,
         cashFlowAdjustments,
+        noteDisclosures,
       );
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }),
@@ -385,6 +396,7 @@ export function QawaemDashboard() {
       setZakatProfile(snapshot.zakatProfile);
       setZakatCertification(snapshot.zakatCertification);
       setCashFlowAdjustments(snapshot.cashFlowAdjustments);
+      setNoteDisclosures(snapshot.noteDisclosures);
       setNotes([]);
       setTab("trial");
       setMsg({ kind: "ok", text: "فُتح ملف المشروع؛ راجع الأرصدة قبل التصدير" });
@@ -437,11 +449,12 @@ export function QawaemDashboard() {
     exportWorkbook(
       accounts,
       company,
-      notes,
+      effectiveNotes,
       zakatRows,
       zakatProfile,
       zakatCertification,
       cashFlowAdjustments,
+      noteDisclosures,
     );
     setMsg({ kind: "ok", text: "تم تصدير ملف Excel" });
   };
@@ -449,7 +462,7 @@ export function QawaemDashboard() {
   const doNotes = () => {
     setBusy("notes");
     setTimeout(() => {
-      setNotes(generateNotes(accounts, company));
+      setNotes(generateNotes(accounts, company, noteDisclosures));
       setBusy(null);
       setMsg({ kind: "ok", text: "تم توليد الإيضاحات المتممة" });
     }, 450);
@@ -473,7 +486,7 @@ export function QawaemDashboard() {
           ref={printRef}
           accounts={accounts}
           company={company}
-          notes={notes}
+          notes={effectiveNotes}
           zakatRows={zakatRows}
           zakatProfile={zakatProfile}
           zakatCertification={zakatCertification}
@@ -697,7 +710,19 @@ export function QawaemDashboard() {
             }}
           />
         )}
-        {tab === "notes" && <NotesTab notes={notes} busy={busy === "notes"} onGenerate={doNotes} />}
+        {tab === "notes" && (
+          <NotesTab
+            accounts={accounts}
+            notes={notes}
+            disclosures={noteDisclosures}
+            busy={busy === "notes"}
+            onDisclosuresChange={(next) => {
+              setNoteDisclosures(next);
+              setNotes([]);
+            }}
+            onGenerate={doNotes}
+          />
+        )}
 
         <p className="mt-6 text-center text-[11px] font-medium text-slate-400">
           قوائم · النتيجة الزكوية اعتماد داخلي لورقة العمل ولا تغني عن الإقرار المقدم للهيئة
@@ -5648,20 +5673,57 @@ function ZakatTab({
 /* ---------- الإيضاحات المتممة ---------- */
 
 function NotesTab({
+  accounts,
   notes,
+  disclosures,
   busy,
+  onDisclosuresChange,
   onGenerate,
 }: {
+  accounts: Account[];
   notes: FinancialNote[];
+  disclosures: NoteDisclosure[];
   busy: boolean;
+  onDisclosuresChange: (disclosures: NoteDisclosure[]) => void;
   onGenerate: () => void;
 }) {
+  const requirements = noteDisclosureRequirements(accounts);
+  const requiredClasses = new Set(requirements.map((requirement) => requirement.noteClass));
+  const [optionalClass, setOptionalClass] = useState<NoteClassification>("otherAssets");
+  const displayedClasses = [
+    ...new Set([
+      ...requirements.map((requirement) => requirement.noteClass),
+      ...disclosures.map((disclosure) => disclosure.noteClass),
+    ]),
+  ];
+  const updateDisclosure = (noteClass: NoteClassification, changes: Partial<NoteDisclosure>) => {
+    const existing = disclosures.find((disclosure) => disclosure.noteClass === noteClass);
+    if (existing)
+      onDisclosuresChange(
+        disclosures.map((disclosure) =>
+          disclosure.noteClass === noteClass ? { ...disclosure, ...changes } : disclosure,
+        ),
+      );
+    else onDisclosuresChange([...disclosures, { ...createNoteDisclosure(noteClass), ...changes }]);
+  };
+  const completeRequired = requirements.filter((requirement) => {
+    const disclosure = disclosures.find((item) => item.noteClass === requirement.noteClass);
+    return (
+      disclosure?.accountingPolicy.trim() &&
+      disclosure.details.trim() &&
+      disclosure.evidence.trim() &&
+      disclosure.reviewed
+    );
+  }).length;
   return (
-    <Card title="الإيضاحات المتممة للقوائم المالية" badge="مسودة للمراجعة، دون تأكيد امتثال معياري">
+    <Card
+      title="الإيضاحات المتممة للقوائم المالية"
+      badge={`${completeRequired}/${requirements.length} إيضاح جوهري مكتمل`}
+    >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-900/[0.03] px-4 py-3">
         <p className="min-w-0 text-xs font-medium text-slate-500">
-          يُنشئ ملخصاً رقمياً وفحوصاً أولية من ميزان المراجعة، وتُستكمل السياسات والإفصاحات بعد
-          مراجعة المستندات.
+          حدد النظام الإيضاحات المطلوبة من أرصدة الفترة الحالية والمقارنة. أكمل السياسة والتفصيل
+          والمستند واعتماد المختص، ثم ولّد النص النهائي المدمج بالأرقام.
         </p>
         <button
           type="button"
@@ -5672,6 +5734,143 @@ function NotesTab({
           {busy ? "جارٍ التوليد…" : "توليد مسودة الملخص"}
         </button>
       </div>
+
+      <div className="mb-4 flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white/70 p-3">
+        <label className="min-w-[260px] flex-1 text-[11px] font-bold text-slate-600">
+          إضافة إيضاح اختياري لا يظهر من الأرصدة
+          <select
+            value={optionalClass}
+            onChange={(event) => setOptionalClass(event.target.value as NoteClassification)}
+            className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-xs"
+          >
+            {(Object.entries(NOTE_CLASSIFICATIONS) as Array<[NoteClassification, string]>).map(
+              ([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ),
+            )}
+          </select>
+        </label>
+        <button
+          type="button"
+          disabled={displayedClasses.includes(optionalClass)}
+          onClick={() => onDisclosuresChange([...disclosures, createNoteDisclosure(optionalClass)])}
+          className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold text-indigo-700 disabled:opacity-40"
+        >
+          + إضافة الإيضاح
+        </button>
+      </div>
+
+      {displayedClasses.length > 0 && (
+        <div className="mb-5 space-y-3">
+          {displayedClasses.map((noteClass) => {
+            const requirement = requirements.find((item) => item.noteClass === noteClass);
+            const disclosure = disclosures.find((item) => item.noteClass === noteClass);
+            const complete = Boolean(
+              disclosure?.accountingPolicy.trim() &&
+              disclosure.details.trim() &&
+              disclosure.evidence.trim() &&
+              disclosure.reviewed,
+            );
+            return (
+              <div
+                key={noteClass}
+                className={`rounded-xl border p-4 ${complete ? "border-emerald-200 bg-emerald-50/40" : "border-amber-200 bg-amber-50/40"}`}
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-800">
+                      {NOTE_CLASSIFICATIONS[noteClass]}
+                    </h3>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      {requirement
+                        ? `مطلوب بسبب رصيد حالي ${fmt(requirement.currentAmount)} ومقارن ${fmt(requirement.priorAmount)} ر.س`
+                        : "إيضاح اختياري أضافه المستخدم"}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${complete ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}
+                  >
+                    {complete ? "مكتمل ومراجع" : "غير مكتمل"}
+                  </span>
+                </div>
+                <div className="grid gap-3 lg:grid-cols-2">
+                  <label className="text-[11px] font-bold text-slate-600">
+                    السياسة المحاسبية المطبقة
+                    <textarea
+                      value={disclosure?.accountingPolicy ?? ""}
+                      onChange={(event) =>
+                        updateDisclosure(noteClass, {
+                          accountingPolicy: event.target.value,
+                          reviewed: false,
+                        })
+                      }
+                      rows={3}
+                      placeholder="أساس القياس والاعتراف والعرض المطبق فعلياً"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-xs leading-6"
+                    />
+                  </label>
+                  <label className="text-[11px] font-bold text-slate-600">
+                    التفصيل النوعي المطلوب
+                    <textarea
+                      value={disclosure?.details ?? ""}
+                      onChange={(event) =>
+                        updateDisclosure(noteClass, {
+                          details: event.target.value,
+                          reviewed: false,
+                        })
+                      }
+                      rows={3}
+                      placeholder="طبيعة الرصيد، الأطراف، الشروط، الضمانات أو الحركة المهمة"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-xs leading-6"
+                    />
+                  </label>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <label className="min-w-[280px] flex-1 text-[11px] font-bold text-slate-600">
+                    مرجع المستند المؤيد
+                    <input
+                      value={disclosure?.evidence ?? ""}
+                      onChange={(event) =>
+                        updateDisclosure(noteClass, {
+                          evidence: event.target.value,
+                          reviewed: false,
+                        })
+                      }
+                      placeholder="كشف، عقد، محضر، جدول حركة أو رقم ملف العمل"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-xs"
+                    />
+                  </label>
+                  <label className="mt-4 flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={disclosure?.reviewed ?? false}
+                      onChange={(event) =>
+                        updateDisclosure(noteClass, { reviewed: event.target.checked })
+                      }
+                    />
+                    راجعه المختص
+                  </label>
+                  {!requiredClasses.has(noteClass) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onDisclosuresChange(
+                          disclosures.filter((item) => item.noteClass !== noteClass),
+                        )
+                      }
+                      className="mt-4 text-xs font-bold text-bad"
+                    >
+                      حذف الإيضاح الاختياري
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {notes.length === 0 ? (
         <p className="py-10 text-center text-sm font-medium text-slate-400">
