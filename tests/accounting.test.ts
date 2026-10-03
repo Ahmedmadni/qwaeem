@@ -5,6 +5,7 @@ import * as XLSX from "xlsx";
 import {
   DEFAULT_ACCOUNTS,
   DEFAULT_COMPANY,
+  FULL_DEFAULT_ACCOUNT_TEMPLATE,
   STATEMENT_CLASSIFICATIONS,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
   accountPresentationSlices,
@@ -87,15 +88,43 @@ test("example trial balance reconciles through income and financial position", (
   assert.equal(position.variance, 0);
 });
 
-test("statement export restores missing default accounts with zero balances only", () => {
+test("statement export restores every taxonomy account with zero balances only", () => {
   const actual = [{ ...DEFAULT_ACCOUNTS[0]!, debit: "25.00", credit: "0.00" }];
   const completed = completeStatementAccounts(actual);
-  assert.equal(completed.length, DEFAULT_ACCOUNTS.length);
-  assert.equal(completed[0]!.debit, "25.00");
+  assert.equal(completed.length, Object.keys(STATEMENT_CLASSIFICATIONS).length);
+  assert.equal(
+    new Set(completed.map((account) => account.statementClass)).size,
+    Object.keys(STATEMENT_CLASSIFICATIONS).length,
+  );
+  const actualAccount = completed.find((account) => account.id === actual[0]!.id);
+  assert.equal(actualAccount?.debit, "25.00");
   assert.ok(
-    completed.slice(1).every((account) => account.debit === "0.00" && account.credit === "0.00"),
+    completed
+      .filter((account) => account.id !== actual[0]!.id)
+      .every(
+        (account) =>
+          account.debit === "0.00" &&
+          account.credit === "0.00" &&
+          account.priorDebit === "0.00" &&
+          account.priorCredit === "0.00",
+      ),
   );
   assert.equal(trialBalanceTotals(completed).totalDebit, 25);
+});
+
+test("full default chart covers all classifications in order with a zakat mapping", () => {
+  const classifications = Object.entries(STATEMENT_CLASSIFICATIONS).sort(
+    ([, left], [, right]) => left.order - right.order,
+  );
+  assert.equal(FULL_DEFAULT_ACCOUNT_TEMPLATE.length, classifications.length);
+  assert.deepEqual(
+    FULL_DEFAULT_ACCOUNT_TEMPLATE.map((account) => account.statementClass),
+    classifications.map(([statementClass]) => statementClass),
+  );
+  assert.equal(new Set(FULL_DEFAULT_ACCOUNT_TEMPLATE.map((account) => account.code)).size, 92);
+  assert.ok(
+    FULL_DEFAULT_ACCOUNT_TEMPLATE.every((account) => account.zakatClass !== "unclassified"),
+  );
 });
 
 test("Word and PDF wrapper defines a company cover and hard page breaks", () => {
@@ -264,6 +293,34 @@ test("trial-balance import reads account codes, comparative balances and reporti
   assert.equal(accounts[0]?.counterpartyClass, "relatedParty");
   assert.equal(accounts[0]?.priorCredit, "70,000.00");
   assert.equal(accounts[0]?.mappingConfidence, "confirmed");
+});
+
+test("trial-balance import reads opening equity balances from the full template", async () => {
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.aoa_to_sheet([
+      [
+        "رقم الحساب",
+        "اسم الحساب",
+        "نوع الحساب",
+        "التصنيف المالي التفصيلي",
+        "التصنيف الزكوي",
+        "مدين حالي",
+        "دائن حالي",
+        "رصيد أول المدة للملكية",
+      ],
+      ["311010", "رأس المال المدفوع", "حقوق ملكية", "رأس المال", "رأس المال", 0, 300000, 250000],
+    ]),
+    "ميزان المراجعة",
+  );
+  const bytes = XLSX.write(workbook, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  const accounts = await parseTrialBalanceFile(
+    new File([bytes], "opening-equity.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }),
+  );
+  assert.equal(accounts[0]?.openingBalance, "250,000.00");
 });
 
 test("schema 21 projects migrate safely to the multi-dimensional account taxonomy", () => {
