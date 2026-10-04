@@ -35,6 +35,7 @@ import {
   normalizeAccountClassification,
   naturalAccountBalance,
   noteDisclosureRequirements,
+  noteDisclosureSchedules,
   parseAmount,
   parseTrialBalanceFile,
   recommendedZakatClassification,
@@ -53,6 +54,7 @@ import {
   type CompanyProfile,
   type FinancialNote,
   type NoteDisclosure,
+  type NoteDisclosureSchedule,
   type NoteClassification,
   type StatementLine,
   type StatementClassification,
@@ -6198,6 +6200,11 @@ function NotesTab({
   onGenerate: () => void;
 }) {
   const requirements = noteDisclosureRequirements(accounts);
+  const schedules = useMemo(
+    () =>
+      new Map(noteDisclosureSchedules(accounts).map((schedule) => [schedule.noteClass, schedule])),
+    [accounts],
+  );
   const requiredClasses = new Set(requirements.map((requirement) => requirement.noteClass));
   const [optionalClass, setOptionalClass] = useState<NoteClassification>("otherAssets");
   const displayedClasses = [
@@ -6337,6 +6344,7 @@ function NotesTab({
                     />
                   </label>
                 </div>
+                <DisclosureScheduleTable schedule={schedules.get(noteClass)!} />
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <label className="min-w-[280px] flex-1 text-[11px] font-bold text-slate-600">
                     مرجع المستند المؤيد
@@ -6397,6 +6405,64 @@ function NotesTab({
         </div>
       )}
     </Card>
+  );
+}
+
+function DisclosureScheduleTable({ schedule }: { schedule: NoteDisclosureSchedule }) {
+  const accountRows = schedule.rows.filter((row) => row.source === "account").length;
+  const templateRows = schedule.rows.filter((row) => row.source === "template").length;
+  return (
+    <details className="mt-3 rounded-xl border border-slate-200 bg-white/80">
+      <summary className="cursor-pointer list-none px-3 py-2.5 text-xs font-bold text-slate-700">
+        جدول الإفصاح المرتبط بالأرصدة · {accountRows} حساب فعلي · {templateRows} بند صفري مرجعي
+      </summary>
+      <div className="border-t border-slate-100 p-3">
+        <p className="mb-2 text-[11px] leading-5 text-slate-500">{schedule.description}</p>
+        <div className="overflow-x-auto">
+          <table className="min-w-[920px] w-full border-collapse text-[11px]">
+            <thead>
+              <tr>
+                {schedule.columns.map((column) => (
+                  <th
+                    key={column.key}
+                    className={`border border-slate-200 bg-slate-50 px-2 py-2 font-bold text-slate-600 ${column.kind === "amount" ? "text-left" : "text-right"}`}
+                  >
+                    {column.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {schedule.rows.map((row) => (
+                <tr
+                  key={row.id}
+                  className={
+                    row.source === "total"
+                      ? "bg-slate-100 font-black text-slate-900"
+                      : row.source === "template"
+                        ? "text-slate-400"
+                        : "text-slate-700"
+                  }
+                >
+                  {schedule.columns.map((column) => {
+                    const value = row.values[column.key];
+                    return (
+                      <td
+                        key={column.key}
+                        dir={column.kind === "amount" ? "ltr" : undefined}
+                        className={`border border-slate-200 px-2 py-1.5 ${column.kind === "amount" ? "text-left font-mono tabular-nums" : "text-right"}`}
+                      >
+                        {column.kind === "amount" ? fmt(Number(value ?? 0)) : String(value ?? "")}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </details>
   );
 }
 

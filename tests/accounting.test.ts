@@ -6,6 +6,7 @@ import {
   DEFAULT_ACCOUNTS,
   DEFAULT_COMPANY,
   FULL_DEFAULT_ACCOUNT_TEMPLATE,
+  NOTE_CLASSIFICATIONS,
   STATEMENT_CLASSIFICATIONS,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
   accountClassificationIssues,
@@ -24,6 +25,7 @@ import {
   generateNotes,
   incomeStatement,
   noteDisclosureRequirements,
+  noteDisclosureSchedules,
   parseAmount,
   parseTrialBalanceFile,
   suggestAccountClassification,
@@ -427,7 +429,57 @@ test("generated notes include mapped disclosure sections even when balances are 
   const leases = notes.find((note) => note.noteClass === "leases");
   assert.equal(cash?.currentAmount, 148_000);
   assert.ok(cash?.body.includes("النقد وما في حكمه"));
+  assert.equal(cash?.schedule?.currentAmount, 148_000);
+  assert.ok(cash?.schedule?.rows.some((row) => row.source === "template"));
   assert.equal(leases?.currentAmount, 0);
+  assert.equal(leases?.schedule?.currentAmount, 0);
+});
+
+test("specialized disclosure schedules cover every note and reconcile actual and zero rows", () => {
+  const schedules = noteDisclosureSchedules(DEFAULT_ACCOUNTS);
+  assert.equal(schedules.length, Object.keys(NOTE_CLASSIFICATIONS).length);
+  assert.ok(schedules.every((schedule) => schedule.rows.at(-1)?.source === "total"));
+  assert.ok(schedules.every((schedule) => schedule.columns.length === 6));
+
+  const cash = schedules.find((schedule) => schedule.noteClass === "cashEquivalents")!;
+  const bank = cash.rows.find(
+    (row) => row.source === "account" && String(row.values.account).includes("111020"),
+  );
+  assert.equal(bank?.values.currentAmount, 148_000);
+  assert.equal(cash.currentAmount, 148_000);
+  assert.equal(cash.rows.at(-1)?.values.currentAmount, cash.currentAmount);
+  assert.ok(cash.rows.some((row) => row.source === "template" && row.values.currentAmount === 0));
+
+  const inventory = schedules.find((schedule) => schedule.noteClass === "inventory")!;
+  assert.ok(inventory.columns.some((column) => column.key === "holdingPurpose"));
+  assert.ok(inventory.columns.some((column) => column.key === "zakatClass"));
+  assert.equal(inventory.currentAmount, 96_000);
+});
+
+test("disclosure schedules link account allocations to the exact note without duplicating balances", () => {
+  const account = {
+    ...DEFAULT_ACCOUNTS[0]!,
+    id: "disclosure-allocation-account",
+    debit: "100.00",
+    priorDebit: "80.00",
+    allocations: [
+      createAccountAllocation("bankBalances", "60.00", "50.00", "رصيد تشغيلي"),
+      createAccountAllocation("otherCurrentAssets", "40.00", "30.00", "رصيد مقيد"),
+    ],
+  };
+  const schedules = noteDisclosureSchedules([account]);
+  const cash = schedules.find((schedule) => schedule.noteClass === "cashEquivalents")!;
+  const otherAssets = schedules.find((schedule) => schedule.noteClass === "otherAssets")!;
+  assert.equal(cash.currentAmount, 60);
+  assert.equal(cash.priorAmount, 50);
+  assert.ok(
+    cash.rows.some(
+      (row) => row.source === "account" && String(row.values.account).includes("رصيد تشغيلي"),
+    ),
+  );
+  assert.equal(otherAssets.currentAmount, 40);
+  assert.equal(otherAssets.priorAmount, 30);
+  assert.equal(cash.currentAmount + otherAssets.currentAmount, 100);
 });
 
 test("trial-balance import reads account codes, comparative balances and reporting dimensions", async () => {
