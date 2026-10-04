@@ -51,7 +51,7 @@ import {
 } from "./zakat-workpaper.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 25;
+  schemaVersion: 26;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -285,7 +285,7 @@ export function validateProject(company: CompanyProfile, accounts: Account[]): v
     });
     if (
       account.mappingSource !== undefined &&
-      !["default", "inferred", "imported", "manual"].includes(account.mappingSource)
+      !["default", "inferred", "imported", "rule", "manual"].includes(account.mappingSource)
     )
       throw new Error(`مصدر الربط للحساب «${account.name}» غير صالح`);
     if (
@@ -347,7 +347,7 @@ export function createProjectSnapshot(
   const noteDisclosureIds = new Set<string>();
   const disclosedNoteClasses = new Set<string>();
   return {
-    schemaVersion: 25,
+    schemaVersion: 26,
     company: { ...company },
     accounts: accounts.map((account) => {
       const normalized = normalizeAccountClassification({ ...account });
@@ -426,7 +426,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   if (
     !record(value) ||
     ![
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
     ].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
@@ -479,7 +479,9 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
           (typeof a["mappingConfidence"] !== "string" ||
             !Object.hasOwn(MAPPING_CONFIDENCE_LEVELS, a["mappingConfidence"]))) ||
         (a["mappingSource"] !== undefined &&
-          !["default", "inferred", "imported", "manual"].includes(String(a["mappingSource"]))) ||
+          !["default", "inferred", "imported", "rule", "manual"].includes(
+            String(a["mappingSource"]),
+          )) ||
         (a["allocations"] !== undefined &&
           (!Array.isArray(a["allocations"]) ||
             a["allocations"].some((allocation: unknown) => !validAllocationRecord(allocation)))) ||
