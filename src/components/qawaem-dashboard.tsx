@@ -13,10 +13,14 @@ import {
   TAX_CLASSIFICATIONS,
   TYPE_BADGE,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
+  accountClassificationIssues,
   accountAllocationTotals,
+  applyAccountStatementClassification,
   balanceSheet,
   cashFlowStatement,
   classificationDefaults,
+  classificationReviewSummary,
+  confirmAccountClassification,
   createAccountAllocation,
   createCashFlowAdjustment,
   createNoteDisclosure,
@@ -38,6 +42,7 @@ import {
   validZakatClassification,
   statementClassificationsForType,
   statementClassificationsForFamily,
+  suggestAccountClassification,
   zakatClassificationsForType,
   type Account,
   type AccountAllocation,
@@ -132,6 +137,11 @@ import {
 } from "@/lib/zakat-workpaper";
 
 type TabKey = "trial" | "income" | "balance" | "equity" | "cashflow" | "zakat" | "notes";
+
+type TrialBalanceBulkAction =
+  | { kind: "suggest" }
+  | { kind: "confirm" }
+  | { kind: "classify"; statementClass: StatementClassification };
 
 const TABS: { key: TabKey; label: string; sub: string }[] = [
   { key: "trial", label: "ميزان المراجعة", sub: "إدخال الحسابات" },
@@ -342,6 +352,29 @@ export function QawaemDashboard() {
     setNotes([]);
     invalidateZakatCertification();
     setAccounts((s) => s.filter((a) => a.id !== id));
+  };
+  const bulkUpdate = (ids: string[], action: TrialBalanceBulkAction) => {
+    if (!ids.length) return;
+    const selected = new Set(ids);
+    setNotes([]);
+    invalidateZakatCertification();
+    setAccounts((current) =>
+      current.map((account) => {
+        if (!selected.has(account.id)) return account;
+        if (action.kind === "suggest") return suggestAccountClassification(account);
+        if (action.kind === "confirm") return confirmAccountClassification(account);
+        return applyAccountStatementClassification(account, action.statementClass);
+      }),
+    );
+    setMsg({
+      kind: "ok",
+      text:
+        action.kind === "suggest"
+          ? `أعيد اقتراح تصنيف ${ids.length} حسابًا؛ راجع النتائج قبل التأكيد`
+          : action.kind === "confirm"
+            ? `تم تأكيد الربط الحالي لـ${ids.length} حسابًا`
+            : `تم تطبيق التصنيف الجماعي على ${ids.length} حسابًا`,
+    });
   };
 
   const onImport = async (file: File) => {
@@ -677,6 +710,7 @@ export function QawaemDashboard() {
             accounts={accounts}
             totals={tb}
             onUpdate={update}
+            onBulkUpdate={bulkUpdate}
             onAdd={add}
             onRemove={remove}
           />
@@ -1031,21 +1065,244 @@ function TrialBalanceTab({
   accounts,
   totals,
   onUpdate,
+  onBulkUpdate,
   onAdd,
   onRemove,
 }: {
   accounts: Account[];
   totals: ReturnType<typeof trialBalanceTotals>;
   onUpdate: (id: string, patch: Partial<Account>) => void;
+  onBulkUpdate: (ids: string[], action: TrialBalanceBulkAction) => void;
   onAdd: () => void;
   onRemove: (id: string) => void;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<
+    | "all"
+    | "exceptions"
+    | "reviewRequired"
+    | "inferred"
+    | "confirmed"
+    | "unclassified"
+    | "allocated"
+    | "nonZero"
+  >("all");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkStatementClass, setBulkStatementClass] = useState<StatementClassification | "">("");
+  const summary = useMemo(() => classificationReviewSummary(accounts), [accounts]);
+  const existingIds = useMemo(() => new Set(accounts.map((account) => account.id)), [accounts]);
+  const activeSelectedIds = selectedIds.filter((id) => existingIds.has(id));
+  const activeSelectedSet = new Set(activeSelectedIds);
+  const activeSelected = accounts.filter((account) => activeSelectedSet.has(account.id));
+  const selectedTypes = new Set(activeSelected.map((account) => account.type));
+  const bulkClassificationOptions =
+    selectedTypes.size === 1
+      ? statementClassificationsForType(activeSelected[0]!.type)
+      : ([] as ReturnType<typeof statementClassificationsForType>);
+  const normalizedSearch = search.trim().toLocaleLowerCase("ar");
+  const visibleAccounts = accounts.filter((account) => {
+    const normalized = normalizeAccountClassification(account);
+    const definition = STATEMENT_CLASSIFICATIONS[normalized.statementClass!];
+    const zakat =
+      ZAKAT_ACCOUNT_CLASSIFICATIONS[
+        account.zakatClass ?? recommendedZakatClassification(normalized.statementClass!)
+      ];
+    const matchesSearch =
+      !normalizedSearch ||
+      [account.code, account.name, definition.label, definition.line, zakat.label]
+        .join(" ")
+        .toLocaleLowerCase("ar")
+        .includes(normalizedSearch);
+    if (!matchesSearch) return false;
+    if (filter === "exceptions") return accountClassificationIssues(account).length > 0;
+    if (filter === "reviewRequired") return normalized.mappingConfidence === "reviewRequired";
+    if (filter === "inferred") return normalized.mappingConfidence === "inferred";
+    if (filter === "confirmed") return normalized.mappingConfidence === "confirmed";
+    if (filter === "unclassified")
+      return (
+        (account.zakatClass ?? recommendedZakatClassification(normalized.statementClass!)) ===
+        "unclassified"
+      );
+    if (filter === "allocated") return Boolean(account.allocations?.length);
+    if (filter === "nonZero")
+      return [
+        account.debit,
+        account.credit,
+        account.priorDebit ?? "0.00",
+        account.priorCredit ?? "0.00",
+        account.openingBalance ?? "0.00",
+      ].some((amount) => parseAmount(amount) !== 0);
+    return true;
+  });
+  const visibleIds = visibleAccounts.map((account) => account.id);
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleIds.every((id) => activeSelectedSet.has(id));
+  const toggleSelected = (id: string) =>
+    setSelectedIds((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  const runBulkAction = (action: TrialBalanceBulkAction) => {
+    onBulkUpdate(activeSelectedIds, action);
+    setSelectedIds([]);
+    setBulkStatementClass("");
+  };
+  const filterButtons: Array<{
+    key: typeof filter;
+    label: string;
+    count: number;
+    tone?: "bad" | "warn" | "good";
+  }> = [
+    { key: "all", label: "الكل", count: summary.total },
+    {
+      key: "exceptions",
+      label: "قائمة الاستثناءات",
+      count: summary.total - summary.ready,
+      tone: summary.total === summary.ready ? "good" : "bad",
+    },
+    { key: "reviewRequired", label: "يحتاج مراجعة", count: summary.reviewRequired, tone: "warn" },
+    { key: "inferred", label: "مقترح آليًا", count: summary.inferred },
+    { key: "confirmed", label: "مؤكد", count: summary.confirmed, tone: "good" },
+    {
+      key: "unclassified",
+      label: "غير مصنف زكويًا",
+      count: summary.unclassifiedZakat,
+      tone: "bad",
+    },
+    {
+      key: "allocated",
+      label: "حسابات مقسمة",
+      count: accounts.filter((account) => account.allocations?.length).length,
+    },
+    {
+      key: "nonZero",
+      label: "ذو رصيد",
+      count: accounts.filter((account) =>
+        [account.debit, account.credit, account.priorDebit ?? "0", account.priorCredit ?? "0"].some(
+          (amount) => parseAmount(amount) !== 0,
+        ),
+      ).length,
+    },
+  ];
   return (
-    <Card title="ميزان المراجعة" badge={`${accounts.length} حساب`}>
+    <Card title="ميزان المراجعة" badge={`${visibleAccounts.length} من ${accounts.length} حساب`}>
+      <div className="mb-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          <ClassificationKpi label="جاهز" value={summary.ready} tone="good" />
+          <ClassificationKpi
+            label="استثناءات"
+            value={summary.total - summary.ready}
+            tone={summary.total === summary.ready ? "good" : "bad"}
+          />
+          <ClassificationKpi label="مقترح آليًا" value={summary.inferred} tone="brand" />
+          <ClassificationKpi
+            label="توزيع غير متطابق"
+            value={summary.allocationIssues}
+            tone={summary.allocationIssues ? "bad" : "good"}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="ابحث برقم الحساب أو الاسم أو التصنيف…"
+            className="min-w-[260px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium outline-none focus:border-brand/40"
+          />
+          {filterButtons.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setFilter(item.key)}
+              className={`rounded-full border px-3 py-1.5 text-[11px] font-bold transition ${
+                filter === item.key
+                  ? "border-slate-900 bg-slate-900 text-white"
+                  : item.tone === "bad" && item.count
+                    ? "border-red-200 bg-red-50 text-red-700"
+                    : item.tone === "warn" && item.count
+                      ? "border-amber-200 bg-amber-50 text-amber-800"
+                      : item.tone === "good"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+              }`}
+            >
+              {item.label} · {item.count}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-100 bg-blue-50/70 p-2">
+          <span className="px-1 text-xs font-bold text-blue-950">
+            المحدد: {activeSelectedIds.length}
+          </span>
+          <button
+            type="button"
+            disabled={!activeSelectedIds.length}
+            onClick={() => runBulkAction({ kind: "suggest" })}
+            className="rounded-md bg-sky-600 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
+          >
+            إعادة الاقتراح الآلي
+          </button>
+          <button
+            type="button"
+            disabled={!activeSelectedIds.length}
+            onClick={() => runBulkAction({ kind: "confirm" })}
+            className="rounded-md bg-emerald-600 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
+          >
+            تأكيد الربط الحالي
+          </button>
+          <select
+            value={bulkStatementClass}
+            disabled={selectedTypes.size !== 1}
+            onChange={(event) =>
+              setBulkStatementClass(event.target.value as StatementClassification | "")
+            }
+            className="min-w-[260px] rounded-md border border-blue-200 bg-white px-2 py-2 text-[11px] font-semibold text-slate-800 disabled:opacity-50"
+          >
+            <option value="">
+              {selectedTypes.size > 1 ? "حدد حسابات من النوع نفسه" : "اختر تصنيفًا ماليًا جماعيًا"}
+            </option>
+            {bulkClassificationOptions.map(([key, definition]) => (
+              <option key={key} value={key}>
+                {definition.code} — {definition.label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={!bulkStatementClass || !activeSelectedIds.length}
+            onClick={() =>
+              bulkStatementClass &&
+              runBulkAction({ kind: "classify", statementClass: bulkStatementClass })
+            }
+            className="rounded-md bg-indigo-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
+          >
+            تطبيق التصنيف
+          </button>
+          <button
+            type="button"
+            disabled={!activeSelectedIds.length}
+            onClick={() => setSelectedIds([])}
+            className="px-2 py-2 text-[11px] font-bold text-slate-500 disabled:opacity-40"
+          >
+            إلغاء التحديد
+          </button>
+        </div>
+      </div>
       <div className="overflow-x-auto">
-        <div className="min-w-[1900px]">
-          <div className="grid grid-cols-[90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] gap-2 border-b border-slate-200 pb-2 text-[11px] font-bold text-slate-400">
+        <div className="min-w-[1940px]">
+          <div className="grid grid-cols-[32px_90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] gap-2 border-b border-slate-200 pb-2 text-[11px] font-bold text-slate-400">
+            <input
+              type="checkbox"
+              aria-label="تحديد كل الحسابات الظاهرة"
+              checked={allVisibleSelected}
+              onChange={() =>
+                setSelectedIds((current) =>
+                  allVisibleSelected
+                    ? current.filter((id) => !visibleIds.includes(id))
+                    : [...new Set([...current, ...visibleIds])],
+                )
+              }
+              className="size-4 self-center accent-blue-600"
+            />
             <span>رقم الحساب</span>
             <span>اسم الحساب</span>
             <span>التصنيف المالي الهرمي</span>
@@ -1060,12 +1317,24 @@ function TrialBalanceTab({
             <span />
           </div>
 
-          {accounts.map((a) => {
+          {visibleAccounts.map((a) => {
             const normalized = normalizeAccountClassification(a);
             const definition = STATEMENT_CLASSIFICATIONS[normalized.statementClass!];
+            const classificationIssues = accountClassificationIssues(a);
             return (
               <div key={a.id}>
-                <div className="group grid grid-cols-[90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] items-center gap-2 border-b border-slate-100 py-2">
+                <div
+                  className={`group grid grid-cols-[32px_90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] items-center gap-2 border-b border-slate-100 py-2 ${
+                    activeSelectedSet.has(a.id) ? "bg-blue-50/80" : ""
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    aria-label={`تحديد ${a.name || "الحساب"}`}
+                    checked={activeSelectedSet.has(a.id)}
+                    onChange={() => toggleSelected(a.id)}
+                    className="size-4 accent-blue-600"
+                  />
                   <input
                     value={a.code ?? ""}
                     placeholder="1001"
@@ -1080,6 +1349,14 @@ function TrialBalanceTab({
                       onChange={(e) => onUpdate(a.id, { name: e.target.value })}
                       className="w-full bg-transparent text-sm font-medium text-slate-700 outline-none placeholder:text-slate-300 focus:text-slate-900"
                     />
+                    {classificationIssues.length > 0 && (
+                      <p
+                        className="mt-1 truncate text-[10px] font-bold text-amber-700"
+                        title={classificationIssues.join(" · ")}
+                      >
+                        {classificationIssues.join(" · ")}
+                      </p>
+                    )}
                   </div>
 
                   <div className="min-w-0">
@@ -1285,7 +1562,14 @@ function TrialBalanceTab({
             );
           })}
 
-          <div className="grid grid-cols-[90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] items-center gap-2 border-t-2 border-slate-900/10 pt-3 text-sm font-bold">
+          {!visibleAccounts.length && (
+            <div className="rounded-xl border border-dashed border-slate-300 py-10 text-center text-sm font-semibold text-slate-400">
+              لا توجد حسابات تطابق البحث أو الفلتر الحالي.
+            </div>
+          )}
+
+          <div className="grid grid-cols-[32px_90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] items-center gap-2 border-t-2 border-slate-900/10 pt-3 text-sm font-bold">
+            <span />
             <span />
             <span>الإجمالي</span>
             <span />
@@ -1297,7 +1581,6 @@ function TrialBalanceTab({
             <span dir="ltr" className="text-left font-mono tabular-nums">
               {fmt(totals.totalCredit)}
             </span>
-            <span />
             <span />
             <span />
             <span />
@@ -1328,6 +1611,29 @@ function TrialBalanceTab({
         + إضافة حساب
       </button>
     </Card>
+  );
+}
+
+function ClassificationKpi({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone: "good" | "bad" | "brand";
+}) {
+  const palette =
+    tone === "good"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+      : tone === "bad"
+        ? "border-red-200 bg-red-50 text-red-800"
+        : "border-blue-200 bg-blue-50 text-blue-800";
+  return (
+    <div className={`rounded-lg border px-3 py-2 ${palette}`}>
+      <p className="text-[10px] font-bold opacity-70">{label}</p>
+      <p className="mt-0.5 font-mono text-lg font-black tabular-nums">{value}</p>
+    </div>
   );
 }
 
