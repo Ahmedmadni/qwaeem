@@ -1360,18 +1360,81 @@ export const StatementsPrint = forwardRef<
       {notes.length > 0 && (
         <section className="print-page" style={page}>
           <h2 style={h2}>الإيضاحات المتممة للقوائم المالية</h2>
-          <table style={table}>
-            <tbody>
-              {notes.map((note) => (
-                <tr key={note.id}>
-                  <td style={td}>
-                    <div style={{ fontWeight: 700, marginBottom: 4 }}>{note.title}</div>
-                    <div style={{ lineHeight: 1.8 }}>{note.body}</div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {notes.map((note) => (
+            <div key={note.id} style={{ marginBottom: 22 }}>
+              <h3
+                style={{
+                  margin: "0 0 6px",
+                  paddingBottom: 5,
+                  borderBottom: "1px solid #cbd5e1",
+                  fontSize: 14,
+                  color: "#1e293b",
+                }}
+              >
+                {note.title}
+              </h3>
+              <p style={{ margin: "0 0 10px", fontSize: 12, lineHeight: 1.8 }}>{note.body}</p>
+              {note.schedule && (
+                <div style={{ pageBreakInside: "avoid", breakInside: "avoid" }}>
+                  <p style={{ margin: "0 0 5px", fontSize: 11, fontWeight: 700 }}>
+                    {note.schedule.title}
+                  </p>
+                  <p style={{ margin: "0 0 8px", fontSize: 9, color: "#64748b" }}>
+                    {note.schedule.description}
+                  </p>
+                  <table style={{ ...table, marginBottom: 8 }}>
+                    <thead>
+                      <tr>
+                        {note.schedule.columns.map((column) => (
+                          <th
+                            key={column.key}
+                            style={{
+                              ...th,
+                              fontSize: 9,
+                              textAlign: column.kind === "amount" ? "left" : "right",
+                            }}
+                          >
+                            {column.label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {note.schedule.rows.map((row) => (
+                        <tr key={row.id}>
+                          {note.schedule!.columns.map((column) => {
+                            const value = row.values[column.key];
+                            const baseStyle =
+                              column.kind === "amount"
+                                ? row.source === "total"
+                                  ? strongNum
+                                  : num
+                                : row.source === "total"
+                                  ? strongTd
+                                  : td;
+                            return (
+                              <td
+                                key={column.key}
+                                style={{
+                                  ...baseStyle,
+                                  fontSize: 9,
+                                  color: row.source === "template" ? "#94a3b8" : undefined,
+                                }}
+                              >
+                                {column.kind === "amount"
+                                  ? fmt(Number(value ?? 0))
+                                  : String(value ?? "")}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ))}
         </section>
       )}
     </div>

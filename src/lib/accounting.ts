@@ -2906,10 +2906,27 @@ export function exportWorkbook(
   if (notes.length) {
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),
-      ["الإيضاح", "النص"],
-      ...notes.map((n) => [n.title, n.body]),
+      ...notes.flatMap((note): Row[] => {
+        const rows: Row[] = [[note.title], [note.body]];
+        if (note.schedule) {
+          rows.push(
+            [note.schedule.title],
+            [note.schedule.description],
+            note.schedule.columns.map((column) => column.label),
+            ...note.schedule.rows.map((row) =>
+              note.schedule!.columns.map((column) => row.values[column.key] ?? ""),
+            ),
+          );
+        }
+        rows.push([""]);
+        return rows;
+      }),
     ];
-    XLSX.utils.book_append_sheet(wb, sheetFrom(nRows, [34, 110]), "الإيضاحات المتممة");
+    XLSX.utils.book_append_sheet(
+      wb,
+      sheetFrom(nRows, [42, 40, 28, 46, 20, 20]),
+      "الإيضاحات المتممة",
+    );
   }
   if (noteDisclosures.length)
     XLSX.utils.book_append_sheet(
@@ -2929,6 +2946,29 @@ export interface FinancialNote {
   noteClass?: NoteClassification;
   currentAmount?: number;
   priorAmount?: number;
+  schedule?: NoteDisclosureSchedule;
+}
+
+export interface NoteDisclosureScheduleColumn {
+  key: string;
+  label: string;
+  kind: "text" | "amount";
+}
+
+export interface NoteDisclosureScheduleRow {
+  id: string;
+  source: "account" | "template" | "total";
+  values: Record<string, string | number>;
+}
+
+export interface NoteDisclosureSchedule {
+  noteClass: NoteClassification;
+  title: string;
+  description: string;
+  columns: NoteDisclosureScheduleColumn[];
+  rows: NoteDisclosureScheduleRow[];
+  currentAmount: number;
+  priorAmount: number;
 }
 
 export interface NoteDisclosure {
@@ -2988,6 +3028,243 @@ export function noteDisclosureRequirements(accounts: Account[]): NoteDisclosureR
     );
 }
 
+const DISCLOSURE_SCHEDULE_DESCRIPTIONS: Record<NoteClassification, string> = {
+  cashEquivalents: "تفصيل مكونات النقد بحسب الحساب والجهة المقابلة والمعالجة الزكوية.",
+  receivables: "تفصيل الذمم المدينة حسب البند والطرف المقابل والمعالجة الزكوية.",
+  inventory: "تفصيل المخزون حسب نوعه وغرض الاحتفاظ والمعالجة الزكوية.",
+  propertyPlantEquipment: "تفصيل فئات الممتلكات والآلات والمعدات وصافي أرصدتها الدفترية.",
+  leases: "تفصيل أرصدة عقود الإيجار بين المتداول وغير المتداول.",
+  investmentProperty: "تفصيل العقارات الاستثمارية وغرض الاحتفاظ بها.",
+  intangibleAssets: "تفصيل فئات الأصول غير الملموسة وغرض الاحتفاظ بها.",
+  investments: "تفصيل الاستثمارات بحسب الفئة وغرض الاحتفاظ والمعالجة الزكوية.",
+  relatedParties: "تفصيل أرصدة الأطراف ذات العلاقة حسب طبيعة الحساب والطرف المقابل.",
+  otherAssets: "تفصيل الأصول الأخرى بحسب بند العرض وغرض الاحتفاظ.",
+  payables: "تفصيل الذمم الدائنة حسب البند والطرف المقابل والمعالجة الزكوية.",
+  financing: "تفصيل التمويلات بحسب التصنيف المتداول وغير المتداول.",
+  employeeBenefits: "تفصيل التزامات ومصروفات منافع الموظفين حسب طبيعتها.",
+  contractBalances: "تفصيل أصول والتزامات العقود بحسب بند العرض.",
+  taxesZakat: "تفصيل أرصدة الزكاة والضرائب حسب النوع والمعالجة الزكوية.",
+  otherLiabilities: "تفصيل الالتزامات الأخرى بين المتداول وغير المتداول.",
+  equity: "تفصيل مكونات حقوق الملكية وأرصدة كل مكون.",
+  revenue: "تفصيل الإيرادات بحسب بند العرض والتصنيف الضريبي والزكوي.",
+  costOfRevenue: "تفصيل تكلفة الإيرادات بحسب طبيعة البند والمعالجة الضريبية والزكوية.",
+  operatingExpenses: "تفصيل المصروفات التشغيلية بحسب طبيعة البند والمعالجة الضريبية والزكوية.",
+  financeCosts: "تفصيل تكاليف التمويل بحسب طبيعة البند والمعالجة الضريبية والزكوية.",
+  otherIncomeExpense: "تفصيل الإيرادات والمصروفات الأخرى بحسب طبيعتها ومعالجتها.",
+};
+
+const scheduleColumn = (
+  key: string,
+  label: string,
+  kind: "text" | "amount" = "text",
+): NoteDisclosureScheduleColumn => ({ key, label, kind });
+
+const SCHEDULE_ACCOUNT_COLUMN = scheduleColumn("account", "الحساب / البند المرجعي");
+const SCHEDULE_DETAIL_COLUMN = scheduleColumn("detail", "التفصيل");
+const SCHEDULE_CURRENT_COLUMN = scheduleColumn("currentAmount", "الفترة الحالية", "amount");
+const SCHEDULE_PRIOR_COLUMN = scheduleColumn("priorAmount", "الفترة المقارنة", "amount");
+
+function noteScheduleColumns(noteClass: NoteClassification): NoteDisclosureScheduleColumn[] {
+  const dimensions: Record<NoteClassification, NoteDisclosureScheduleColumn[]> = {
+    cashEquivalents: [
+      scheduleColumn("counterparty", "الجهة المقابلة"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    receivables: [
+      scheduleColumn("counterparty", "الطرف المقابل"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    inventory: [
+      scheduleColumn("holdingPurpose", "غرض الاحتفاظ"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    propertyPlantEquipment: [
+      scheduleColumn("holdingPurpose", "غرض الاحتفاظ"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    leases: [
+      scheduleColumn("maturity", "التصنيف الزمني"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    investmentProperty: [
+      scheduleColumn("holdingPurpose", "غرض الاحتفاظ"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    intangibleAssets: [
+      scheduleColumn("holdingPurpose", "غرض الاحتفاظ"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    investments: [
+      scheduleColumn("holdingPurpose", "غرض الاحتفاظ"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    relatedParties: [
+      scheduleColumn("nature", "طبيعة الرصيد"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    otherAssets: [
+      scheduleColumn("holdingPurpose", "غرض الاحتفاظ"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    payables: [
+      scheduleColumn("counterparty", "الطرف المقابل"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    financing: [
+      scheduleColumn("maturity", "التصنيف الزمني"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    employeeBenefits: [
+      scheduleColumn("maturity", "التصنيف الزمني"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    contractBalances: [
+      scheduleColumn("nature", "طبيعة الرصيد"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    taxesZakat: [
+      scheduleColumn("taxClass", "التصنيف الضريبي"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    otherLiabilities: [
+      scheduleColumn("maturity", "التصنيف الزمني"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    equity: [
+      scheduleColumn("nature", "طبيعة الرصيد"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    revenue: [
+      scheduleColumn("taxClass", "التصنيف الضريبي"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    costOfRevenue: [
+      scheduleColumn("taxClass", "التصنيف الضريبي"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    operatingExpenses: [
+      scheduleColumn("taxClass", "التصنيف الضريبي"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    financeCosts: [
+      scheduleColumn("taxClass", "التصنيف الضريبي"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+    otherIncomeExpense: [
+      scheduleColumn("taxClass", "التصنيف الضريبي"),
+      scheduleColumn("zakatClass", "المعالجة الزكوية"),
+    ],
+  };
+  return [
+    SCHEDULE_ACCOUNT_COLUMN,
+    SCHEDULE_DETAIL_COLUMN,
+    ...dimensions[noteClass],
+    SCHEDULE_CURRENT_COLUMN,
+    SCHEDULE_PRIOR_COLUMN,
+  ];
+}
+
+/**
+ * يبني جداول الإفصاح من الحسابات وتوزيعاتها، ويضيف كل تصنيف مرجعي غير مستخدم
+ * كصف صفري حتى تظل بنية الإيضاح كاملة دون اختلاق حركة أو رصيد.
+ */
+export function noteDisclosureSchedules(accounts: Account[]): NoteDisclosureSchedule[] {
+  const slices = accountPresentationSlices(accounts);
+  return (Object.entries(NOTE_CLASSIFICATIONS) as Array<[NoteClassification, string]>).map(
+    ([noteClass, title]) => {
+      const actual = slices.filter((slice) => slice.noteClass === noteClass);
+      const actualClasses = new Set(actual.map((slice) => slice.statementClass));
+      const templates = (
+        Object.entries(STATEMENT_CLASSIFICATIONS) as Array<
+          [StatementClassification, (typeof STATEMENT_CLASSIFICATIONS)[StatementClassification]]
+        >
+      )
+        .filter(
+          ([statementClass, definition]) =>
+            definition.noteClass === noteClass && !actualClasses.has(statementClass),
+        )
+        .map(([statementClass, definition]) => {
+          const defaults = classificationDefaults(statementClass, "default");
+          return {
+            id: `note-template-${statementClass}`,
+            code: definition.code,
+            name: definition.label,
+            type: defaults.type,
+            statementClass,
+            counterpartyClass: defaults.counterpartyClass,
+            holdingPurpose: defaults.holdingPurpose,
+            taxClass: defaults.taxClass,
+            zakatClass: recommendedZakatClassification(statementClass),
+            amount: 0,
+            priorAmount: 0,
+            source: "template" as const,
+          };
+        });
+      const sources = [
+        ...actual.map((slice) => ({ ...slice, source: "account" as const })),
+        ...templates,
+      ].sort((left, right) => {
+        const orderDifference =
+          STATEMENT_CLASSIFICATIONS[left.statementClass].order -
+          STATEMENT_CLASSIFICATIONS[right.statementClass].order;
+        return orderDifference || left.code.localeCompare(right.code, "ar");
+      });
+      const currentAmount = actual.reduce((total, slice) => total + slice.amount, 0);
+      const priorAmount = actual.reduce((total, slice) => total + slice.priorAmount, 0);
+      const rows: NoteDisclosureScheduleRow[] = sources.map((source) => {
+        const definition = STATEMENT_CLASSIFICATIONS[source.statementClass];
+        const zakat = ZAKAT_ACCOUNT_CLASSIFICATIONS[source.zakatClass];
+        const maturity = ["currentAsset", "currentLiability"].includes(source.type)
+          ? "متداول"
+          : ["nonCurrentAsset", "nonCurrentLiability"].includes(source.type)
+            ? "غير متداول"
+            : TYPE_LABEL[source.type];
+        return {
+          id: source.id,
+          source: source.source,
+          values: {
+            account: `${source.code ? `${source.code} — ` : ""}${source.name}`,
+            detail: definition.label,
+            nature: TYPE_LABEL[source.type],
+            maturity,
+            counterparty: COUNTERPARTY_CLASSIFICATIONS[source.counterpartyClass],
+            holdingPurpose: HOLDING_PURPOSES[source.holdingPurpose],
+            taxClass: TAX_CLASSIFICATIONS[source.taxClass],
+            zakatClass: `${zakat.label} — مادة ${zakat.article}`,
+            currentAmount: source.amount,
+            priorAmount: source.priorAmount,
+          },
+        };
+      });
+      rows.push({
+        id: `note-total-${noteClass}`,
+        source: "total",
+        values: {
+          account: "الإجمالي",
+          detail: "",
+          nature: "",
+          maturity: "",
+          counterparty: "",
+          holdingPurpose: "",
+          taxClass: "",
+          zakatClass: "",
+          currentAmount,
+          priorAmount,
+        },
+      });
+      return {
+        noteClass,
+        title: `جدول تفصيلي — ${title}`,
+        description: `${DISCLOSURE_SCHEDULE_DESCRIPTIONS[noteClass]} البنود المرجعية غير المستخدمة تظهر بصفر، ولا تمثل قيوداً أو أرصدة فعلية.`,
+        columns: noteScheduleColumns(noteClass),
+        rows,
+        currentAmount,
+        priorAmount,
+      };
+    },
+  );
+}
+
 const pctText = (n: number) => `${(n * 100).toFixed(1)}%`;
 
 export function generateNotes(
@@ -2999,6 +3276,9 @@ export function generateNotes(
   const bs = balanceSheet(accounts);
   const tb = trialBalanceTotals(accounts);
   const normalized = accounts.map(normalizeAccountClassification);
+  const disclosureSchedules = new Map(
+    noteDisclosureSchedules(accounts).map((schedule) => [schedule.noteClass, schedule]),
+  );
   const statementLines = [
     ...bs.assets,
     ...bs.liabilities,
@@ -3057,6 +3337,7 @@ export function generateNotes(
         noteClass,
         currentAmount,
         priorAmount,
+        schedule: disclosureSchedules.get(noteClass)!,
       });
     },
   );
