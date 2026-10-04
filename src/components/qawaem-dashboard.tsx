@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ACCOUNT_TYPES,
   DEFAULT_ACCOUNTS,
@@ -8,6 +8,7 @@ import {
   COUNTERPARTY_CLASSIFICATIONS,
   HOLDING_PURPOSES,
   MAPPING_CONFIDENCE_LEVELS,
+  MAPPING_SOURCE_LABELS,
   NOTE_CLASSIFICATIONS,
   STATEMENT_CLASSIFICATIONS,
   TAX_CLASSIFICATIONS,
@@ -60,6 +61,16 @@ import {
 import { StatementsPrint } from "@/components/statements-print";
 import { exportPdf, exportWord } from "@/lib/export-doc";
 import { createProjectSnapshot, parseProjectSnapshot, validateProject } from "@/lib/project";
+import {
+  CLASSIFICATION_RULES_STORAGE_KEY,
+  applyClassificationRules,
+  classificationClientKey,
+  classificationRuleLibrary,
+  createClassificationRule,
+  parseClassificationRuleLibrary,
+  upsertClassificationRules,
+  type ClassificationRule,
+} from "@/lib/classification-rules";
 import {
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
@@ -141,6 +152,8 @@ type TabKey = "trial" | "income" | "balance" | "equity" | "cashflow" | "zakat" |
 type TrialBalanceBulkAction =
   | { kind: "suggest" }
   | { kind: "confirm" }
+  | { kind: "saveRules" }
+  | { kind: "applyRules" }
   | { kind: "classify"; statementClass: StatementClassification };
 
 const TABS: { key: TabKey; label: string; sub: string }[] = [
@@ -286,6 +299,8 @@ export function QawaemDashboard() {
   const [zakatRows, setZakatRows] = useState<ZakatWorkpaperRow[]>([]);
   const [cashFlowAdjustments, setCashFlowAdjustments] = useState<CashFlowAdjustment[]>([]);
   const [noteDisclosures, setNoteDisclosures] = useState<NoteDisclosure[]>([]);
+  const [classificationRules, setClassificationRules] = useState<ClassificationRule[]>([]);
+  const [classificationRulesLoaded, setClassificationRulesLoaded] = useState(false);
   const [zakatProfile, setZakatProfile] = useState<ZakatProfile>(DEFAULT_ZAKAT_PROFILE);
   const [zakatCertification, setZakatCertification] = useState<ZakatCertification>(
     DEFAULT_ZAKAT_CERTIFICATION,
@@ -297,6 +312,45 @@ export function QawaemDashboard() {
   const printRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const projectRef = useRef<HTMLInputElement>(null);
+  const rulesRef = useRef<HTMLInputElement>(null);
+
+  const clientKey = useMemo(() => {
+    try {
+      return classificationClientKey(company);
+    } catch {
+      return "";
+    }
+  }, [company]);
+  const clientRuleCount = classificationRules.filter((rule) => rule.clientKey === clientKey).length;
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(CLASSIFICATION_RULES_STORAGE_KEY);
+      if (saved) setClassificationRules(parseClassificationRuleLibrary(saved).rules);
+    } catch {
+      setMsg({
+        kind: "err",
+        text: "تعذّر قراءة مكتبة التصنيف المحلية؛ يمكنك استيراد نسخة سليمة من المكتبة",
+      });
+    } finally {
+      setClassificationRulesLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!classificationRulesLoaded) return;
+    try {
+      window.localStorage.setItem(
+        CLASSIFICATION_RULES_STORAGE_KEY,
+        JSON.stringify(classificationRuleLibrary(classificationRules)),
+      );
+    } catch {
+      setMsg({
+        kind: "err",
+        text: "تعذّر حفظ مكتبة التصنيف محلياً؛ نزّل نسخة القواعد قبل إغلاق الصفحة",
+      });
+    }
+  }, [classificationRules, classificationRulesLoaded]);
 
   const tb = useMemo(() => trialBalanceTotals(accounts), [accounts]);
   const is = useMemo(() => incomeStatement(accounts), [accounts]);
@@ -356,6 +410,60 @@ export function QawaemDashboard() {
   const bulkUpdate = (ids: string[], action: TrialBalanceBulkAction) => {
     if (!ids.length) return;
     const selected = new Set(ids);
+    if (action.kind === "saveRules") {
+      if (!clientKey) {
+        setMsg({ kind: "err", text: "أدخل رقم السجل التجاري أو اسم المنشأة أولاً" });
+        return;
+      }
+      const nextRules: ClassificationRule[] = [];
+      let skipped = 0;
+      accounts.forEach((account) => {
+        if (!selected.has(account.id)) return;
+        try {
+          nextRules.push(createClassificationRule(account, clientKey));
+        } catch {
+          skipped += 1;
+        }
+      });
+      if (!nextRules.length) {
+        setMsg({
+          kind: "err",
+          text: "لم تحفظ قواعد: أكد التصنيف المالي والزكوي أولاً، ولا تحدد حسابات ذات توزيعات",
+        });
+        return;
+      }
+      setClassificationRules((current) => upsertClassificationRules(current, nextRules));
+      setMsg({
+        kind: "ok",
+        text: `حُفظت ${nextRules.length} قاعدة لهذا العميل${skipped ? `، وتجاوز النظام ${skipped} حسابًا غير مؤهل` : ""}`,
+      });
+      return;
+    }
+    if (action.kind === "applyRules") {
+      if (!clientKey) {
+        setMsg({ kind: "err", text: "أدخل رقم السجل التجاري أو اسم المنشأة أولاً" });
+        return;
+      }
+      const result = applyClassificationRules(
+        accounts.filter((account) => selected.has(account.id)),
+        classificationRules,
+        clientKey,
+        true,
+      );
+      const replacements = new Map(result.accounts.map((account) => [account.id, account]));
+      if (!result.appliedAccountIds.length) {
+        setMsg({ kind: "err", text: "لا توجد قاعدة مطابقة للحسابات المحددة لدى هذا العميل" });
+        return;
+      }
+      setNotes([]);
+      invalidateZakatCertification();
+      setAccounts((current) => current.map((account) => replacements.get(account.id) ?? account));
+      setMsg({
+        kind: "ok",
+        text: `طُبقت ${result.appliedAccountIds.length} قاعدة كمقترحات؛ يلزم تأكيدها بعد المراجعة`,
+      });
+      return;
+    }
     setNotes([]);
     invalidateZakatCertification();
     setAccounts((current) =>
@@ -380,17 +488,55 @@ export function QawaemDashboard() {
   const onImport = async (file: File) => {
     try {
       const imported = await parseTrialBalanceFile(file);
-      validateProject(company, imported);
-      setAccounts(imported);
+      const ruleResult = clientKey
+        ? applyClassificationRules(imported, classificationRules, clientKey)
+        : { accounts: imported, appliedAccountIds: [] };
+      validateProject(company, ruleResult.accounts);
+      setAccounts(ruleResult.accounts);
       setZakatRows([]);
       setCashFlowAdjustments([]);
       setNoteDisclosures([]);
       setZakatCertification(DEFAULT_ZAKAT_CERTIFICATION);
       setNotes([]);
       setTab("trial");
-      setMsg({ kind: "ok", text: `تم استيراد ${imported.length} حسابًا بنجاح` });
+      setMsg({
+        kind: "ok",
+        text: `تم استيراد ${imported.length} حسابًا${
+          ruleResult.appliedAccountIds.length
+            ? ` وتطبيق ${ruleResult.appliedAccountIds.length} قاعدة محفوظة كمقترحات للمراجعة`
+            : " بنجاح"
+        }`,
+      });
     } catch (e) {
       setMsg({ kind: "err", text: (e as Error).message || "تعذّر قراءة الملف" });
+    }
+  };
+
+  const saveClassificationRuleLibrary = () => {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(classificationRuleLibrary(classificationRules), null, 2)], {
+        type: "application/json",
+      }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `قوائم-مكتبة-التصنيف-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setMsg({
+      kind: "ok",
+      text: `تم تنزيل نسخة من مكتبة التصنيف (${classificationRules.length} قاعدة)`,
+    });
+  };
+
+  const openClassificationRuleLibrary = async (file: File) => {
+    try {
+      if (file.size > 2_000_000) throw new Error("ملف القواعد يتجاوز 2 ميجابايت");
+      const imported = parseClassificationRuleLibrary(await file.text());
+      setClassificationRules((current) => upsertClassificationRules(current, imported.rules));
+      setMsg({ kind: "ok", text: `تم استيراد ودمج ${imported.rules.length} قاعدة تصنيف` });
+    } catch (error) {
+      setMsg({ kind: "err", text: `تعذّر استيراد القواعد: ${(error as Error).message}` });
     }
   };
 
@@ -601,6 +747,17 @@ export function QawaemDashboard() {
                 e.target.value = "";
               }}
             />
+            <input
+              ref={rulesRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void openClassificationRuleLibrary(file);
+                event.target.value = "";
+              }}
+            />
             <ToolBtn onClick={() => setSettingsOpen((v) => !v)}>بيانات المنشأة</ToolBtn>
             <ToolBtn onClick={saveProject}>حفظ مشروع</ToolBtn>
             <ToolBtn onClick={() => projectRef.current?.click()}>فتح مشروع</ToolBtn>
@@ -711,6 +868,9 @@ export function QawaemDashboard() {
             totals={tb}
             onUpdate={update}
             onBulkUpdate={bulkUpdate}
+            clientRuleCount={clientRuleCount}
+            onExportRules={saveClassificationRuleLibrary}
+            onImportRules={() => rulesRef.current?.click()}
             onAdd={add}
             onRemove={remove}
           />
@@ -1066,6 +1226,9 @@ function TrialBalanceTab({
   totals,
   onUpdate,
   onBulkUpdate,
+  clientRuleCount,
+  onExportRules,
+  onImportRules,
   onAdd,
   onRemove,
 }: {
@@ -1073,6 +1236,9 @@ function TrialBalanceTab({
   totals: ReturnType<typeof trialBalanceTotals>;
   onUpdate: (id: string, patch: Partial<Account>) => void;
   onBulkUpdate: (ids: string[], action: TrialBalanceBulkAction) => void;
+  clientRuleCount: number;
+  onExportRules: () => void;
+  onImportRules: () => void;
   onAdd: () => void;
   onRemove: (id: string) => void;
 }) {
@@ -1084,6 +1250,7 @@ function TrialBalanceTab({
     | "reviewRequired"
     | "inferred"
     | "confirmed"
+    | "rules"
     | "unclassified"
     | "allocated"
     | "nonZero"
@@ -1119,6 +1286,7 @@ function TrialBalanceTab({
     if (filter === "reviewRequired") return normalized.mappingConfidence === "reviewRequired";
     if (filter === "inferred") return normalized.mappingConfidence === "inferred";
     if (filter === "confirmed") return normalized.mappingConfidence === "confirmed";
+    if (filter === "rules") return normalized.mappingSource === "rule";
     if (filter === "unclassified")
       return (
         (account.zakatClass ?? recommendedZakatClassification(normalized.statementClass!)) ===
@@ -1163,6 +1331,7 @@ function TrialBalanceTab({
     { key: "reviewRequired", label: "يحتاج مراجعة", count: summary.reviewRequired, tone: "warn" },
     { key: "inferred", label: "مقترح آليًا", count: summary.inferred },
     { key: "confirmed", label: "مؤكد", count: summary.confirmed, tone: "good" },
+    { key: "rules", label: "من قاعدة محفوظة", count: summary.ruleMatched },
     {
       key: "unclassified",
       label: "غير مصنف زكويًا",
@@ -1187,7 +1356,7 @@ function TrialBalanceTab({
   return (
     <Card title="ميزان المراجعة" badge={`${visibleAccounts.length} من ${accounts.length} حساب`}>
       <div className="mb-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
           <ClassificationKpi label="جاهز" value={summary.ready} tone="good" />
           <ClassificationKpi
             label="استثناءات"
@@ -1195,6 +1364,7 @@ function TrialBalanceTab({
             tone={summary.total === summary.ready ? "good" : "bad"}
           />
           <ClassificationKpi label="مقترح آليًا" value={summary.inferred} tone="brand" />
+          <ClassificationKpi label="قواعد العميل" value={clientRuleCount} tone="brand" />
           <ClassificationKpi
             label="توزيع غير متطابق"
             value={summary.allocationIssues}
@@ -1249,6 +1419,23 @@ function TrialBalanceTab({
           >
             تأكيد الربط الحالي
           </button>
+          <button
+            type="button"
+            disabled={!activeSelectedIds.length}
+            onClick={() => runBulkAction({ kind: "saveRules" })}
+            className="rounded-md bg-violet-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
+            title="يحفظ الحسابات المؤكدة وغير المقسمة لهذا العميل فقط"
+          >
+            حفظ كقواعد للعميل
+          </button>
+          <button
+            type="button"
+            disabled={!activeSelectedIds.length || !clientRuleCount}
+            onClick={() => runBulkAction({ kind: "applyRules" })}
+            className="rounded-md bg-cyan-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
+          >
+            تطبيق قواعد العميل
+          </button>
           <select
             value={bulkStatementClass}
             disabled={selectedTypes.size !== 1}
@@ -1284,6 +1471,21 @@ function TrialBalanceTab({
             className="px-2 py-2 text-[11px] font-bold text-slate-500 disabled:opacity-40"
           >
             إلغاء التحديد
+          </button>
+          <span className="h-6 w-px bg-blue-200" />
+          <button
+            type="button"
+            onClick={onExportRules}
+            className="px-2 py-2 text-[11px] font-bold text-blue-800 hover:underline"
+          >
+            تنزيل مكتبة القواعد
+          </button>
+          <button
+            type="button"
+            onClick={onImportRules}
+            className="px-2 py-2 text-[11px] font-bold text-blue-800 hover:underline"
+          >
+            استيراد مكتبة قواعد
           </button>
         </div>
       </div>
@@ -1461,6 +1663,7 @@ function TrialBalanceTab({
                   )}
 
                   <span
+                    title={`مصدر الربط: ${MAPPING_SOURCE_LABELS[normalized.mappingSource!]}`}
                     className={`rounded-full px-2 py-1 text-center text-[10px] font-bold ${
                       normalized.mappingConfidence === "confirmed"
                         ? "bg-emerald-100 text-emerald-800"
@@ -1470,6 +1673,7 @@ function TrialBalanceTab({
                     }`}
                   >
                     {MAPPING_CONFIDENCE_LEVELS[normalized.mappingConfidence!]}
+                    {normalized.mappingSource === "rule" ? " · قاعدة" : ""}
                   </span>
 
                   <button

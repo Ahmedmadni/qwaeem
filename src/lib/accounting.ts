@@ -4,6 +4,7 @@ import {
   COUNTERPARTY_CLASSIFICATIONS,
   HOLDING_PURPOSES,
   MAPPING_CONFIDENCE_LEVELS,
+  MAPPING_SOURCE_LABELS,
   NOTE_CLASSIFICATIONS,
   STATEMENT_CLASSIFICATIONS,
   STATEMENT_PRESENTATION_LINES,
@@ -57,6 +58,7 @@ export {
   COUNTERPARTY_CLASSIFICATIONS,
   HOLDING_PURPOSES,
   MAPPING_CONFIDENCE_LEVELS,
+  MAPPING_SOURCE_LABELS,
   NOTE_CLASSIFICATIONS,
   STATEMENT_CLASSIFICATIONS,
   TAX_CLASSIFICATIONS,
@@ -932,6 +934,7 @@ export interface ClassificationReviewSummary {
   reviewRequired: number;
   unclassifiedZakat: number;
   allocationIssues: number;
+  ruleMatched: number;
 }
 
 /** أسباب بقاء الحساب في قائمة استثناءات التصنيف قبل اعتماد القوائم. */
@@ -939,7 +942,12 @@ export function accountClassificationIssues(account: Account): string[] {
   const normalized = normalizeAccountClassification(account);
   const issues: string[] = [];
   if (normalized.mappingConfidence === "reviewRequired") issues.push("الربط المالي يحتاج مراجعة");
-  else if (normalized.mappingConfidence === "inferred") issues.push("الربط مقترح آلياً ولم يؤكد");
+  else if (normalized.mappingConfidence === "inferred")
+    issues.push(
+      normalized.mappingSource === "rule"
+        ? "الربط من قاعدة محفوظة ولم يؤكد"
+        : "الربط مقترح آلياً ولم يؤكد",
+    );
   const zakatClass =
     account.zakatClass ?? recommendedZakatClassification(normalized.statementClass!);
   if (zakatClass === "unclassified" || !validZakatClassification(account.type, zakatClass))
@@ -968,6 +976,7 @@ export function classificationReviewSummary(accounts: Account[]): Classification
     allocationIssues: accounts.filter(
       (account) => account.allocations?.length && !accountAllocationTotals(account).balanced,
     ).length,
+    ruleMatched: normalized.filter((account) => account.mappingSource === "rule").length,
   };
 }
 
@@ -2266,6 +2275,7 @@ export function exportWorkbook(
       "التصنيف الزكوي",
       "المادة",
       "ثقة الربط",
+      "مصدر الربط",
       "الحالة",
       "أسباب الاستثناء",
     ],
@@ -2286,6 +2296,7 @@ export function exportWorkbook(
         ZAKAT_ACCOUNT_CLASSIFICATIONS[zakatClass].label,
         ZAKAT_ACCOUNT_CLASSIFICATIONS[zakatClass].article,
         MAPPING_CONFIDENCE_LEVELS[normalized.mappingConfidence!],
+        MAPPING_SOURCE_LABELS[normalized.mappingSource!],
         issues.length ? "استثناء يحتاج معالجة" : "جاهز للاعتماد",
         issues.join("؛ ") || "لا يوجد",
       ];
@@ -2852,7 +2863,7 @@ export function exportWorkbook(
   );
   XLSX.utils.book_append_sheet(
     wb,
-    sheetFrom(classificationReviewRows, [15, 34, 22, 18, 24, 34, 36, 38, 16, 20, 24, 60]),
+    sheetFrom(classificationReviewRows, [15, 34, 22, 18, 24, 34, 36, 38, 16, 20, 26, 24, 60]),
     "مراجعة التصنيف",
   );
   if (allocationRows.length > 5)

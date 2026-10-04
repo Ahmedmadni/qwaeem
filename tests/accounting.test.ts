@@ -33,6 +33,15 @@ import {
 import { buildDocxArchive, buildExportHtml } from "../src/lib/export-doc.ts";
 import { createProjectSnapshot, parseProjectSnapshot } from "../src/lib/project.ts";
 import {
+  applyClassificationRules,
+  classificationClientKey,
+  classificationRuleLibrary,
+  createClassificationRule,
+  normalizeClassificationRuleName,
+  parseClassificationRuleLibrary,
+  upsertClassificationRules,
+} from "../src/lib/classification-rules.ts";
+import {
   DEFAULT_ESTIMATED_ACTIVITY,
   DEFAULT_CONSOLIDATED_FILING,
   DEFAULT_MERGER_DETAILS,
@@ -269,6 +278,7 @@ test("classification review queue separates ready, suggested and blocking accoun
     reviewRequired: 1,
     unclassifiedZakat: 1,
     allocationIssues: 0,
+    ruleMatched: 0,
   });
   assert.deepEqual(accountClassificationIssues(confirmed), []);
   assert.ok(accountClassificationIssues(inferred).some((issue) => issue.includes("مقترح آلياً")));
@@ -305,6 +315,110 @@ test("automatic, bulk and confirmation helpers preserve balances and apply all d
   assert.equal(confirmed.mappingConfidence, "confirmed");
   assert.equal(confirmed.mappingSource, "manual");
   assert.deepEqual(accountClassificationIssues(confirmed), []);
+});
+
+test("client classification rules match exact account code across periods and still require confirmation", () => {
+  const clientKey = classificationClientKey(DEFAULT_COMPANY);
+  const source = {
+    ...DEFAULT_ACCOUNTS[1]!,
+    id: "source-receivable",
+    name: "ذمم مدينة - فرع الرياض",
+    code: "١١٢٠١٠",
+    statementClass: "relatedPartyReceivables" as const,
+    noteClass: "relatedParties" as const,
+    counterpartyClass: "relatedParty" as const,
+    zakatClass: "relatedPartyReceivable" as const,
+    mappingSource: "manual" as const,
+    mappingConfidence: "confirmed" as const,
+  };
+  const rule = createClassificationRule(source, clientKey, "2026-10-04T00:00:00.000Z");
+  const nextPeriod = {
+    ...source,
+    id: "next-period-receivable",
+    name: "اسم الحساب المعدل",
+    code: "112010",
+    debit: "80.00",
+    mappingSource: "inferred" as const,
+    mappingConfidence: "reviewRequired" as const,
+    statementClass: "tradeReceivables" as const,
+    zakatClass: "tradeReceivable" as const,
+  };
+  const result = applyClassificationRules([nextPeriod], [rule], clientKey);
+  assert.deepEqual(result.appliedAccountIds, [nextPeriod.id]);
+  assert.equal(result.accounts[0]?.statementClass, "relatedPartyReceivables");
+  assert.equal(result.accounts[0]?.zakatClass, "relatedPartyReceivable");
+  assert.equal(result.accounts[0]?.mappingSource, "rule");
+  assert.equal(result.accounts[0]?.mappingConfidence, "inferred");
+  assert.equal(result.accounts[0]?.debit, "80.00");
+  assert.match(accountClassificationIssues(result.accounts[0]!).join(" "), /قاعدة محفوظة/);
+  const restoredProject = parseProjectSnapshot(
+    JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, result.accounts)),
+  );
+  assert.equal(restoredProject.schemaVersion, 26);
+  assert.equal(restoredProject.accounts[0]?.mappingSource, "rule");
+});
+
+test("classification rules are isolated per client and use normalized Arabic names as fallback", () => {
+  const clientKey = classificationClientKey({ name: "شركة الأمان", crNumber: "" });
+  const otherClientKey = classificationClientKey({ name: "شركة أخرى", crNumber: "" });
+  assert.equal(normalizeClassificationRuleName("ذِمَم مَدينة—تجارية"), "ذمم مدينه تجاريه");
+  const source = {
+    ...DEFAULT_ACCOUNTS[1]!,
+    code: "",
+    name: "ذِمَم مَدينة—تجارية",
+  };
+  const rule = createClassificationRule(source, clientKey, "2026-10-04T00:00:00.000Z");
+  const target = {
+    ...source,
+    id: "name-match",
+    name: "ذمم مدينة تجارية",
+    mappingSource: "inferred" as const,
+    mappingConfidence: "reviewRequired" as const,
+  };
+  assert.equal(applyClassificationRules([target], [rule], clientKey).appliedAccountIds.length, 1);
+  assert.equal(
+    applyClassificationRules([target], [rule], otherClientKey).appliedAccountIds.length,
+    0,
+  );
+});
+
+test("classification rule library validates, merges updates and protects explicit imports", () => {
+  const clientKey = classificationClientKey(DEFAULT_COMPANY);
+  const original = createClassificationRule(
+    DEFAULT_ACCOUNTS[0]!,
+    clientKey,
+    "2026-10-03T00:00:00.000Z",
+  );
+  const updated = createClassificationRule(
+    { ...DEFAULT_ACCOUNTS[0]!, name: "البنك الرئيسي" },
+    clientKey,
+    "2026-10-04T00:00:00.000Z",
+  );
+  const merged = upsertClassificationRules([original], [updated]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0]?.accountName, "البنك الرئيسي");
+  const restored = parseClassificationRuleLibrary(
+    JSON.stringify(classificationRuleLibrary(merged)),
+  );
+  assert.deepEqual(restored.rules, merged);
+  const explicitImport = {
+    ...DEFAULT_ACCOUNTS[0]!,
+    mappingSource: "imported" as const,
+    mappingConfidence: "inferred" as const,
+  };
+  assert.equal(
+    applyClassificationRules([explicitImport], restored.rules, clientKey).appliedAccountIds.length,
+    0,
+  );
+  assert.equal(
+    applyClassificationRules([explicitImport], restored.rules, clientKey, true).appliedAccountIds
+      .length,
+    1,
+  );
+  assert.throws(
+    () => parseClassificationRuleLibrary('{"schemaVersion":1,"rules":[{}]}'),
+    /غير صالح/,
+  );
 });
 
 test("generated notes include mapped disclosure sections even when balances are zero", () => {
@@ -413,7 +527,7 @@ test("schema 21 projects migrate safely to the multi-dimensional account taxonom
     return migrated;
   });
   const restored = parseProjectSnapshot(JSON.stringify(old));
-  assert.equal(restored.schemaVersion, 25);
+  assert.equal(restored.schemaVersion, 26);
   assert.equal(restored.accounts[0]?.statementClass, "cashOnHand");
   assert.equal(restored.accounts[0]?.priorDebit, "0.00");
   assert.equal(restored.accounts[0]?.mappingSource, "inferred");
@@ -454,7 +568,7 @@ test("one ledger account can be allocated across statement, note, cash-flow and 
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, [account])),
   );
-  assert.equal(restored.schemaVersion, 25);
+  assert.equal(restored.schemaVersion, 26);
   assert.equal(restored.accounts[0]?.allocations?.length, 2);
   assert.equal(restored.accounts[0]?.allocations?.[1]?.statementClass, "statutoryDeposits");
 });
@@ -669,7 +783,7 @@ test("reviewed manual cash-flow adjustments reconcile and persist with evidence"
       ),
     ),
   );
-  assert.equal(restored.schemaVersion, 25);
+  assert.equal(restored.schemaVersion, 26);
   assert.deepEqual(restored.cashFlowAdjustments, [adjustment]);
 });
 
@@ -716,7 +830,7 @@ test("conditional note questionnaires follow balances, enrich notes and persist"
       ),
     ),
   );
-  assert.equal(restored.schemaVersion, 25);
+  assert.equal(restored.schemaVersion, 26);
   assert.deepEqual(restored.noteDisclosures, [disclosure]);
 });
 
@@ -743,7 +857,7 @@ test("project snapshots preserve detailed zakat classes and equity reviews", () 
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [row])),
   );
-  assert.equal(restored.schemaVersion, 25);
+  assert.equal(restored.schemaVersion, 26);
   assert.equal(restored.accounts[0]!.zakatClass, "cash");
   assert.deepEqual(restored.zakatRows[0]!.equityTreatment, row.equityTreatment);
 });
@@ -2725,7 +2839,7 @@ test("incomplete finance review blocks the statutory zakat result", () => {
   assert.ok(result.issues.some((issue) => issue.includes("مسار أنشطة التمويل غير مكتمل")));
 });
 
-test("schema 25 preserves finance reviews and schema 16 gains safe finance defaults", () => {
+test("schema 26 preserves finance reviews and schema 16 gains safe finance defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     activity: "finance",
@@ -2733,7 +2847,7 @@ test("schema 25 preserves finance reviews and schema 16 gains safe finance defau
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 25);
+  assert.equal(restored.schemaVersion, 26);
   assert.deepEqual(restored.zakatProfile.financeActivity, profile.financeActivity);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -2880,7 +2994,7 @@ test("incomplete estimated review blocks the statutory zakat result", () => {
   assert.ok(result.issues.some((issue) => issue.includes("مسار المكلف التقديري غير مكتمل")));
 });
 
-test("schema 25 preserves estimated reviews and schema 17 gains safe defaults", () => {
+test("schema 26 preserves estimated reviews and schema 17 gains safe defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     method: "estimated",
@@ -2892,7 +3006,7 @@ test("schema 25 preserves estimated reviews and schema 17 gains safe defaults", 
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 25);
+  assert.equal(restored.schemaVersion, 26);
   assert.deepEqual(restored.zakatProfile.estimatedActivity, profile.estimatedActivity);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -3081,7 +3195,7 @@ test("finance subsidiary under a non-finance parent cannot use the finance path 
   assert.ok(result.issues.some((issue) => issue.includes("16/6")));
 });
 
-test("schema 25 preserves consolidated filing and schema 18 gains safe defaults", () => {
+test("schema 26 preserves consolidated filing and schema 18 gains safe defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     filing: "consolidated",
@@ -3089,7 +3203,7 @@ test("schema 25 preserves consolidated filing and schema 18 gains safe defaults"
   };
   const snapshot = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile);
   const restored = parseProjectSnapshot(JSON.stringify(snapshot));
-  assert.equal(restored.schemaVersion, 25);
+  assert.equal(restored.schemaVersion, 26);
   assert.deepEqual(restored.zakatProfile.consolidatedFiling, profile.consolidatedFiling);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -3238,7 +3352,7 @@ test("acquisition merger follows the acquirer's period and requires its last ret
   assert.ok(invalid.issues.some((issue) => issue.includes("آخر إقرار")));
 });
 
-test("schema 25 preserves merger treatment and schema 19 gains safe defaults", () => {
+test("schema 26 preserves merger treatment and schema 19 gains safe defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     periodKind: "merger",
@@ -3247,7 +3361,7 @@ test("schema 25 preserves merger treatment and schema 19 gains safe defaults", (
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile)),
   );
-  assert.equal(restored.schemaVersion, 25);
+  assert.equal(restored.schemaVersion, 26);
   assert.deepEqual(restored.zakatProfile.mergerDetails, profile.mergerDetails);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<
@@ -3350,7 +3464,7 @@ test("pre-filing gate blocks a material account without a zakat classification",
   );
 });
 
-test("schema 25 preserves pre-filing evidence and schema 20 gains safe defaults", () => {
+test("schema 26 preserves pre-filing evidence and schema 20 gains safe defaults", () => {
   const profile: ZakatProfile = {
     ...DEFAULT_ZAKAT_PROFILE,
     filingCompliance: acceptedFilingCompliance(),
@@ -3358,7 +3472,7 @@ test("schema 25 preserves pre-filing evidence and schema 20 gains safe defaults"
   const restored = parseProjectSnapshot(
     JSON.stringify(createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, [], profile)),
   );
-  assert.equal(restored.schemaVersion, 25);
+  assert.equal(restored.schemaVersion, 26);
   assert.deepEqual(restored.zakatProfile.filingCompliance, profile.filingCompliance);
 
   const old = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS) as unknown as Record<

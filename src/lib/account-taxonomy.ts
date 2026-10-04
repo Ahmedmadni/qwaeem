@@ -85,13 +85,21 @@ export const MAPPING_CONFIDENCE_LEVELS = {
   reviewRequired: "يحتاج مراجعة",
 } as const;
 
+export const MAPPING_SOURCE_LABELS = {
+  default: "الدليل الافتراضي",
+  inferred: "اقتراح آلي",
+  imported: "تصنيف مستورد",
+  rule: "قاعدة محفوظة للعميل",
+  manual: "تصنيف يدوي",
+} as const;
+
 export type NoteClassification = keyof typeof NOTE_CLASSIFICATIONS;
 export type CashFlowClassification = keyof typeof CASH_FLOW_CLASSIFICATIONS;
 export type TaxClassification = keyof typeof TAX_CLASSIFICATIONS;
 export type CounterpartyClassification = keyof typeof COUNTERPARTY_CLASSIFICATIONS;
 export type HoldingPurpose = keyof typeof HOLDING_PURPOSES;
 export type MappingConfidence = keyof typeof MAPPING_CONFIDENCE_LEVELS;
-export type MappingSource = "default" | "inferred" | "imported" | "manual";
+export type MappingSource = keyof typeof MAPPING_SOURCE_LABELS;
 
 export interface StatementClassificationDefinition {
   code: string;
