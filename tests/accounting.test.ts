@@ -8,11 +8,15 @@ import {
   FULL_DEFAULT_ACCOUNT_TEMPLATE,
   STATEMENT_CLASSIFICATIONS,
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
+  accountClassificationIssues,
   accountPresentationSlices,
+  applyAccountStatementClassification,
   balanceSheet,
   cashFlowStatement,
   classificationDefaults,
+  classificationReviewSummary,
   completeStatementAccounts,
+  confirmAccountClassification,
   createAccountAllocation,
   createCashFlowAdjustment,
   createNoteDisclosure,
@@ -22,6 +26,7 @@ import {
   noteDisclosureRequirements,
   parseAmount,
   parseTrialBalanceFile,
+  suggestAccountClassification,
   trialBalanceTotals,
   validZakatClassification,
 } from "../src/lib/accounting.ts";
@@ -240,6 +245,66 @@ test("changing a statement class supplies consistent reporting dimensions", () =
   assert.equal(defaults.noteClass, "relatedParties");
   assert.equal(defaults.counterpartyClass, "relatedParty");
   assert.equal(defaults.mappingConfidence, "confirmed");
+});
+
+test("classification review queue separates ready, suggested and blocking accounts", () => {
+  const confirmed = DEFAULT_ACCOUNTS[0]!;
+  const inferred = {
+    ...DEFAULT_ACCOUNTS[1]!,
+    id: "inferred",
+    mappingConfidence: "inferred" as const,
+  };
+  const blocking = {
+    ...DEFAULT_ACCOUNTS[2]!,
+    id: "blocking",
+    mappingConfidence: "reviewRequired" as const,
+    zakatClass: "unclassified" as const,
+  };
+  const summary = classificationReviewSummary([confirmed, inferred, blocking]);
+  assert.deepEqual(summary, {
+    total: 3,
+    ready: 1,
+    confirmed: 1,
+    inferred: 1,
+    reviewRequired: 1,
+    unclassifiedZakat: 1,
+    allocationIssues: 0,
+  });
+  assert.deepEqual(accountClassificationIssues(confirmed), []);
+  assert.ok(accountClassificationIssues(inferred).some((issue) => issue.includes("مقترح آلياً")));
+  assert.ok(accountClassificationIssues(blocking).some((issue) => issue.includes("الزكوي")));
+  const exceptionNote = generateNotes([inferred, blocking], DEFAULT_COMPANY).find(
+    (note) => note.id === "mapping-review",
+  );
+  assert.match(exceptionNote?.body ?? "", /مقترح آلياً/);
+  assert.match(exceptionNote?.body ?? "", /التصنيف الزكوي غير مكتمل/);
+});
+
+test("automatic, bulk and confirmation helpers preserve balances and apply all dimensions", () => {
+  const source = {
+    ...DEFAULT_ACCOUNTS[5]!,
+    id: "related-payable-suggestion",
+    name: "ذمم دائنة لشركة شقيقة طرف ذي علاقة",
+    statementClass: "tradePayables" as const,
+    zakatClass: "tradePayable" as const,
+  };
+  const suggested = suggestAccountClassification(source);
+  assert.equal(suggested.statementClass, "relatedPartyPayables");
+  assert.equal(suggested.noteClass, "relatedParties");
+  assert.equal(suggested.zakatClass, "relatedPartyPayable");
+  assert.equal(suggested.credit, source.credit);
+  assert.equal(suggested.mappingConfidence, "inferred");
+
+  const classified = applyAccountStatementClassification(source, "customerAdvances");
+  assert.equal(classified.statementClass, "customerAdvances");
+  assert.equal(classified.zakatClass, "contractLiability");
+  assert.equal(classified.mappingConfidence, "confirmed");
+  assert.throws(() => applyAccountStatementClassification(source, "bankBalances"), /غير متوافق/);
+
+  const confirmed = confirmAccountClassification(suggested);
+  assert.equal(confirmed.mappingConfidence, "confirmed");
+  assert.equal(confirmed.mappingSource, "manual");
+  assert.deepEqual(accountClassificationIssues(confirmed), []);
 });
 
 test("generated notes include mapped disclosure sections even when balances are zero", () => {

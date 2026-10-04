@@ -924,6 +924,88 @@ export function completeStatementAccounts(accounts: Account[]): Account[] {
   });
 }
 
+export interface ClassificationReviewSummary {
+  total: number;
+  ready: number;
+  confirmed: number;
+  inferred: number;
+  reviewRequired: number;
+  unclassifiedZakat: number;
+  allocationIssues: number;
+}
+
+/** أسباب بقاء الحساب في قائمة استثناءات التصنيف قبل اعتماد القوائم. */
+export function accountClassificationIssues(account: Account): string[] {
+  const normalized = normalizeAccountClassification(account);
+  const issues: string[] = [];
+  if (normalized.mappingConfidence === "reviewRequired") issues.push("الربط المالي يحتاج مراجعة");
+  else if (normalized.mappingConfidence === "inferred") issues.push("الربط مقترح آلياً ولم يؤكد");
+  const zakatClass =
+    account.zakatClass ?? recommendedZakatClassification(normalized.statementClass!);
+  if (zakatClass === "unclassified" || !validZakatClassification(account.type, zakatClass))
+    issues.push("التصنيف الزكوي غير مكتمل");
+  if (account.allocations?.length && !accountAllocationTotals(account).balanced)
+    issues.push("توزيع الرصيد غير متطابق");
+  return issues;
+}
+
+export function classificationReviewSummary(accounts: Account[]): ClassificationReviewSummary {
+  const normalized = accounts.map(normalizeAccountClassification);
+  return {
+    total: accounts.length,
+    ready: accounts.filter((account) => accountClassificationIssues(account).length === 0).length,
+    confirmed: normalized.filter((account) => account.mappingConfidence === "confirmed").length,
+    inferred: normalized.filter((account) => account.mappingConfidence === "inferred").length,
+    reviewRequired: normalized.filter((account) => account.mappingConfidence === "reviewRequired")
+      .length,
+    unclassifiedZakat: accounts.filter((account) => {
+      const normalizedAccount = normalizeAccountClassification(account);
+      return (
+        (account.zakatClass ??
+          recommendedZakatClassification(normalizedAccount.statementClass!)) === "unclassified"
+      );
+    }).length,
+    allocationIssues: accounts.filter(
+      (account) => account.allocations?.length && !accountAllocationTotals(account).balanced,
+    ).length,
+  };
+}
+
+/** يعيد تطبيق محرك الاقتراح على اسم الحساب ونوعه دون المساس بأرصدة الحساب أو توزيعاته. */
+export function suggestAccountClassification(account: Account): Account {
+  const statementClass = inferStatementClassification(account.name, account.type);
+  const fallback = inferStatementClassification("", account.type);
+  return {
+    ...account,
+    ...classificationDefaults(statementClass, "inferred"),
+    mappingConfidence: statementClass === fallback ? "reviewRequired" : "inferred",
+    zakatClass: recommendedZakatClassification(statementClass),
+  };
+}
+
+/** يطبق بنداً مالياً محدداً وجميع أبعاده التابعة على حساب واحد. */
+export function applyAccountStatementClassification(
+  account: Account,
+  statementClass: StatementClassification,
+): Account {
+  if (!validStatementClassification(account.type, statementClass))
+    throw new Error(`التصنيف المالي غير متوافق مع الحساب «${account.name}»`);
+  return {
+    ...account,
+    ...classificationDefaults(statementClass, "manual"),
+    zakatClass: recommendedZakatClassification(statementClass),
+  };
+}
+
+/** يثبت أن المختص راجع الربط الحالي، مع إبقاء أي استثناء زكوي ظاهراً بصورة مستقلة. */
+export function confirmAccountClassification(account: Account): Account {
+  return {
+    ...normalizeAccountClassification(account),
+    mappingSource: "manual",
+    mappingConfidence: "confirmed",
+  };
+}
+
 export function parseAmount(raw: string): number {
   const trimmed = (raw ?? "").trim();
   if (!trimmed) return 0;
@@ -2162,6 +2244,54 @@ export function exportWorkbook(
     ["", "الفرق", "", "", "", "", "", "", "", "", "", "", "", r2(tb.variance), "", "", "", "", ""],
   ];
 
+  const mappingSummary = classificationReviewSummary(accounts);
+  const classificationReviewRows: Row[] = [
+    ...companyRows(company, "تقرير مراجعة تصنيف ميزان المراجعة"),
+    ["إجمالي الحسابات", mappingSummary.total],
+    ["جاهز للاعتماد", mappingSummary.ready],
+    ["إجمالي الاستثناءات", mappingSummary.total - mappingSummary.ready],
+    ["مقترح آلياً", mappingSummary.inferred],
+    ["يحتاج مراجعة", mappingSummary.reviewRequired],
+    ["غير مصنف زكوياً", mappingSummary.unclassifiedZakat],
+    ["توزيع غير متطابق", mappingSummary.allocationIssues],
+    [""],
+    [
+      "رقم الحساب",
+      "اسم الحساب",
+      "نوع الحساب",
+      "المستوى الأول",
+      "المستوى الثاني",
+      "بند القوائم",
+      "التفصيل",
+      "التصنيف الزكوي",
+      "المادة",
+      "ثقة الربط",
+      "الحالة",
+      "أسباب الاستثناء",
+    ],
+    ...accounts.map((account) => {
+      const normalized = normalizeAccountClassification(account);
+      const definition = STATEMENT_CLASSIFICATIONS[normalized.statementClass!];
+      const zakatClass =
+        account.zakatClass ?? recommendedZakatClassification(normalized.statementClass!);
+      const issues = accountClassificationIssues(account);
+      return [
+        account.code ?? "",
+        account.name,
+        TYPE_LABEL[account.type],
+        definition.level1,
+        definition.level2,
+        definition.line,
+        definition.label,
+        ZAKAT_ACCOUNT_CLASSIFICATIONS[zakatClass].label,
+        ZAKAT_ACCOUNT_CLASSIFICATIONS[zakatClass].article,
+        MAPPING_CONFIDENCE_LEVELS[normalized.mappingConfidence!],
+        issues.length ? "استثناء يحتاج معالجة" : "جاهز للاعتماد",
+        issues.join("؛ ") || "لا يوجد",
+      ];
+    }),
+  ];
+
   const allocationRows: Row[] = [
     ...companyRows(company, "سجل توزيع أرصدة الحسابات"),
     [
@@ -2720,6 +2850,11 @@ export function exportWorkbook(
     sheetFrom(tbRows, [15, 34, 18, 22, 34, 34, 30, 22, 28, 22, 22, 36, 14, 16, 16, 16, 16, 24, 18]),
     "ميزان المراجعة",
   );
+  XLSX.utils.book_append_sheet(
+    wb,
+    sheetFrom(classificationReviewRows, [15, 34, 22, 18, 24, 34, 36, 38, 16, 20, 24, 60]),
+    "مراجعة التصنيف",
+  );
   if (allocationRows.length > 5)
     XLSX.utils.book_append_sheet(
       wb,
@@ -2933,15 +3068,18 @@ export function generateNotes(
   const anomalies = detectAnomalies(accounts);
   if (anomalies.length)
     notes.push({ id: "anomalies", title: "فحوص أولية تحتاج مراجعة", body: anomalies.join(" · ") });
-  const reviewRequired = normalized.filter(
-    (account) => account.mappingConfidence === "reviewRequired",
+  const classificationExceptions = accounts.filter(
+    (account) => accountClassificationIssues(account).length > 0,
   );
-  if (reviewRequired.length)
+  if (classificationExceptions.length)
     notes.push({
       id: "mapping-review",
-      title: "حسابات يحتاج ربطها بالقوائم إلى مراجعة",
-      body: reviewRequired
-        .map((account) => `${account.code ? `${account.code} — ` : ""}${account.name}`)
+      title: "استثناءات تصنيف ميزان المراجعة",
+      body: classificationExceptions
+        .map(
+          (account) =>
+            `${account.code ? `${account.code} — ` : ""}${account.name}: ${accountClassificationIssues(account).join("، ")}`,
+        )
         .join("، "),
     });
   return notes;
