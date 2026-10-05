@@ -21,6 +21,7 @@ import {
   createAccountAllocation,
   createCashFlowAdjustment,
   createNoteDisclosure,
+  deliveryReadinessReport,
   equityChangesStatement,
   financialNoteReferenceMap,
   generateNotes,
@@ -248,6 +249,27 @@ test("report package approval separates draft exports from complete final releas
     () => parseProjectSnapshot(JSON.stringify(malformed)),
     /بيانات اعتماد حزمة القوائم غير صالحة/,
   );
+});
+
+test("delivery readiness consolidates all final-release checks", () => {
+  const readiness = deliveryReadinessReport(
+    DEFAULT_ACCOUNTS,
+    [],
+    [],
+    { ready: false, missingApprovals: ["اعتماد المختص الزكوي"] },
+    DEFAULT_REPORT_APPROVAL,
+  );
+
+  assert.equal(readiness.checks.length, 7);
+  assert.equal(readiness.readyForFinal, false);
+  assert.equal(readiness.completed + readiness.pending, readiness.checks.length);
+  assert.equal(readiness.checks.find((check) => check.id === "trialBalance")?.ready, true);
+  assert.equal(readiness.checks.find((check) => check.id === "zakat")?.ready, false);
+  assert.match(
+    readiness.checks.find((check) => check.id === "zakat")?.detail ?? "",
+    /اعتماد المختص الزكوي/,
+  );
+  assert.equal(readiness.checks.find((check) => check.id === "approval")?.ready, false);
 });
 
 test("articles 37 to 41 validate equity treatment without duplicating the zakat base", () => {

@@ -2933,9 +2933,66 @@ export function exportWorkbook(
     ["ملاحظات الإصدار", reportApproval.notes || "—"],
   ];
 
+  const deliveryReadiness = deliveryReadinessReport(
+    accounts,
+    cashFlowAdjustments,
+    noteDisclosures,
+    zakatPaper.readiness,
+    reportApproval,
+  );
+  const deliveryReadinessRows: Row[] = [
+    ...companyRows(company, "جاهزية تسليم حزمة القوائم"),
+    ["النتيجة", deliveryReadiness.readyForFinal ? "جاهزة للإصدار النهائي" : "تحتاج استكمالاً"],
+    ["الفحوص المكتملة", deliveryReadiness.completed],
+    ["الفحوص المعلقة", deliveryReadiness.pending],
+    [""],
+    ["الفحص", "الحالة", "التفصيل"],
+    ...deliveryReadiness.checks.map((check) => [
+      check.label,
+      check.ready ? "مكتمل" : "يتطلب استكمالاً",
+      check.detail,
+    ]),
+  ];
+
+  const workbookSections = [
+    "اعتماد الحزمة",
+    "فهرس الحزمة",
+    "جاهزية التسليم",
+    "ميزان المراجعة",
+    "مراجعة التصنيف",
+    ...(allocationRows.length > 5 ? ["توزيعات الحسابات"] : []),
+    "قائمة الدخل",
+    "المركز المالي",
+    "تغيرات حقوق الملكية",
+    "التدفقات النقدية",
+    ...(cashFlowAdjustments.length ? ["تسويات التدفقات"] : []),
+    "ورقة زكاة أولية",
+    "تقرير التدقيق الزكوي",
+    "مطابقة الإقرار",
+    ...(zakatProfile.method === "accounts" && zakatProfile.activity === "finance"
+      ? ["احتساب أنشطة التمويل"]
+      : []),
+    ...(zakatProfile.method === "estimated" ? ["احتساب المكلف التقديري"] : []),
+    ...(zakatProfile.filing === "consolidated" ? ["الإقرار الموحد"] : []),
+    ...(zakatProfile.periodKind === "merger" ? ["معالجة الاندماج"] : []),
+    ...(notes.length ? ["الإيضاحات المتممة"] : []),
+    ...(noteDisclosures.length ? ["استكمال الإيضاحات"] : []),
+  ];
+  const packageIndexRows: Row[] = [
+    ...companyRows(company, "فهرس حزمة القوائم"),
+    ["الترتيب", "القسم / ورقة العمل", "حالة الإدراج"],
+    ...workbookSections.map((section, index) => [index + 1, section, "مدرج في الحزمة"]),
+  ];
+
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, sheetFrom(reportApprovalRows, [34, 72]), "اعتماد الحزمة");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(packageIndexRows, [12, 48, 22]), "فهرس الحزمة");
+  XLSX.utils.book_append_sheet(
+    wb,
+    sheetFrom(deliveryReadinessRows, [38, 24, 90]),
+    "جاهزية التسليم",
+  );
   XLSX.utils.book_append_sheet(
     wb,
     sheetFrom(tbRows, [15, 34, 18, 22, 34, 34, 30, 22, 28, 22, 22, 36, 14, 16, 16, 16, 16, 24, 18]),
@@ -3093,6 +3150,116 @@ export interface NoteDisclosureRequirement {
   title: string;
   currentAmount: number;
   priorAmount: number;
+}
+
+export interface DeliveryReadinessCheck {
+  id:
+    | "trialBalance"
+    | "financialPosition"
+    | "classification"
+    | "cashFlow"
+    | "disclosures"
+    | "zakat"
+    | "approval";
+  label: string;
+  ready: boolean;
+  detail: string;
+}
+
+export interface DeliveryReadiness {
+  readyForFinal: boolean;
+  completed: number;
+  pending: number;
+  checks: DeliveryReadinessCheck[];
+}
+
+/**
+ * يجمع فحوص التسليم النهائية في نتيجة واحدة قابلة للعرض في الشاشة وكل صيغ التصدير.
+ * لا يمنع هذا التقرير تصدير المسودة؛ إنما يمنع وصفها بأنها نهائية قبل اكتمال جميع البنود.
+ */
+export function deliveryReadinessReport(
+  accounts: Account[],
+  cashFlowAdjustments: CashFlowAdjustment[] = [],
+  noteDisclosures: NoteDisclosure[] = [],
+  zakatReadiness: { ready: boolean; missingApprovals?: string[] } = { ready: false },
+  reportApproval: ReportApproval = DEFAULT_REPORT_APPROVAL,
+): DeliveryReadiness {
+  const trialBalance = trialBalanceTotals(accounts);
+  const position = balanceSheet(accounts);
+  const mapping = classificationReviewSummary(accounts);
+  const cashFlow = cashFlowStatement(accounts, cashFlowAdjustments);
+  const requiredDisclosures = noteDisclosureRequirements(accounts);
+  const completedDisclosureClasses = new Set(
+    noteDisclosures
+      .filter(
+        (item) =>
+          item.accountingPolicy.trim() &&
+          item.details.trim() &&
+          item.evidence.trim() &&
+          item.reviewed,
+      )
+      .map((item) => item.noteClass),
+  );
+  const completedDisclosures = requiredDisclosures.filter((item) =>
+    completedDisclosureClasses.has(item.noteClass),
+  ).length;
+  const approval = reportApprovalReadiness(reportApproval);
+
+  const checks: DeliveryReadinessCheck[] = [
+    {
+      id: "trialBalance",
+      label: "اتزان ميزان المراجعة",
+      ready: trialBalance.balanced,
+      detail: trialBalance.balanced ? "متزن" : `فرق ${fmt(trialBalance.variance)} ر.س`,
+    },
+    {
+      id: "financialPosition",
+      label: "اتزان قائمة المركز المالي",
+      ready: position.balanced,
+      detail: position.balanced ? "متزنة" : `فرق ${fmt(position.variance)} ر.س`,
+    },
+    {
+      id: "classification",
+      label: "اعتماد تصنيف الحسابات",
+      ready: mapping.total > 0 && mapping.ready === mapping.total,
+      detail: `${mapping.ready} من ${mapping.total} حساب جاهز`,
+    },
+    {
+      id: "cashFlow",
+      label: "مطابقة التدفقات النقدية",
+      ready: cashFlow.balanced,
+      detail: cashFlow.balanced
+        ? "متصالحة"
+        : cashFlow.issues.join("؛ ") || `فرق ${fmt(cashFlow.reconciliationVariance)} ر.س`,
+    },
+    {
+      id: "disclosures",
+      label: "استكمال الإيضاحات المطلوبة",
+      ready: completedDisclosures === requiredDisclosures.length,
+      detail: `${completedDisclosures} من ${requiredDisclosures.length} إيضاح مكتمل`,
+    },
+    {
+      id: "zakat",
+      label: "اعتماد ورقة العمل الزكوية",
+      ready: zakatReadiness.ready,
+      detail: zakatReadiness.ready
+        ? "مكتملة ومعتمدة داخلياً"
+        : zakatReadiness.missingApprovals?.join("؛ ") || "تحتاج استكمال الفحوص والاعتماد",
+    },
+    {
+      id: "approval",
+      label: "بيانات الإصدار والاعتماد",
+      ready: approval.readyForFinal,
+      detail: approval.readyForFinal ? "مكتملة" : approval.missing.join("؛ "),
+    },
+  ];
+  const completed = checks.filter((check) => check.ready).length;
+  return {
+    readyForFinal: completed === checks.length,
+    completed,
+    pending: checks.length - completed,
+    checks,
+  };
 }
 
 export function createNoteDisclosure(noteClass: NoteClassification): NoteDisclosure {

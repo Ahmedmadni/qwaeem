@@ -18,6 +18,7 @@ import {
   type Account,
   type CashFlowAdjustment,
   type CompanyProfile,
+  type DeliveryReadiness,
   type FinancialNote,
 } from "@/lib/accounting";
 import {
@@ -304,6 +305,7 @@ export interface ZakatPrintSummary {
   estimatedActivity: ReturnType<typeof estimatedActivityAssessment>;
   consolidatedFiling: ReturnType<typeof consolidatedFilingAssessment>;
   merger: ReturnType<typeof mergerAssessment>;
+  readiness: { ready: boolean; missingApprovals: string[] };
 }
 
 export const StatementsPrint = forwardRef<
@@ -318,6 +320,7 @@ export const StatementsPrint = forwardRef<
     zakatDue: number | null;
     cashFlowAdjustments: CashFlowAdjustment[];
     reportApproval: ReportApproval;
+    deliveryReadiness: DeliveryReadiness;
     zakatSummary?: ZakatPrintSummary | null;
   }
 >(function StatementsPrint(
@@ -331,6 +334,7 @@ export const StatementsPrint = forwardRef<
     zakatDue,
     cashFlowAdjustments,
     reportApproval,
+    deliveryReadiness,
     zakatSummary,
   },
   ref,
@@ -344,6 +348,22 @@ export const StatementsPrint = forwardRef<
   const noteReferences = financialNoteReferenceMap(notes);
   const reportApprovalState = reportApprovalReadiness(reportApproval);
   const allocatedAccounts = exportAccounts.filter((account) => account.allocations?.length);
+  const packageSections = [
+    "بيانات المنشأة",
+    "سجل إصدار واعتماد الحزمة",
+    "فهرس حزمة القوائم",
+    "جاهزية التسليم",
+    "ميزان المراجعة",
+    ...(allocatedAccounts.length ? ["سجل توزيع أرصدة الحسابات"] : []),
+    "قائمة الدخل",
+    "قائمة المركز المالي",
+    "قائمة التغيرات في حقوق الملكية",
+    "قائمة التدفقات النقدية",
+    ...(cashFlowAdjustments.length ? ["سجل تسويات التدفقات النقدية"] : []),
+    "الإقرار وورقة العمل الزكوية",
+    "تقرير التدقيق الزكوي التفصيلي",
+    ...(notes.length ? ["الإيضاحات المتممة للقوائم المالية"] : []),
+  ];
   const prior = (lines: Array<{ priorAmount: number }>) =>
     lines.reduce((total, line) => total + line.priorAmount, 0);
   const priorRevenue = prior(income.revenues);
@@ -480,6 +500,77 @@ export const StatementsPrint = forwardRef<
             {reportApprovalState.missing.join("، ")}.
           </p>
         )}
+      </section>
+
+      <section className="print-page" data-print-section="package-index" style={page}>
+        <h2 style={h2}>فهرس حزمة القوائم</h2>
+        <p style={{ margin: "0 0 14px", fontSize: 11, lineHeight: 1.8, color: "#475569" }}>
+          يعرض هذا الفهرس ترتيب الأقسام الفعلي في الحزمة. يبدأ كل قسم رئيسي في صفحة مستقلة، وقد يمتد
+          ميزان المراجعة أو الإيضاحات إلى صفحات إضافية بحسب حجم بيانات المنشأة.
+        </p>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={th}>الترتيب</th>
+              <th style={th}>القسم</th>
+              <th style={th}>طريقة العرض</th>
+            </tr>
+          </thead>
+          <tbody>
+            {packageSections.map((section, index) => (
+              <tr key={section}>
+                <td style={num}>{index + 1}</td>
+                <td style={td}>{section}</td>
+                <td style={td}>بداية مستقلة داخل الحزمة</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="print-page" data-print-section="delivery-readiness" style={page}>
+        <h2 style={h2}>جاهزية تسليم حزمة القوائم</h2>
+        <div
+          style={{
+            marginBottom: 14,
+            border: `1px solid ${deliveryReadiness.readyForFinal ? "#10b981" : "#f59e0b"}`,
+            background: deliveryReadiness.readyForFinal ? "#ecfdf5" : "#fffbeb",
+            color: deliveryReadiness.readyForFinal ? "#065f46" : "#92400e",
+            padding: 10,
+            fontSize: 12,
+            fontWeight: 700,
+          }}
+        >
+          {deliveryReadiness.readyForFinal
+            ? reportApprovalState.effectiveStatus === "final"
+              ? "الحزمة جاهزة للتسليم النهائي"
+              : "الفحوص مكتملة؛ غيّر حالة الحزمة إلى نسخة نهائية عند الاعتماد"
+            : `الحزمة تحتاج استكمال ${deliveryReadiness.pending} من ${deliveryReadiness.checks.length} فحوص`}
+        </div>
+        <table style={table}>
+          <thead>
+            <tr>
+              <th style={th}>الفحص</th>
+              <th style={th}>الحالة</th>
+              <th style={th}>التفصيل</th>
+            </tr>
+          </thead>
+          <tbody>
+            {deliveryReadiness.checks.map((check) => (
+              <tr key={check.id}>
+                <td style={strongTd}>{check.label}</td>
+                <td style={{ ...td, color: check.ready ? "#047857" : "#b45309", fontWeight: 700 }}>
+                  {check.ready ? "مكتمل" : "يتطلب استكمالاً"}
+                </td>
+                <td style={td}>{check.detail}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p style={{ fontSize: 11, lineHeight: 1.8, color: "#475569" }}>
+          هذه الصفحة أداة رقابة داخلية. يبقى التحقق من متطلبات الفترة ومطابقة نموذج التقديم الفعلي
+          ومراجعة المختص خطوات لازمة قبل الإيداع لدى الجهة المختصة.
+        </p>
       </section>
 
       <section className="print-page" data-print-section="trial-balance" style={page}>

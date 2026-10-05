@@ -25,6 +25,7 @@ import {
   createAccountAllocation,
   createCashFlowAdjustment,
   createNoteDisclosure,
+  deliveryReadinessReport,
   downloadImportTemplate,
   equityChangesStatement,
   exportWorkbook,
@@ -385,6 +386,17 @@ export function QawaemDashboard() {
       return null;
     }
   }, [company, accounts, zakatRows, zakatProfile, zakatCertification]);
+  const deliveryReadiness = useMemo(
+    () =>
+      deliveryReadinessReport(
+        accounts,
+        cashFlowAdjustments,
+        noteDisclosures,
+        zakatPaper?.readiness ?? { ready: false, missingApprovals: ["ورقة العمل غير متاحة"] },
+        reportApproval,
+      ),
+    [accounts, cashFlowAdjustments, noteDisclosures, zakatPaper, reportApproval],
+  );
 
   const invalidateReportPackage = () =>
     setReportApproval((current) => invalidateReportApproval(current));
@@ -619,6 +631,17 @@ export function QawaemDashboard() {
       setMsg({ kind: "err", text: "أصلح فرق ميزان المراجعة والمركز المالي قبل التصدير" });
       return false;
     }
+    if (reportApproval.status === "final" && !deliveryReadiness.readyForFinal) {
+      const pending = deliveryReadiness.checks
+        .filter((check) => !check.ready)
+        .map((check) => check.label)
+        .join("، ");
+      setMsg({
+        kind: "err",
+        text: `لا يمكن إصدار نسخة نهائية قبل استكمال جاهزية التسليم: ${pending}`,
+      });
+      return false;
+    }
     return true;
   };
 
@@ -697,6 +720,7 @@ export function QawaemDashboard() {
           zakatDue={zakatPaper?.zakatDue ?? null}
           cashFlowAdjustments={cashFlowAdjustments}
           reportApproval={reportApproval}
+          deliveryReadiness={deliveryReadiness}
           zakatSummary={
             zakatPaper
               ? {
@@ -719,6 +743,7 @@ export function QawaemDashboard() {
                   estimatedActivity: zakatPaper.estimatedActivity,
                   consolidatedFiling: zakatPaper.consolidatedFiling,
                   merger: zakatPaper.merger,
+                  readiness: zakatPaper.readiness,
                 }
               : null
           }
