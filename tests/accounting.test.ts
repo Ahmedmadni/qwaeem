@@ -153,6 +153,9 @@ test("Word and PDF wrapper defines a company cover and hard page breaks", () => 
   assert.match(html, /\.print-cover\{page-break-after:always/);
   assert.match(html, /\.print-page\{page-break-before:always/);
   assert.match(html, /thead\{display:table-header-group/);
+  assert.match(html, /tfoot\{display:table-footer-group/);
+  assert.match(html, /h2,h3\{page-break-after:avoid/);
+  assert.match(html, /\.allow-page-break\{page-break-inside:auto!important/);
   assert.match(html, /class="print-cover"/);
 });
 

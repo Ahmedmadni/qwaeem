@@ -1377,11 +1377,27 @@ export const StatementsPrint = forwardRef<
               </h3>
               <p style={{ margin: "0 0 10px", fontSize: 12, lineHeight: 1.8 }}>{note.body}</p>
               {note.schedule && (
-                <div style={{ pageBreakInside: "avoid", breakInside: "avoid" }}>
-                  <p style={{ margin: "0 0 5px", fontSize: 11, fontWeight: 700 }}>
+                <div className="allow-page-break">
+                  <p
+                    style={{
+                      margin: "0 0 5px",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      pageBreakAfter: "avoid",
+                      breakAfter: "avoid-page",
+                    }}
+                  >
                     {note.schedule.title}
                   </p>
-                  <p style={{ margin: "0 0 8px", fontSize: 9, color: "#64748b" }}>
+                  <p
+                    style={{
+                      margin: "0 0 8px",
+                      fontSize: 9,
+                      color: "#64748b",
+                      pageBreakAfter: "avoid",
+                      breakAfter: "avoid-page",
+                    }}
+                  >
                     {note.schedule.description}
                   </p>
                   <table style={{ ...table, marginBottom: 8 }}>
