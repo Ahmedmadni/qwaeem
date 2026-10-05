@@ -31,6 +31,8 @@ import {
   FINANCE_SOURCE_FIELDS,
   ESTIMATED_SALES_BASIS_LABELS,
   CONSOLIDATED_ELIMINATION_CATEGORIES,
+  ZAKAT_RETURN_FIELD_STATUS_LABELS,
+  ZAKAT_RETURN_SECTION_LABELS,
   ZAKAT_PROFILE_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   article60Calculation,
@@ -47,6 +49,7 @@ import {
   equityTreatmentAssessment,
   receivableDeductionAssessment,
   specialAssetDeductionAssessment,
+  zakatReturnMappingReport,
   zakatWorkpaper,
   type ZakatCertification,
   type ZakatProfile,
@@ -2178,6 +2181,7 @@ export function exportWorkbook(
   const equityChanges = equityChangesStatement(accounts);
   const cashFlow = cashFlowStatement(accounts, cashFlowAdjustments);
   const zakatPaper = zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
+  const zakatReturnMapping = zakatReturnMappingReport(company, accounts, zakatPaper);
   const prior = (lines: StatementLine[]) =>
     lines.reduce((total, line) => total + line.priorAmount, 0);
 
@@ -2646,6 +2650,52 @@ export function exportWorkbook(
     ]),
   ];
 
+  const returnMappingRows: Row[] = [
+    ...companyRows(company, "مطابقة حقول الإقرار الزكوي"),
+    ["ملف المطابقة", zakatReturnMapping.profile.label],
+    ["معرف الإصدار", zakatReturnMapping.profile.id],
+    ["اللائحة المرجعية", zakatReturnMapping.profile.regulation],
+    ["سريان اللائحة من", zakatReturnMapping.profile.effectiveFrom],
+    ["آخر تحقق مرجعي", zakatReturnMapping.profile.verifiedAt],
+    [
+      "حالة المطابقة",
+      zakatReturnMapping.ready ? "جاهز للمطابقة النهائية" : "توجد نقاط قبل التقديم",
+    ],
+    ["إجمالي الحقول", zakatReturnMapping.counts.total],
+    ["جاهز للنقل", zakatReturnMapping.counts.ready],
+    ["يحتاج مراجعة", zakatReturnMapping.counts.reviewRequired],
+    ["بيانات ناقصة", zakatReturnMapping.counts.blocked],
+    ["غير منطبق", zakatReturnMapping.counts.notApplicable],
+    ["تنبيه", zakatReturnMapping.profile.disclaimer],
+    [""],
+    [
+      "قسم الإقرار",
+      "المعرف الداخلي",
+      "الحقل الدلالي المستهدف",
+      "القيمة",
+      "مصدر القيمة داخل النظام",
+      "الحالة",
+      "مطلوب",
+      "مطابقة البوابة",
+      "المادة/الأساس",
+      "الدليل",
+      "الملاحظات",
+    ],
+    ...zakatReturnMapping.fields.map((field) => [
+      ZAKAT_RETURN_SECTION_LABELS[field.section],
+      field.id,
+      field.label,
+      field.value === null ? "—" : typeof field.value === "number" ? r2(field.value) : field.value,
+      field.source,
+      ZAKAT_RETURN_FIELD_STATUS_LABELS[field.status],
+      field.required ? "نعم" : "لا",
+      field.portalVerificationRequired ? "مطلوبة" : "لا يلزم",
+      field.article,
+      field.evidence,
+      field.issues.join("؛ ") || "لا يوجد",
+    ]),
+  ];
+
   const financeRows: Row[] = [
     ...companyRows(company, "احتساب زكاة أنشطة التمويل — المواد 66–72"),
     ["مصادر الأموال", "المبلغ"],
@@ -2890,6 +2940,11 @@ export function exportWorkbook(
     wb,
     sheetFrom(auditRows, [12, 32, 14, 30, 34, 24, 16, 18, 22, 18, 16, 64, 70, 44, 70]),
     "تقرير التدقيق الزكوي",
+  );
+  XLSX.utils.book_append_sheet(
+    wb,
+    sheetFrom(returnMappingRows, [34, 34, 50, 22, 42, 20, 12, 20, 22, 48, 70]),
+    "مطابقة الإقرار",
   );
   if (zakatProfile.method === "accounts" && zakatProfile.activity === "finance")
     XLSX.utils.book_append_sheet(wb, sheetFrom(financeRows, [72, 22]), "احتساب أنشطة التمويل");
