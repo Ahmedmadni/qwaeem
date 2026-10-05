@@ -22,6 +22,7 @@ import {
   createCashFlowAdjustment,
   createNoteDisclosure,
   equityChangesStatement,
+  financialNoteReferenceMap,
   generateNotes,
   incomeStatement,
   noteDisclosureRequirements,
@@ -430,6 +431,7 @@ test("classification rule library validates, merges updates and protects explici
 
 test("generated notes include mapped disclosure sections even when balances are zero", () => {
   const notes = generateNotes(DEFAULT_ACCOUNTS, DEFAULT_COMPANY);
+  const references = financialNoteReferenceMap(notes);
   const cash = notes.find((note) => note.noteClass === "cashEquivalents");
   const leases = notes.find((note) => note.noteClass === "leases");
   assert.equal(cash?.currentAmount, 148_000);
@@ -438,6 +440,25 @@ test("generated notes include mapped disclosure sections even when balances are 
   assert.ok(cash?.schedule?.rows.some((row) => row.source === "template"));
   assert.equal(leases?.currentAmount, 0);
   assert.equal(leases?.schedule?.currentAmount, 0);
+  assert.equal(references.cashEquivalents, 1);
+  assert.equal(Object.keys(references).length, Object.keys(NOTE_CLASSIFICATIONS).length);
+  assert.ok(
+    [...balanceSheet(DEFAULT_ACCOUNTS).assets, ...balanceSheet(DEFAULT_ACCOUNTS).liabilities]
+      .map((line) => references[line.noteClass])
+      .every((reference) => typeof reference === "number"),
+  );
+  assert.ok(
+    [
+      ...incomeStatement(DEFAULT_ACCOUNTS).revenues,
+      ...incomeStatement(DEFAULT_ACCOUNTS).cogs,
+      ...incomeStatement(DEFAULT_ACCOUNTS).selling,
+      ...incomeStatement(DEFAULT_ACCOUNTS).admin,
+      ...incomeStatement(DEFAULT_ACCOUNTS).other,
+      ...incomeStatement(DEFAULT_ACCOUNTS).zakat,
+    ]
+      .map((line) => references[line.noteClass])
+      .every((reference) => typeof reference === "number"),
+  );
 });
 
 test("specialized disclosure schedules cover every note and reconcile actual and zero rows", () => {

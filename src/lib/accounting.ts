@@ -2184,6 +2184,8 @@ export function exportWorkbook(
   const zakatReturnMapping = zakatReturnMappingReport(company, accounts, zakatPaper);
   const prior = (lines: StatementLine[]) =>
     lines.reduce((total, line) => total + line.priorAmount, 0);
+  const noteReferences = financialNoteReferenceMap(notes);
+  const noteReference = (line: StatementLine) => noteReferences[line.noteClass] ?? "";
 
   const tbRows: Row[] = [
     ...companyRows(company, "ميزان المراجعة"),
@@ -2360,32 +2362,35 @@ export function exportWorkbook(
 
   const isRows: Row[] = [
     ...companyRows(company, "قائمة الدخل"),
-    ["البند", "الفترة الحالية (ر.س)", "الفترة المقارنة (ر.س)"],
+    ["البند", "إيضاح", "الفترة الحالية (ر.س)", "الفترة المقارنة (ر.س)"],
     ["الإيرادات", ""],
-    ...is.revenues.map((l) => [l.name, r2(l.amount), r2(l.priorAmount)]),
-    ["إجمالي الإيرادات", r2(is.totalRevenue), r2(prior(is.revenues))],
+    ...is.revenues.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي الإيرادات", "", r2(is.totalRevenue), r2(prior(is.revenues))],
     ["تكلفة الإيرادات", ""],
-    ...is.cogs.map((l) => [l.name, r2(-l.amount), r2(-l.priorAmount)]),
-    ["إجمالي تكلفة الإيرادات", r2(-is.totalCogs), r2(-prior(is.cogs))],
-    ["مجمل الربح", r2(is.grossProfit), r2(prior(is.revenues) - prior(is.cogs))],
+    ...is.cogs.map((l) => [l.name, noteReference(l), r2(-l.amount), r2(-l.priorAmount)]),
+    ["إجمالي تكلفة الإيرادات", "", r2(-is.totalCogs), r2(-prior(is.cogs))],
+    ["مجمل الربح", "", r2(is.grossProfit), r2(prior(is.revenues) - prior(is.cogs))],
     ["المصاريف التشغيلية", ""],
-    ...is.selling.map((l) => [l.name, r2(-l.amount), r2(-l.priorAmount)]),
-    ...is.admin.map((l) => [l.name, r2(-l.amount), r2(-l.priorAmount)]),
+    ...is.selling.map((l) => [l.name, noteReference(l), r2(-l.amount), r2(-l.priorAmount)]),
+    ...is.admin.map((l) => [l.name, noteReference(l), r2(-l.amount), r2(-l.priorAmount)]),
     [
       "إجمالي المصاريف التشغيلية",
+      "",
       r2(-is.totalOperatingExpenses),
       r2(-prior([...is.selling, ...is.admin])),
     ],
     [
       "الربح التشغيلي",
+      "",
       r2(is.operatingProfit),
       r2(prior(is.revenues) - prior(is.cogs) - prior([...is.selling, ...is.admin])),
     ],
     ["مصروفات أخرى وتمويلية", ""],
-    ...is.other.map((l) => [l.name, r2(-l.amount), r2(-l.priorAmount)]),
-    ...is.zakat.map((l) => [l.name, r2(-l.amount), r2(-l.priorAmount)]),
+    ...is.other.map((l) => [l.name, noteReference(l), r2(-l.amount), r2(-l.priorAmount)]),
+    ...is.zakat.map((l) => [l.name, noteReference(l), r2(-l.amount), r2(-l.priorAmount)]),
     [
       "صافي الربح (الخسارة)",
+      "",
       r2(is.netIncome),
       r2(
         prior(is.revenues) -
@@ -2396,22 +2401,23 @@ export function exportWorkbook(
 
   const bsRows: Row[] = [
     ...companyRows(company, "قائمة المركز المالي"),
-    ["البند", "الفترة الحالية (ر.س)", "الفترة المقارنة (ر.س)"],
+    ["البند", "إيضاح", "الفترة الحالية (ر.س)", "الفترة المقارنة (ر.س)"],
     ["الأصول", ""],
-    ...bs.assets.map((l) => [l.name, r2(l.amount), r2(l.priorAmount)]),
-    ["إجمالي الأصول", r2(bs.totalAssets), r2(prior(bs.assets))],
+    ...bs.assets.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي الأصول", "", r2(bs.totalAssets), r2(prior(bs.assets))],
     ["الالتزامات", ""],
-    ...bs.liabilities.map((l) => [l.name, r2(l.amount), r2(l.priorAmount)]),
-    ["إجمالي الالتزامات", r2(bs.totalLiabilities), r2(prior(bs.liabilities))],
+    ...bs.liabilities.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي الالتزامات", "", r2(bs.totalLiabilities), r2(prior(bs.liabilities))],
     ["حقوق الملكية", ""],
-    ...bs.equity.map((l) => [l.name, r2(l.amount), r2(l.priorAmount)]),
-    ["إجمالي حقوق الملكية", r2(bs.totalEquity), r2(prior(bs.equity))],
+    ...bs.equity.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي حقوق الملكية", "", r2(bs.totalEquity), r2(prior(bs.equity))],
     [
       "إجمالي الالتزامات وحقوق الملكية",
+      "",
       r2(bs.totalLiabilities + bs.totalEquity),
       r2(prior([...bs.liabilities, ...bs.equity])),
     ],
-    ["الفرق", r2(bs.variance)],
+    ["الفرق", "", r2(bs.variance)],
   ];
 
   const equityRows: Row[] = [
@@ -2962,7 +2968,15 @@ export function exportWorkbook(
     const nRows: Row[] = [
       ...companyRows(company, "الإيضاحات المتممة"),
       ...notes.flatMap((note): Row[] => {
-        const rows: Row[] = [[note.title], [note.body]];
+        const reference = note.noteClass ? noteReferences[note.noteClass] : undefined;
+        const rows: Row[] = [
+          [
+            reference
+              ? `إيضاح (${reference}) — ${note.title.replace(/^إيضاح — /, "")}`
+              : note.title,
+          ],
+          [note.body],
+        ];
         if (note.schedule) {
           rows.push(
             [note.schedule.title],
@@ -3002,6 +3016,21 @@ export interface FinancialNote {
   currentAmount?: number;
   priorAmount?: number;
   schedule?: NoteDisclosureSchedule;
+}
+
+/**
+ * يخصص أرقاماً متسلسلة للإيضاحات المالية فقط، مع استبعاد ملاحظات الرقابة
+ * الآلية من الترقيم حتى تظل مراجع بنود القوائم ثابتة وقابلة للتدقيق.
+ */
+export function financialNoteReferenceMap(notes: FinancialNote[]) {
+  const references: Partial<Record<NoteClassification, number>> = {};
+  let nextReference = 1;
+  notes.forEach((note) => {
+    if (!note.noteClass || references[note.noteClass] !== undefined) return;
+    references[note.noteClass] = nextReference;
+    nextReference += 1;
+  });
+  return references;
 }
 
 export interface NoteDisclosureScheduleColumn {
