@@ -663,6 +663,7 @@ export function QawaemDashboard() {
       {/* نسخة الطباعة (خارج الشاشة) لتصدير PDF وWord */}
       <div
         aria-hidden
+        data-testid="print-export-root"
         className="pointer-events-none fixed top-0 opacity-0"
         style={{ right: -10000 }}
       >
@@ -1148,14 +1149,19 @@ function StatusBanner({
 function Card({
   title,
   badge,
+  testId,
   children,
 }: {
   title: string;
   badge?: string;
+  testId?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-white/70 bg-white/60 p-4 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:p-5">
+    <section
+      data-testid={testId}
+      className="rounded-2xl border border-white/70 bg-white/60 p-4 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:p-5"
+    >
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-slate-700">{title}</h2>
         {badge && (
@@ -6184,10 +6190,11 @@ function ZakatTab({
       </Card>
       {returnMapping && (
         <Card
+          testId="zakat-return-mapping"
           title="مطابقة الإقرار الزكوي"
           badge={returnMapping.ready ? "جاهز للمطابقة النهائية" : "توجد نقاط قبل التقديم"}
         >
-          <div className="grid gap-3 sm:grid-cols-5">
+          <div data-testid="zakat-return-mapping-summary" className="grid gap-3 sm:grid-cols-5">
             {[
               ["إجمالي الحقول", returnMapping.counts.total, "bg-slate-50 text-slate-800"],
               ["جاهز للنقل", returnMapping.counts.ready, "bg-emerald-50 text-emerald-800"],
