@@ -70,12 +70,30 @@ test("تصدير Word ينتج DOCX كاملاً بفواصل صفحات وبن�
   expect(documentXml).toContain("الإقرار وورقة العمل الزكوية");
   expect(documentXml).toContain("0.00");
   expect(documentXml.match(/w:br w:type="page"/g)?.length).toBe(8);
+  expect(documentXml).toContain("<w:tblHeader/>");
+  expect(documentXml).toContain("<w:cantSplit/>");
+  expect(documentXml).toContain("<w:keepNext/>");
 });
 
-test("زر PDF يجهز مستند الطباعة ويبلغ المستخدم بنجاح", async ({ page }) => {
+test("تصدير PDF ينتج مستنداً فعلياً متعدد الصفحات", async ({ page }) => {
   await page.getByRole("button", { name: "تصدير PDF" }).click();
-  await expect(page.locator('iframe[style*="right: -10000px"]')).toHaveCount(1);
+  const printFrame = page.locator('iframe[style*="right: -10000px"]');
+  await expect(printFrame).toHaveCount(1);
+  const frameHandle = await printFrame.elementHandle();
+  const frame = await frameHandle?.contentFrame();
+  expect(frame).not.toBeNull();
+  const html = await frame!.content();
+  expect(html).toContain('data-print-section="company-cover"');
+  expect(html).toContain('data-print-section="notes"');
+
   await expect(
     page.getByText("تم تجهيز القوائم للطباعة — اختر «حفظ بصيغة PDF» من نافذة الطباعة"),
   ).toBeVisible();
+
+  await page.setContent(html, { waitUntil: "load" });
+  await page.emulateMedia({ media: "print" });
+  const pdf = await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true });
+  const pageCount = pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length ?? 0;
+  expect(pdf.byteLength).toBeGreaterThan(100_000);
+  expect(pageCount).toBeGreaterThanOrEqual(9);
 });

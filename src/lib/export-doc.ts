@@ -18,8 +18,12 @@ table{width:100%;border-collapse:collapse;margin-bottom:18px;}
 th,td{border:1px solid #cbd5e1;padding:6px 8px;font-size:12px;}
 th{background:#f1f5f9;}
 thead{display:table-header-group;}
-tr{page-break-inside:avoid;break-inside:avoid;}
+tfoot{display:table-footer-group;}
+tr,th,td{page-break-inside:avoid;break-inside:avoid;}
+h2,h3{page-break-after:avoid;break-after:avoid-page;}
 h2{font-size:15px;margin:18px 0 8px;border-right:4px solid #2563eb;padding-right:8px;}
+p{orphans:3;widows:3;}
+.allow-page-break{page-break-inside:auto!important;break-inside:auto!important;}
 </style></head><body>${inner}</body></html>`;
 }
 
@@ -31,17 +35,21 @@ const xmlEscape = (value: string) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
 
-function paragraph(text: string, options: { bold?: boolean; size?: number; align?: string } = {}) {
+function paragraph(
+  text: string,
+  options: { bold?: boolean; size?: number; align?: string; keepNext?: boolean } = {},
+) {
   const value = text.trim();
   if (!value) return "";
   const size = options.size ?? 22;
   const align = options.align ?? "right";
-  return `<w:p><w:pPr><w:bidi/><w:jc w:val="${align}"/><w:spacing w:after="100"/></w:pPr><w:r><w:rPr><w:rtl/><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${options.bold ? "<w:b/>" : ""}</w:rPr><w:t xml:space="preserve">${xmlEscape(value)}</w:t></w:r></w:p>`;
+  return `<w:p><w:pPr><w:bidi/><w:jc w:val="${align}"/><w:spacing w:after="100"/>${options.keepNext ? "<w:keepNext/>" : ""}</w:pPr><w:r><w:rPr><w:rtl/><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${options.bold ? "<w:b/>" : ""}</w:rPr><w:t xml:space="preserve">${xmlEscape(value)}</w:t></w:r></w:p>`;
 }
 
 function tableXml(element: HTMLTableElement) {
   const rows = Array.from(element.rows)
     .map((row) => {
+      const isHeaderRow = Array.from(row.cells).some((cell) => cell.tagName === "TH");
       const cells = Array.from(row.cells)
         .map((cell) => {
           const header = cell.tagName === "TH";
@@ -49,18 +57,18 @@ function tableXml(element: HTMLTableElement) {
           return `<w:tc><w:tcPr>${span}<w:tcW w:w="0" w:type="auto"/><w:shd w:fill="${header ? "E2E8F0" : "FFFFFF"}"/></w:tcPr>${paragraph(cell.textContent ?? "", { bold: header, size: 20 }) || paragraph(" ")}</w:tc>`;
         })
         .join("");
-      return `<w:tr>${cells}</w:tr>`;
+      return `<w:tr><w:trPr>${isHeaderRow ? "<w:tblHeader/>" : ""}<w:cantSplit/></w:trPr>${cells}</w:tr>`;
     })
     .join("");
-  return `<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="0" w:type="auto"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="CBD5E1"/><w:left w:val="single" w:sz="4" w:color="CBD5E1"/><w:bottom w:val="single" w:sz="4" w:color="CBD5E1"/><w:right w:val="single" w:sz="4" w:color="CBD5E1"/><w:insideH w:val="single" w:sz="4" w:color="CBD5E1"/><w:insideV w:val="single" w:sz="4" w:color="CBD5E1"/></w:tblBorders></w:tblPr>${rows}</w:tbl>${paragraph(" ")}`;
+  return `<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="0" w:type="auto"/><w:tblLayout w:type="autofit"/><w:tblCellMar><w:top w:w="72" w:type="dxa"/><w:left w:w="96" w:type="dxa"/><w:bottom w:w="72" w:type="dxa"/><w:right w:w="96" w:type="dxa"/></w:tblCellMar><w:tblBorders><w:top w:val="single" w:sz="4" w:color="CBD5E1"/><w:left w:val="single" w:sz="4" w:color="CBD5E1"/><w:bottom w:val="single" w:sz="4" w:color="CBD5E1"/><w:right w:val="single" w:sz="4" w:color="CBD5E1"/><w:insideH w:val="single" w:sz="4" w:color="CBD5E1"/><w:insideV w:val="single" w:sz="4" w:color="CBD5E1"/></w:tblBorders></w:tblPr>${rows}</w:tbl>${paragraph(" ")}`;
 }
 
 function elementXml(element: Element): string {
   if (element.tagName === "TABLE") return tableXml(element as HTMLTableElement);
   if (element.tagName === "H2")
-    return paragraph(element.textContent ?? "", { bold: true, size: 30 });
+    return paragraph(element.textContent ?? "", { bold: true, size: 30, keepNext: true });
   if (element.tagName === "H3")
-    return paragraph(element.textContent ?? "", { bold: true, size: 24 });
+    return paragraph(element.textContent ?? "", { bold: true, size: 24, keepNext: true });
   if (element.tagName === "P") return paragraph(element.textContent ?? "", { size: 20 });
   if (element.tagName === "IMG") return "";
   const children = Array.from(element.children);
