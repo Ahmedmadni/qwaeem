@@ -64,6 +64,14 @@ import { StatementsPrint } from "@/components/statements-print";
 import { exportPdf, exportWord } from "@/lib/export-doc";
 import { createProjectSnapshot, parseProjectSnapshot, validateProject } from "@/lib/project";
 import {
+  DEFAULT_REPORT_APPROVAL,
+  REPORT_PACKAGE_STATUSES,
+  invalidateReportApproval,
+  reportApprovalReadiness,
+  validateReportApproval,
+  type ReportApproval,
+} from "@/lib/report-approval";
+import {
   CLASSIFICATION_RULES_STORAGE_KEY,
   applyClassificationRules,
   classificationClientKey,
@@ -304,6 +312,7 @@ export function QawaemDashboard() {
   const [zakatRows, setZakatRows] = useState<ZakatWorkpaperRow[]>([]);
   const [cashFlowAdjustments, setCashFlowAdjustments] = useState<CashFlowAdjustment[]>([]);
   const [noteDisclosures, setNoteDisclosures] = useState<NoteDisclosure[]>([]);
+  const [reportApproval, setReportApproval] = useState<ReportApproval>(DEFAULT_REPORT_APPROVAL);
   const [classificationRules, setClassificationRules] = useState<ClassificationRule[]>([]);
   const [classificationRulesLoaded, setClassificationRulesLoaded] = useState(false);
   const [zakatProfile, setZakatProfile] = useState<ZakatProfile>(DEFAULT_ZAKAT_PROFILE);
@@ -377,11 +386,16 @@ export function QawaemDashboard() {
     }
   }, [company, accounts, zakatRows, zakatProfile, zakatCertification]);
 
-  const invalidateZakatCertification = () =>
+  const invalidateReportPackage = () =>
+    setReportApproval((current) => invalidateReportApproval(current));
+
+  const invalidateZakatCertification = () => {
     setZakatCertification((current) => ({
       ...DEFAULT_ZAKAT_CERTIFICATION,
       reviewerName: current.reviewerName,
     }));
+    invalidateReportPackage();
+  };
 
   const update = (id: string, patch: Partial<Account>) => {
     setNotes([]);
@@ -502,6 +516,7 @@ export function QawaemDashboard() {
       setCashFlowAdjustments([]);
       setNoteDisclosures([]);
       setZakatCertification(DEFAULT_ZAKAT_CERTIFICATION);
+      setReportApproval(DEFAULT_REPORT_APPROVAL);
       setNotes([]);
       setTab("trial");
       setMsg({
@@ -555,6 +570,7 @@ export function QawaemDashboard() {
         zakatCertification,
         cashFlowAdjustments,
         noteDisclosures,
+        reportApproval,
       );
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }),
@@ -581,6 +597,7 @@ export function QawaemDashboard() {
       setZakatCertification(snapshot.zakatCertification);
       setCashFlowAdjustments(snapshot.cashFlowAdjustments);
       setNoteDisclosures(snapshot.noteDisclosures);
+      setReportApproval(snapshot.reportApproval);
       setNotes([]);
       setTab("trial");
       setMsg({ kind: "ok", text: "فُتح ملف المشروع؛ راجع الأرصدة قبل التصدير" });
@@ -593,6 +610,7 @@ export function QawaemDashboard() {
     try {
       validateProject(company, accounts);
       zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
+      validateReportApproval(reportApproval);
     } catch (error) {
       setMsg({ kind: "err", text: (error as Error).message });
       return false;
@@ -639,6 +657,7 @@ export function QawaemDashboard() {
       zakatCertification,
       cashFlowAdjustments,
       noteDisclosures,
+      reportApproval,
     );
     setMsg({ kind: "ok", text: "تم تصدير ملف Excel" });
   };
@@ -677,6 +696,7 @@ export function QawaemDashboard() {
           zakatCertification={zakatCertification}
           zakatDue={zakatPaper?.zakatDue ?? null}
           cashFlowAdjustments={cashFlowAdjustments}
+          reportApproval={reportApproval}
           zakatSummary={
             zakatPaper
               ? {
@@ -764,7 +784,7 @@ export function QawaemDashboard() {
                 event.target.value = "";
               }}
             />
-            <ToolBtn onClick={() => setSettingsOpen((v) => !v)}>بيانات المنشأة</ToolBtn>
+            <ToolBtn onClick={() => setSettingsOpen((v) => !v)}>بيانات المنشأة والاعتماد</ToolBtn>
             <ToolBtn onClick={saveProject}>حفظ مشروع</ToolBtn>
             <ToolBtn onClick={() => projectRef.current?.click()}>فتح مشروع</ToolBtn>
             <ToolBtn onClick={() => fileRef.current?.click()}>استيراد</ToolBtn>
@@ -811,6 +831,9 @@ export function QawaemDashboard() {
                 setCompany(updated);
               }}
             />
+            <div className="mt-4">
+              <ReportApprovalSettings approval={reportApproval} onChange={setReportApproval} />
+            </div>
           </div>
         )}
 
@@ -888,7 +911,10 @@ export function QawaemDashboard() {
           <CashFlowTab
             statement={cashFlow}
             adjustments={cashFlowAdjustments}
-            onChange={setCashFlowAdjustments}
+            onChange={(next) => {
+              setCashFlowAdjustments(next);
+              invalidateReportPackage();
+            }}
           />
         )}
         {tab === "zakat" && (
@@ -902,7 +928,10 @@ export function QawaemDashboard() {
             }}
             profile={zakatProfile}
             certification={zakatCertification}
-            onCertificationChange={setZakatCertification}
+            onCertificationChange={(next) => {
+              setZakatCertification(next);
+              invalidateReportPackage();
+            }}
             onProfileChange={(nextProfile) => {
               setZakatProfile(nextProfile);
               setZakatRows((current) => current.map((row) => ({ ...row, reviewed: false })));
@@ -919,6 +948,7 @@ export function QawaemDashboard() {
             onDisclosuresChange={(next) => {
               setNoteDisclosures(next);
               setNotes([]);
+              invalidateReportPackage();
             }}
             onGenerate={doNotes}
           />
@@ -1048,6 +1078,118 @@ function CompanySettings({
         )}
       </div>
     </Card>
+  );
+}
+
+function ReportApprovalSettings({
+  approval,
+  onChange,
+}: {
+  approval: ReportApproval;
+  onChange: (approval: ReportApproval) => void;
+}) {
+  const readiness = reportApprovalReadiness(approval);
+  const set = (patch: Partial<ReportApproval>) => onChange({ ...approval, ...patch });
+  return (
+    <Card
+      title="إصدار واعتماد حزمة القوائم"
+      testId="report-approval-settings"
+      badge={
+        readiness.effectiveStatus === "final"
+          ? "نسخة نهائية مكتملة"
+          : readiness.readyForFinal
+            ? "جاهزة للتحويل إلى نهائي"
+            : "مسودة للمراجعة"
+      }
+    >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-bold text-slate-400">حالة الحزمة</span>
+          <select
+            value={approval.status}
+            onChange={(event) => set({ status: event.target.value as ReportApproval["status"] })}
+            className="w-full rounded-lg border border-slate-200 bg-white/70 px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-brand/30"
+          >
+            {Object.entries(REPORT_PACKAGE_STATUSES).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Field
+          label="رقم الإصدار"
+          value={approval.version}
+          onChange={(version) => set({ version })}
+        />
+        <Field
+          label="معدّ القوائم"
+          value={approval.preparedBy}
+          onChange={(preparedBy) => set({ preparedBy })}
+        />
+        <DateField
+          label="تاريخ الإعداد"
+          value={approval.preparedAt}
+          onChange={(preparedAt) => set({ preparedAt })}
+        />
+        <Field
+          label="المراجع"
+          value={approval.reviewedBy}
+          onChange={(reviewedBy) => set({ reviewedBy })}
+        />
+        <DateField
+          label="تاريخ المراجعة"
+          value={approval.reviewedAt}
+          onChange={(reviewedAt) => set({ reviewedAt })}
+        />
+        <Field
+          label="المعتمد"
+          value={approval.approvedBy}
+          onChange={(approvedBy) => set({ approvedBy })}
+        />
+        <DateField
+          label="تاريخ الاعتماد"
+          value={approval.approvedAt}
+          onChange={(approvedAt) => set({ approvedAt })}
+        />
+      </div>
+      <label className="mt-3 block">
+        <span className="mb-1 block text-[11px] font-bold text-slate-400">ملاحظات الإصدار</span>
+        <textarea
+          value={approval.notes}
+          onChange={(event) => set({ notes: event.target.value })}
+          rows={2}
+          className="w-full rounded-lg border border-slate-200 bg-white/70 px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-brand/30"
+        />
+      </label>
+      {!readiness.readyForFinal && (
+        <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+          النسخة النهائية تحتاج: {readiness.missing.join("، ")}.
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function DateField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[11px] font-bold text-slate-400">{label}</span>
+      <input
+        type="date"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-lg border border-slate-200 bg-white/70 px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-brand/30"
+      />
+    </label>
   );
 }
 
