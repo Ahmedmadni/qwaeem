@@ -52,6 +52,7 @@ import {
   EMPTY_SPECIAL_ASSET_DEDUCTION,
   DEFAULT_ZAKAT_CERTIFICATION,
   DEFAULT_ZAKAT_PROFILE,
+  ZAKAT_RETURN_SECTION_LABELS,
   article60Calculation,
   article61Calculation,
   article64Calculation,
@@ -72,6 +73,7 @@ import {
   receivableDeductionAssessment,
   specialAssetDeductionAssessment,
   zakatRate,
+  zakatReturnMappingReport,
   zakatScope,
   zakatWorkpaper,
   type ZakatProfile,
@@ -939,6 +941,74 @@ test("approved workpaper calculates zakat to halala and respects the year basis"
     APPROVED_ZAKAT,
   );
   assert.equal(hijri.zakatDue, 10_200);
+});
+
+test("return mapping covers every semantic portal section and preserves zero values", () => {
+  const paper = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    DEFAULT_ACCOUNTS,
+    [],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  const report = zakatReturnMappingReport(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, paper);
+  assert.deepEqual(
+    new Set(report.fields.map((field) => field.section)),
+    new Set(Object.keys(ZAKAT_RETURN_SECTION_LABELS)),
+  );
+  assert.equal(report.fields.find((field) => field.id === "zakat.due")?.value, 10_516.95);
+  assert.equal(report.fields.find((field) => field.id === "zakat.due")?.status, "ready");
+  assert.equal(report.fields.find((field) => field.id === "position.balanceCheck")?.value, 0);
+  assert.equal(
+    report.fields.find((field) => field.id === "position.balanceCheck")?.status,
+    "ready",
+  );
+  assert.equal(
+    report.fields.find((field) => field.id === "transferPricing.requirementReview")?.status,
+    "notApplicable",
+  );
+  assert.equal(
+    report.counts.ready +
+      report.counts.reviewRequired +
+      report.counts.blocked +
+      report.counts.notApplicable,
+    report.counts.total,
+  );
+});
+
+test("return mapping blocks an unapproved liability instead of exporting a false zero", () => {
+  const paper = zakatWorkpaper(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, []);
+  const report = zakatReturnMappingReport(DEFAULT_COMPANY, DEFAULT_ACCOUNTS, paper);
+  const due = report.fields.find((field) => field.id === "zakat.due");
+  assert.equal(due?.value, null);
+  assert.equal(due?.status, "blocked");
+  assert.ok((due?.issues.length ?? 0) > 0);
+  assert.equal(report.ready, false);
+});
+
+test("related-party balances force an explicit transfer-pricing review", () => {
+  const accounts = DEFAULT_ACCOUNTS.map((account, index) =>
+    index === 0
+      ? {
+          ...account,
+          statementClass: "relatedPartyReceivables" as const,
+          zakatClass: "relatedPartyReceivable" as const,
+          counterpartyClass: "relatedParty" as const,
+        }
+      : account,
+  );
+  const paper = zakatWorkpaper(
+    DEFAULT_COMPANY,
+    accounts,
+    [],
+    DEFAULT_ZAKAT_PROFILE,
+    APPROVED_ZAKAT,
+  );
+  const report = zakatReturnMappingReport(DEFAULT_COMPANY, accounts, paper);
+  const review = report.fields.find((field) => field.id === "transferPricing.requirementReview");
+  assert.equal(review?.status, "reviewRequired");
+  assert.match(String(review?.value), /توجد أرصدة/);
+  assert.equal(report.ready, false);
 });
 
 test("a missing approval or blocking issue prevents a zakat liability", () => {

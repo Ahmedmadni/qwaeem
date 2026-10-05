@@ -106,6 +106,8 @@ import {
   RECEIVABLE_CATEGORIES,
   SPECIAL_ASSET_CATEGORIES,
   ZAKAT_CERTIFICATION_LABELS,
+  ZAKAT_RETURN_FIELD_STATUS_LABELS,
+  ZAKAT_RETURN_SECTION_LABELS,
   ZAKAT_PROFIT_ADJUSTMENTS,
   ZAKAT_RULES,
   article60Calculation,
@@ -123,6 +125,7 @@ import {
   equityTreatmentAssessment,
   receivableDeductionAssessment,
   specialAssetDeductionAssessment,
+  zakatReturnMappingReport,
   zakatWorkpaper,
   type Article60Details,
   type Article61Details,
@@ -2728,6 +2731,7 @@ function ZakatTab({
   } catch (cause) {
     error = (cause as Error).message;
   }
+  const returnMapping = paper ? zakatReturnMappingReport(company, accounts, paper) : null;
   const patch = (id: string, changes: Partial<ZakatWorkpaperRow>) =>
     onChange(rows.map((row) => (row.id === id ? { ...row, ...changes } : row)));
   const selectProfitType = (
@@ -6178,6 +6182,127 @@ function ZakatTab({
           </div>
         )}
       </Card>
+      {returnMapping && (
+        <Card
+          title="مطابقة الإقرار الزكوي"
+          badge={returnMapping.ready ? "جاهز للمطابقة النهائية" : "توجد نقاط قبل التقديم"}
+        >
+          <div className="grid gap-3 sm:grid-cols-5">
+            {[
+              ["إجمالي الحقول", returnMapping.counts.total, "bg-slate-50 text-slate-800"],
+              ["جاهز للنقل", returnMapping.counts.ready, "bg-emerald-50 text-emerald-800"],
+              ["يحتاج مراجعة", returnMapping.counts.reviewRequired, "bg-blue-50 text-blue-800"],
+              ["بيانات ناقصة", returnMapping.counts.blocked, "bg-amber-50 text-amber-800"],
+              ["غير منطبق", returnMapping.counts.notApplicable, "bg-slate-50 text-slate-500"],
+            ].map(([label, value, tone]) => (
+              <div key={String(label)} className={`rounded-xl p-3 ${tone}`}>
+                <p className="text-[11px] font-bold">{label}</p>
+                <p className="mt-1 text-xl font-extrabold">{value}</p>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs leading-6 text-blue-900">
+            <p className="font-bold">{returnMapping.profile.label}</p>
+            <p>{returnMapping.profile.disclaimer}</p>
+            <p>
+              الإصدار: {returnMapping.profile.id} · آخر تحقق مرجعي:{" "}
+              {returnMapping.profile.verifiedAt}
+            </p>
+          </div>
+          <div className="mt-4 space-y-3">
+            {(
+              Object.keys(ZAKAT_RETURN_SECTION_LABELS) as Array<
+                keyof typeof ZAKAT_RETURN_SECTION_LABELS
+              >
+            ).map((section) => {
+              const sectionFields = returnMapping.fields.filter(
+                (field) => field.section === section,
+              );
+              const sectionExceptions = sectionFields.filter(
+                (field) => field.status === "blocked" || field.status === "reviewRequired",
+              ).length;
+              return (
+                <details
+                  key={section}
+                  className="rounded-xl border bg-white"
+                  open={sectionExceptions > 0}
+                >
+                  <summary className="cursor-pointer px-4 py-3 text-sm font-bold">
+                    {ZAKAT_RETURN_SECTION_LABELS[section]} · {sectionFields.length} حقل
+                    {sectionExceptions > 0 ? ` · ${sectionExceptions} استثناء` : ""}
+                  </summary>
+                  <div className="overflow-x-auto border-t">
+                    <table className="w-full min-w-[980px] border-collapse text-right text-xs">
+                      <thead className="bg-slate-50">
+                        <tr>
+                          <th className="border-b p-2">الحقل الدلالي المستهدف</th>
+                          <th className="border-b p-2">القيمة</th>
+                          <th className="border-b p-2">مصدرها داخل النظام</th>
+                          <th className="border-b p-2">الحالة</th>
+                          <th className="border-b p-2">المادة/الأساس</th>
+                          <th className="border-b p-2">الدليل والملاحظة</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sectionFields.map((field) => (
+                          <tr key={field.id} className="align-top">
+                            <td className="border-b p-2">
+                              <p className="font-bold">{field.label}</p>
+                              <p className="mt-1 font-mono text-[10px] text-slate-500">
+                                {field.id}
+                              </p>
+                            </td>
+                            <td className="border-b p-2 font-semibold">
+                              {typeof field.value === "number"
+                                ? field.value.toLocaleString("ar-SA", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })
+                                : (field.value ?? "—")}
+                            </td>
+                            <td className="border-b p-2">{field.source}</td>
+                            <td className="border-b p-2">
+                              <span
+                                className={`inline-flex rounded-full px-2 py-1 font-bold ${
+                                  field.status === "ready"
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : field.status === "blocked"
+                                      ? "bg-amber-100 text-amber-900"
+                                      : field.status === "reviewRequired"
+                                        ? "bg-blue-100 text-blue-900"
+                                        : "bg-slate-100 text-slate-600"
+                                }`}
+                              >
+                                {ZAKAT_RETURN_FIELD_STATUS_LABELS[field.status]}
+                              </span>
+                              {field.portalVerificationRequired && (
+                                <p className="mt-1 text-[10px] text-slate-500">
+                                  مطابقة البوابة مطلوبة
+                                </p>
+                              )}
+                            </td>
+                            <td className="border-b p-2">{field.article}</td>
+                            <td className="border-b p-2">
+                              <p>{field.evidence}</p>
+                              {field.issues.length > 0 && (
+                                <ul className="mt-1 list-inside list-disc text-amber-800">
+                                  {field.issues.map((issue) => (
+                                    <li key={issue}>{issue}</li>
+                                  ))}
+                                </ul>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              );
+            })}
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

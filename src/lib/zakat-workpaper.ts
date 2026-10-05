@@ -2938,3 +2938,594 @@ export function zakatWorkpaper(
     zakatDue: zakatDueCents === null ? null : zakatDueCents / 100,
   };
 }
+
+/**
+ * ملف ربط دلالي بين مخرجات ورقة العمل وأقسام الإقرار في بوابة الهيئة.
+ *
+ * لا تمثل المعرفات أدناه معرفات تقنية لحقول البوابة؛ إذ لم تنشر الهيئة مخططاً
+ * ثابتاً لهذه المعرفات. الغرض هو منع إسقاط أي قيمة أثناء النقل، وإبقاء المطابقة
+ * النهائية مع نموذج البوابة خطوة مراجعة صريحة وموثقة.
+ */
+export const ZATCA_RETURN_MAPPING_PROFILE = {
+  id: "zatca-zakat-1445-semantic-v1",
+  label: "مطابقة دلالية لإقرار الزكاة — اللائحة التنفيذية 1445هـ",
+  regulation: "اللائحة التنفيذية لجباية الزكاة 1445هـ",
+  effectiveFrom: "2024-01-01",
+  verifiedAt: "2026-10-05",
+  authorityUrl: "https://zatca.gov.sa/ar/RulesRegulations/Taxes/Pages/ZakatRegulations.aspx",
+  disclaimer:
+    "هذه مطابقة دلالية قابلة للتدقيق وليست معرفات تقنية لحقول بوابة الهيئة. يجب مطابقة النسخة النهائية مع نموذج البوابة الفعلي قبل التقديم.",
+} as const;
+
+export type ZakatReturnSection =
+  | "taxpayer"
+  | "financialData"
+  | "taxCalculation"
+  | "zakatCalculation"
+  | "financialPosition"
+  | "transferPricing"
+  | "attachments"
+  | "declaration";
+
+export const ZAKAT_RETURN_SECTION_LABELS: Record<ZakatReturnSection, string> = {
+  taxpayer: "بيانات المكلف والفترة",
+  financialData: "البيانات المالية",
+  taxCalculation: "مراجعة احتساب الضريبة",
+  zakatCalculation: "احتساب الزكاة",
+  financialPosition: "المركز المالي",
+  transferPricing: "تسعير المعاملات والأطراف ذات العلاقة",
+  attachments: "الملخص والمرفقات",
+  declaration: "الإقرار بصحة البيانات والتقديم",
+};
+
+export type ZakatReturnFieldStatus = "ready" | "reviewRequired" | "blocked" | "notApplicable";
+
+export const ZAKAT_RETURN_FIELD_STATUS_LABELS: Record<ZakatReturnFieldStatus, string> = {
+  ready: "جاهز للنقل",
+  reviewRequired: "يحتاج مراجعة",
+  blocked: "بيانات ناقصة",
+  notApplicable: "غير منطبق",
+};
+
+export interface ZakatReturnMappingField {
+  id: string;
+  section: ZakatReturnSection;
+  label: string;
+  source: string;
+  value: string | number | null;
+  required: boolean;
+  status: ZakatReturnFieldStatus;
+  article: string;
+  evidence: string;
+  issues: string[];
+  portalVerificationRequired: boolean;
+}
+
+export interface ZakatReturnMappingReport {
+  profile: typeof ZATCA_RETURN_MAPPING_PROFILE;
+  fields: ZakatReturnMappingField[];
+  counts: Record<ZakatReturnFieldStatus, number> & { total: number };
+  ready: boolean;
+  issues: string[];
+}
+
+function hasReturnValue(value: string | number | null): boolean {
+  return value !== null && (typeof value === "number" || value.trim().length > 0);
+}
+
+export function zakatReturnMappingReport(
+  company: CompanyProfile,
+  accounts: Account[],
+  paper: ReturnType<typeof zakatWorkpaper>,
+): ZakatReturnMappingReport {
+  const position = balanceSheet(accounts);
+  const income = incomeStatement(accounts);
+  const slices = accountPresentationSlices(accounts).filter((slice) => !slice.isRemainder);
+  const amountByType = (types: Account["type"][]) =>
+    slices
+      .filter((slice) => types.includes(slice.type))
+      .reduce((total, slice) => total + slice.amount, 0);
+  const relatedPartySlices = slices.filter(
+    (slice) =>
+      slice.counterpartyClass === "relatedParty" ||
+      slice.zakatClass === "relatedPartyReceivable" ||
+      slice.zakatClass === "relatedPartyPayable" ||
+      slice.zakatClass === "partnerLoan",
+  );
+  const relatedPartyAmount = relatedPartySlices.reduce(
+    (total, slice) => total + Math.abs(slice.amount),
+    0,
+  );
+  const compliance = paper.profile.filingCompliance;
+  const evidence = compliance.attachmentReference.trim() || "غير مسجل";
+  const fields: ZakatReturnMappingField[] = [];
+
+  const add = (
+    input: Omit<ZakatReturnMappingField, "status" | "issues"> & {
+      issues?: string[];
+      status?: ZakatReturnFieldStatus;
+    },
+  ) => {
+    const issues = (input.issues ?? []).filter(Boolean);
+    let status = input.status;
+    if (!status) {
+      status = issues.length
+        ? "blocked"
+        : input.required && !hasReturnValue(input.value)
+          ? "blocked"
+          : "ready";
+    }
+    fields.push({ ...input, issues, status });
+  };
+
+  add({
+    id: "taxpayer.name",
+    section: "taxpayer",
+    label: "اسم المكلف",
+    source: "بيانات المنشأة.الاسم",
+    value: company.name.trim() || null,
+    required: true,
+    article: "99، 102",
+    evidence: "بيانات المنشأة والسجل التجاري",
+    portalVerificationRequired: true,
+  });
+  add({
+    id: "taxpayer.crNumber",
+    section: "taxpayer",
+    label: "رقم السجل التجاري",
+    source: "بيانات المنشأة.السجل التجاري",
+    value: company.crNumber.trim() || null,
+    required: true,
+    article: "99، 102",
+    evidence: "السجل التجاري",
+    portalVerificationRequired: true,
+  });
+  add({
+    id: "taxpayer.vatNumber",
+    section: "taxpayer",
+    label: "الرقم الضريبي",
+    source: "بيانات المنشأة.الرقم الضريبي",
+    value: company.vatNumber.trim() || null,
+    required: false,
+    article: "102",
+    evidence: "شهادة التسجيل الضريبي",
+    portalVerificationRequired: true,
+  });
+  add({
+    id: "taxpayer.fiscalYear",
+    section: "taxpayer",
+    label: "السنة المالية",
+    source: "بيانات المنشأة.السنة المالية",
+    value: company.fiscalYear.trim() || null,
+    required: true,
+    article: "13، 102",
+    evidence: "عقد التأسيس والقوائم المالية",
+    portalVerificationRequired: true,
+  });
+  add({
+    id: "taxpayer.periodStart",
+    section: "taxpayer",
+    label: "بداية الفترة",
+    source: "بيانات المنشأة.بداية الفترة",
+    value: company.periodStart || null,
+    required: true,
+    article: "13، 14، 102",
+    evidence: "القوائم المالية",
+    portalVerificationRequired: true,
+  });
+  add({
+    id: "taxpayer.periodEnd",
+    section: "taxpayer",
+    label: "نهاية الفترة",
+    source: "بيانات المنشأة.نهاية الفترة",
+    value: company.periodEnd || null,
+    required: true,
+    article: "13، 14، 102",
+    evidence: "القوائم المالية",
+    portalVerificationRequired: true,
+  });
+  add({
+    id: "taxpayer.periodDays",
+    section: "taxpayer",
+    label: "عدد أيام الفترة",
+    source: "ورقة الزكاة.days",
+    value: paper.days,
+    required: true,
+    article: "14، 15",
+    evidence: "احتساب آلي من تاريخي الفترة",
+    portalVerificationRequired: true,
+  });
+
+  add({
+    id: "financial.revenue",
+    section: "financialData",
+    label: "إجمالي الإيرادات",
+    source: "قائمة الدخل.totalRevenue",
+    value: income.totalRevenue,
+    required: true,
+    article: "98، 111",
+    evidence: "ميزان المراجعة والقوائم المالية",
+    portalVerificationRequired: true,
+  });
+  add({
+    id: "financial.bookResult",
+    section: "financialData",
+    label: "صافي الربح أو الخسارة الدفتري بعد الزكاة والضريبة",
+    source: "ورقة الزكاة.bookResult",
+    value: paper.bookResult,
+    required: true,
+    article: "17، 59–65",
+    evidence: "قائمة الدخل",
+    portalVerificationRequired: true,
+  });
+  add({
+    id: "financial.profitAdjustment",
+    section: "financialData",
+    label: "صافي تسويات نتيجة النشاط",
+    source: "ورقة الزكاة.profitAdjustment",
+    value: paper.profitAdjustment,
+    required: true,
+    article: "59–65",
+    evidence: "تقرير التدقيق الزكوي التفصيلي",
+    portalVerificationRequired: true,
+  });
+  add({
+    id: "financial.adjustedResult",
+    section: "financialData",
+    label: "نتيجة النشاط المعدلة",
+    source: "ورقة الزكاة.adjustedResult",
+    value: paper.adjustedResult,
+    required: true,
+    article: "17، 59–65",
+    evidence: "ورقة عمل الزكاة",
+    portalVerificationRequired: true,
+  });
+
+  add({
+    id: "tax.review",
+    section: "taxCalculation",
+    label: "مراجعة جزء ضريبة الدخل للمكلف المختلط",
+    source: "نطاق المكلف.ownership",
+    value:
+      paper.profile.ownership === "mixed"
+        ? `${paper.ownershipAllocation.incomeTaxPercent}% حصة غير زكوية`
+        : null,
+    required: paper.profile.ownership === "mixed",
+    status: paper.profile.ownership === "mixed" ? "reviewRequired" : "notApplicable",
+    issues:
+      paper.profile.ownership === "mixed"
+        ? ["الحصة غير الزكوية ليست وعاء ضريبة دخل، ويلزم إعداد احتساب ضريبي مستقل."]
+        : [],
+    article: "نطاق خارج احتساب الوعاء الزكوي",
+    evidence: paper.ownershipAllocation.evidence || "غير مسجل",
+    portalVerificationRequired: true,
+  });
+
+  const zakatValues: Array<{
+    id: string;
+    label: string;
+    source: string;
+    value: number | null;
+    article: string;
+  }> = [
+    {
+      id: "zakat.equity",
+      label: "حقوق الملكية الداخلة في الوعاء",
+      source: "ورقة الزكاة.equity",
+      value: paper.equity,
+      article: "23، 24",
+    },
+    {
+      id: "zakat.additions",
+      label: "إجمالي الإضافات",
+      source: "ورقة الزكاة.additions",
+      value: paper.additions,
+      article: "23–30",
+    },
+    {
+      id: "zakat.deductions",
+      label: "إجمالي الحسميات",
+      source: "ورقة الزكاة.deductions",
+      value: paper.deductions,
+      article: "40–58",
+    },
+    {
+      id: "zakat.calculatedBase",
+      label: "الوعاء قبل الحدين",
+      source: "ورقة الزكاة.baseLimits.calculatedBase",
+      value: paper.baseLimits.calculatedBase,
+      article: "17، 23–28",
+    },
+    {
+      id: "zakat.minimumAlternative",
+      label: "الحد الأدنى البديل",
+      source: "ورقة الزكاة.baseLimits.minimumAlternative",
+      value: paper.baseLimits.minimumAlternative,
+      article: "27",
+    },
+    {
+      id: "zakat.afterMinimum",
+      label: "الوعاء بعد الحد الأدنى",
+      source: "ورقة الزكاة.baseLimits.afterMinimum",
+      value: paper.baseLimits.afterMinimum,
+      article: "27",
+    },
+    {
+      id: "zakat.upperLimit",
+      label: "الحد الأعلى للوعاء",
+      source: "ورقة الزكاة.baseLimits.upperLimit",
+      value: paper.baseLimits.upperLimit,
+      article: "28",
+    },
+    {
+      id: "zakat.preliminaryBase",
+      label: "الوعاء الأولي بعد الحدود",
+      source: "ورقة الزكاة.baseLimits.preliminaryBase",
+      value: paper.baseLimits.preliminaryBase,
+      article: "27، 28",
+    },
+    {
+      id: "zakat.shareBase",
+      label: "حصة الوعاء الخاضعة للزكاة",
+      source: "ورقة الزكاة.ownershipAllocation.zakatShareBase",
+      value: paper.ownershipAllocation.zakatShareBase,
+      article: "نطاق الملكية",
+    },
+  ];
+  zakatValues.forEach((item) =>
+    add({
+      ...item,
+      section: "zakatCalculation",
+      required: true,
+      evidence: "ورقة عمل الزكاة وتقرير التدقيق",
+      portalVerificationRequired: true,
+    }),
+  );
+  add({
+    id: "zakat.rate",
+    section: "zakatCalculation",
+    label: "نسبة الزكاة المطبقة",
+    source: "ورقة الزكاة.rate",
+    value: `${(paper.rate * 100).toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}%`,
+    required: true,
+    article: "14، 15، 84",
+    evidence: "احتساب مدة الحول ومسار المكلف",
+    portalVerificationRequired: true,
+  });
+  add({
+    id: "zakat.due",
+    section: "zakatCalculation",
+    label: "الزكاة المستحقة",
+    source: "ورقة الزكاة.zakatDue",
+    value: paper.zakatDue,
+    required: true,
+    status: paper.zakatDue === null ? "blocked" : "ready",
+    issues:
+      paper.zakatDue === null
+        ? [...paper.issues, ...paper.readiness.missingApprovals].slice(0, 8)
+        : [],
+    article: "14، 15، 98، 102",
+    evidence: paper.certification.reviewerName || "اعتماد المراجع غير مكتمل",
+    portalVerificationRequired: true,
+  });
+
+  const positionValues = [
+    ["position.currentAssets", "الأصول المتداولة", amountByType(["currentAsset"])],
+    ["position.nonCurrentAssets", "الأصول غير المتداولة", amountByType(["nonCurrentAsset"])],
+    ["position.totalAssets", "إجمالي الأصول", position.totalAssets],
+    ["position.currentLiabilities", "الالتزامات المتداولة", amountByType(["currentLiability"])],
+    [
+      "position.nonCurrentLiabilities",
+      "الالتزامات غير المتداولة",
+      amountByType(["nonCurrentLiability"]),
+    ],
+    ["position.totalLiabilities", "إجمالي الالتزامات", position.totalLiabilities],
+    ["position.totalEquity", "إجمالي حقوق الملكية شاملاً نتيجة الفترة", position.totalEquity],
+  ] as const;
+  positionValues.forEach(([id, label, value]) =>
+    add({
+      id,
+      section: "financialPosition",
+      label,
+      source: `قائمة المركز المالي.${id.split(".")[1]}`,
+      value,
+      required: true,
+      article: "98، 111",
+      evidence: "ميزان المراجعة والقوائم المالية",
+      portalVerificationRequired: true,
+    }),
+  );
+  add({
+    id: "position.balanceCheck",
+    section: "financialPosition",
+    label: "فرق توازن المركز المالي",
+    source: "قائمة المركز المالي.variance",
+    value: position.variance,
+    required: true,
+    status: position.balanced ? "ready" : "blocked",
+    issues: position.balanced ? [] : [`المركز المالي غير متوازن بفرق ${position.variance}.`],
+    article: "98، 111",
+    evidence: "فحص آلي",
+    portalVerificationRequired: false,
+  });
+
+  add({
+    id: "transferPricing.detectedBalances",
+    section: "transferPricing",
+    label: "أرصدة الأطراف ذات العلاقة المكتشفة",
+    source: "شرائح التصنيف.counterpartyClass/zakatClass",
+    value: `${relatedPartySlices.length} بند · ${relatedPartyAmount.toFixed(2)} ر.س`,
+    required: false,
+    article: "22، 29–34",
+    evidence: relatedPartySlices.map((slice) => slice.name).join("، ") || "لا توجد أرصدة مكتشفة",
+    portalVerificationRequired: true,
+  });
+  add({
+    id: "transferPricing.requirementReview",
+    section: "transferPricing",
+    label: "تحديد وجوب نموذج تسعير المعاملات والإفصاحات المرتبطة",
+    source: "اعتماد الزكاة.relatedPartiesReviewed + الأرصدة المكتشفة",
+    value:
+      relatedPartySlices.length > 0
+        ? "توجد أرصدة أطراف ذات علاقة"
+        : paper.certification.relatedPartiesReviewed
+          ? "لا توجد أرصدة مصنفة بعد مراجعة الأطراف ذات العلاقة"
+          : null,
+    required: true,
+    status:
+      relatedPartySlices.length > 0 || !paper.certification.relatedPartiesReviewed
+        ? "reviewRequired"
+        : "notApplicable",
+    issues:
+      relatedPartySlices.length > 0
+        ? ["استكمل قرار وجوب نموذج تسعير المعاملات وبياناته من خارج ميزان المراجعة."]
+        : !paper.certification.relatedPartiesReviewed
+          ? ["أكد مراجعة الأطراف ذات العلاقة قبل تحديد عدم انطباق القسم."]
+          : [],
+    article: "متطلبات الإقرار بحسب حالة المكلف",
+    evidence: paper.certification.relatedPartiesReviewed ? "اعتماد المراجع الزكوي" : "غير مكتمل",
+    portalVerificationRequired: true,
+  });
+
+  const attachmentChecks: Array<[string, string, boolean, string]> = [
+    [
+      "attachments.reference",
+      "مرجع حزمة المرفقات",
+      Boolean(compliance.attachmentReference.trim()),
+      compliance.attachmentReference.trim(),
+    ],
+    [
+      "attachments.complete",
+      "اكتمال المستندات المؤيدة",
+      compliance.supportingDocumentsComplete,
+      "تأكيد مسؤول الإعداد",
+    ],
+    [
+      "attachments.arabic",
+      "المستندات والإيضاحات باللغة العربية",
+      compliance.arabicDocumentsConfirmed,
+      "تأكيد مسؤول الإعداد",
+    ],
+    [
+      "attachments.retention",
+      "الاحتفاظ بالمستندات داخل المملكة",
+      compliance.recordsRetentionConfirmed,
+      "تأكيد مسؤول الإعداد",
+    ],
+  ];
+  attachmentChecks.forEach(([id, label, passed, value]) =>
+    add({
+      id,
+      section: "attachments",
+      label,
+      source: `جاهزية التقديم.${id.split(".")[1]}`,
+      value: value || (passed ? "مؤكد" : null),
+      required: true,
+      status: passed ? "ready" : "blocked",
+      issues: passed ? [] : [`${label} غير مكتمل.`],
+      article:
+        id === "attachments.arabic"
+          ? "99"
+          : id === "attachments.retention"
+            ? "110، 111"
+            : "98، 102",
+      evidence,
+      portalVerificationRequired: id !== "attachments.retention",
+    }),
+  );
+
+  const declarationChecks: Array<[string, string, boolean, string | null, string]> = [
+    [
+      "declaration.submitter",
+      "اسم مقدم الإقرار ذي الصفة",
+      Boolean(compliance.authorizedSubmitterName.trim()),
+      compliance.authorizedSubmitterName.trim() || null,
+      "99",
+    ],
+    [
+      "declaration.capacity",
+      "تأكيد صفة مقدم الإقرار",
+      compliance.authorizedCapacityConfirmed,
+      compliance.authorizedCapacityConfirmed ? "مؤكد" : null,
+      "99",
+    ],
+    [
+      "declaration.accuracy",
+      "إقرار الإدارة بصحة البيانات وقابليتها للإثبات",
+      compliance.accuracyRepresentationConfirmed,
+      compliance.accuracyRepresentationConfirmed ? "مؤكد" : null,
+      "111",
+    ],
+    [
+      "declaration.portalReconciled",
+      "مطابقة نموذج البوابة مع ورقة العمل",
+      compliance.portalReturnReconciled,
+      compliance.portalReturnReconciled ? "مؤكد" : null,
+      "102",
+    ],
+    [
+      "declaration.payment",
+      "جاهزية سداد المستحق",
+      compliance.paymentReady,
+      compliance.paymentReady ? "مؤكد" : null,
+      "98، 102",
+    ],
+    [
+      "declaration.plannedDate",
+      "تاريخ التقديم المخطط",
+      paper.filingCompliance.checks.find((check) => check.key === "deadline")?.passed ?? false,
+      compliance.plannedSubmissionDate || null,
+      "102",
+    ],
+  ];
+  declarationChecks.forEach(([id, label, passed, value, article]) =>
+    add({
+      id,
+      section: "declaration",
+      label,
+      source: `جاهزية التقديم.${id.split(".")[1]}`,
+      value,
+      required: true,
+      status: passed ? "ready" : "blocked",
+      issues: passed ? [] : [`${label} غير مكتمل أو غير صالح.`],
+      article,
+      evidence,
+      portalVerificationRequired: true,
+    }),
+  );
+  add({
+    id: "declaration.deadline",
+    section: "declaration",
+    label: "الموعد النهائي المحتسب للتقديم",
+    source: "جاهزية التقديم.finalDeadline",
+    value: paper.filingCompliance.finalDeadline,
+    required: true,
+    article: "102",
+    evidence: paper.filingCompliance.authorityDeadlineApplied
+      ? "موعد معتمد من الهيئة"
+      : "120 يوماً من نهاية العام الزكوي",
+    portalVerificationRequired: paper.filingCompliance.authorityDeadlineApplied,
+  });
+
+  const counts = {
+    ready: fields.filter((field) => field.status === "ready").length,
+    reviewRequired: fields.filter((field) => field.status === "reviewRequired").length,
+    blocked: fields.filter((field) => field.status === "blocked").length,
+    notApplicable: fields.filter((field) => field.status === "notApplicable").length,
+    total: fields.length,
+  };
+  const issues = fields.flatMap((field) =>
+    field.status === "blocked" || field.status === "reviewRequired"
+      ? field.issues.map(
+          (issue) => `${ZAKAT_RETURN_SECTION_LABELS[field.section]} — ${field.label}: ${issue}`,
+        )
+      : [],
+  );
+  return {
+    profile: ZATCA_RETURN_MAPPING_PROFILE,
+    fields,
+    counts,
+    ready: counts.blocked === 0 && counts.reviewRequired === 0,
+    issues,
+  };
+}
