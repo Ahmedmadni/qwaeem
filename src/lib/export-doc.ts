@@ -24,6 +24,7 @@ h2,h3{page-break-after:avoid;break-after:avoid-page;}
 h2{font-size:15px;margin:18px 0 8px;border-right:4px solid #2563eb;padding-right:8px;}
 p{orphans:3;widows:3;}
 .allow-page-break{page-break-inside:auto!important;break-inside:auto!important;}
+.print-document[data-report-status="draft"]::before{content:"مسودة";position:fixed;top:44%;left:26%;transform:rotate(-28deg);font-size:92px;font-weight:800;color:rgba(148,163,184,.10);z-index:20;pointer-events:none;}
 </style></head><body>${inner}</body></html>`;
 }
 

@@ -55,6 +55,12 @@ import {
   type ZakatProfile,
   type ZakatWorkpaperRow,
 } from "./zakat-workpaper.ts";
+import {
+  DEFAULT_REPORT_APPROVAL,
+  REPORT_PACKAGE_STATUSES,
+  reportApprovalReadiness,
+  type ReportApproval,
+} from "./report-approval.ts";
 
 export {
   CASH_FLOW_CLASSIFICATIONS,
@@ -2173,6 +2179,7 @@ export function exportWorkbook(
   zakatCertification: ZakatCertification = DEFAULT_ZAKAT_CERTIFICATION,
   cashFlowAdjustments: CashFlowAdjustment[] = [],
   noteDisclosures: NoteDisclosure[] = [],
+  reportApproval: ReportApproval = DEFAULT_REPORT_APPROVAL,
 ) {
   const exportAccounts = completeStatementAccounts(accounts);
   const tb = trialBalanceTotals(accounts);
@@ -2910,8 +2917,25 @@ export function exportWorkbook(
     ]),
   ];
 
+  const reportApprovalState = reportApprovalReadiness(reportApproval);
+  const reportApprovalRows: Row[] = [
+    ...companyRows(company, "سجل إصدار واعتماد حزمة القوائم"),
+    ["حالة الحزمة", REPORT_PACKAGE_STATUSES[reportApprovalState.effectiveStatus]],
+    ["رقم الإصدار", reportApproval.version || "—"],
+    ["معدّ القوائم", reportApproval.preparedBy || "—"],
+    ["تاريخ الإعداد", reportApproval.preparedAt || "—"],
+    ["المراجع", reportApproval.reviewedBy || "—"],
+    ["تاريخ المراجعة", reportApproval.reviewedAt || "—"],
+    ["المعتمد", reportApproval.approvedBy || "—"],
+    ["تاريخ الاعتماد", reportApproval.approvedAt || "—"],
+    ["جاهزية الإصدار النهائي", reportApprovalState.readyForFinal ? "مكتملة" : "غير مكتملة"],
+    ["البيانات الناقصة", reportApprovalState.missing.join("؛ ") || "لا يوجد"],
+    ["ملاحظات الإصدار", reportApproval.notes || "—"],
+  ];
+
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, sheetFrom(reportApprovalRows, [34, 72]), "اعتماد الحزمة");
   XLSX.utils.book_append_sheet(
     wb,
     sheetFrom(tbRows, [15, 34, 18, 22, 34, 34, 30, 22, 28, 22, 22, 36, 14, 16, 16, 16, 16, 24, 18]),
@@ -2931,8 +2955,8 @@ export function exportWorkbook(
       ),
       "توزيعات الحسابات",
     );
-  XLSX.utils.book_append_sheet(wb, sheetFrom(isRows, [42, 18, 18]), "قائمة الدخل");
-  XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 18, 18]), "المركز المالي");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(isRows, [42, 12, 18, 18]), "قائمة الدخل");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(bsRows, [46, 12, 18, 18]), "المركز المالي");
   XLSX.utils.book_append_sheet(wb, sheetFrom(equityRows, [42, 18, 18, 18]), "تغيرات حقوق الملكية");
   XLSX.utils.book_append_sheet(wb, sheetFrom(cashFlowRows, [70, 24]), "التدفقات النقدية");
   if (cashFlowAdjustments.length)

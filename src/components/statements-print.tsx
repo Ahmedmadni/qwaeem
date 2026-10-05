@@ -52,6 +52,11 @@ import {
   type ZakatProfile,
   type ZakatWorkpaperRow,
 } from "@/lib/zakat-workpaper";
+import {
+  REPORT_PACKAGE_STATUSES,
+  reportApprovalReadiness,
+  type ReportApproval,
+} from "@/lib/report-approval";
 
 const th: React.CSSProperties = {
   border: "1px solid #cbd5e1",
@@ -312,6 +317,7 @@ export const StatementsPrint = forwardRef<
     zakatCertification: ZakatCertification;
     zakatDue: number | null;
     cashFlowAdjustments: CashFlowAdjustment[];
+    reportApproval: ReportApproval;
     zakatSummary?: ZakatPrintSummary | null;
   }
 >(function StatementsPrint(
@@ -324,6 +330,7 @@ export const StatementsPrint = forwardRef<
     zakatCertification,
     zakatDue,
     cashFlowAdjustments,
+    reportApproval,
     zakatSummary,
   },
   ref,
@@ -335,6 +342,7 @@ export const StatementsPrint = forwardRef<
   const equityChanges = equityChangesStatement(exportAccounts);
   const cashFlow = cashFlowStatement(exportAccounts, cashFlowAdjustments);
   const noteReferences = financialNoteReferenceMap(notes);
+  const reportApprovalState = reportApprovalReadiness(reportApproval);
   const allocatedAccounts = exportAccounts.filter((account) => account.allocations?.length);
   const prior = (lines: Array<{ priorAmount: number }>) =>
     lines.reduce((total, line) => total + line.priorAmount, 0);
@@ -349,6 +357,7 @@ export const StatementsPrint = forwardRef<
     <div
       ref={ref}
       data-testid="statements-print"
+      data-report-status={reportApprovalState.effectiveStatus}
       className="print-document"
       dir="rtl"
       style={{
@@ -411,6 +420,66 @@ export const StatementsPrint = forwardRef<
             </tr>
           </tbody>
         </table>
+      </section>
+
+      <section className="print-page" data-print-section="report-approval" style={page}>
+        <h2 style={h2}>سجل إصدار واعتماد حزمة القوائم</h2>
+        <div
+          style={{
+            marginBottom: 14,
+            border: `1px solid ${reportApprovalState.effectiveStatus === "final" ? "#10b981" : "#f59e0b"}`,
+            background: reportApprovalState.effectiveStatus === "final" ? "#ecfdf5" : "#fffbeb",
+            color: reportApprovalState.effectiveStatus === "final" ? "#065f46" : "#92400e",
+            padding: 10,
+            fontSize: 12,
+            fontWeight: 700,
+          }}
+        >
+          {REPORT_PACKAGE_STATUSES[reportApprovalState.effectiveStatus]}
+          {reportApproval.status === "final" && !reportApprovalState.readyForFinal
+            ? " — أُعيدت للعرض كمسودة لعدم اكتمال الاعتماد"
+            : ""}
+        </div>
+        <table style={table}>
+          <tbody>
+            <tr>
+              <td style={strongTd}>رقم الإصدار</td>
+              <td style={td}>{reportApproval.version || "—"}</td>
+              <td style={strongTd}>حالة الحزمة</td>
+              <td style={td}>{REPORT_PACKAGE_STATUSES[reportApprovalState.effectiveStatus]}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>معدّ القوائم</td>
+              <td style={td}>{reportApproval.preparedBy || "—"}</td>
+              <td style={strongTd}>تاريخ الإعداد</td>
+              <td style={num}>{reportApproval.preparedAt || "—"}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>المراجع</td>
+              <td style={td}>{reportApproval.reviewedBy || "—"}</td>
+              <td style={strongTd}>تاريخ المراجعة</td>
+              <td style={num}>{reportApproval.reviewedAt || "—"}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>المعتمد</td>
+              <td style={td}>{reportApproval.approvedBy || "—"}</td>
+              <td style={strongTd}>تاريخ الاعتماد</td>
+              <td style={num}>{reportApproval.approvedAt || "—"}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>ملاحظات الإصدار</td>
+              <td style={td} colSpan={3}>
+                {reportApproval.notes || "—"}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        {!reportApprovalState.readyForFinal && (
+          <p style={{ fontSize: 11, color: "#92400e" }}>
+            يلزم استكمال البيانات التالية قبل إصدار نسخة نهائية:{" "}
+            {reportApprovalState.missing.join("، ")}.
+          </p>
+        )}
       </section>
 
       <section className="print-page" data-print-section="trial-balance" style={page}>

@@ -39,14 +39,20 @@ test("التخطيط المرجعي يحافظ على غلاف مستقل وقا
 
   const print = page.getByTestId("statements-print");
   const sections = print.locator(":scope > section");
-  await expect(sections).toHaveCount(9);
+  await expect(sections).toHaveCount(10);
   await expect(print.locator('[data-print-section="company-cover"]')).toContainText(
     "بيانات المنشأة",
   );
   await expect(print.locator('[data-print-section="company-cover"]')).not.toContainText(
     "ميزان المراجعة",
   );
-  await expect(print.locator("section.print-page")).toHaveCount(8);
+  await expect(print.locator('[data-print-section="company-cover"]')).not.toContainText(
+    "سجل إصدار واعتماد حزمة القوائم",
+  );
+  await expect(print.locator('[data-print-section="report-approval"]')).toContainText(
+    "مسودة للمراجعة",
+  );
+  await expect(print.locator("section.print-page")).toHaveCount(9);
   await expect(
     print.locator('[data-print-section="income-statement"] th').filter({ hasText: "إيضاح" }),
   ).toHaveCount(1);
@@ -73,11 +79,13 @@ test("تصدير Word ينتج DOCX كاملاً بفواصل صفحات وبن�
   const archive = unzipSync(new Uint8Array(await readFile(path!)));
   const documentXml = strFromU8(archive["word/document.xml"]!);
   expect(documentXml).toContain("بيانات المنشأة");
+  expect(documentXml).toContain("سجل إصدار واعتماد حزمة القوائم");
+  expect(documentXml).toContain("مسودة للمراجعة");
   expect(documentXml).toContain("ميزان المراجعة");
   expect(documentXml).toContain("الإقرار وورقة العمل الزكوية");
   expect(documentXml).toContain("إيضاح (1)");
   expect(documentXml).toContain("0.00");
-  expect(documentXml.match(/w:br w:type="page"/g)?.length).toBe(8);
+  expect(documentXml.match(/w:br w:type="page"/g)?.length).toBe(9);
   expect(documentXml).toContain("<w:tblHeader/>");
   expect(documentXml).toContain("<w:cantSplit/>");
   expect(documentXml).toContain("<w:keepNext/>");
@@ -95,6 +103,7 @@ test("تصدير Excel يربط بنود القوائم بأرقام الإيض�
   const notesSheet = workbook.Sheets["الإيضاحات المتممة"];
   expect(incomeSheet).toBeDefined();
   expect(notesSheet).toBeDefined();
+  expect(workbook.Sheets["اعتماد الحزمة"]).toBeDefined();
 
   const incomeRows = XLSX.utils.sheet_to_json<(string | number)[]>(incomeSheet!, {
     header: 1,
@@ -110,6 +119,32 @@ test("تصدير Excel يربط بنود القوائم بأرقام الإيض�
     raw: true,
   });
   expect(noteRows.some((row) => String(row[0] ?? "").startsWith("إيضاح (1) —"))).toBe(true);
+});
+
+test("النسخة النهائية تتطلب اعتماداً كاملاً وتظهر بياناته في Word", async ({ page }) => {
+  await page.getByRole("button", { name: "بيانات المنشأة والاعتماد" }).click();
+  const approval = page.getByTestId("report-approval-settings");
+  await approval.getByLabel("حالة الحزمة").selectOption("final");
+  await page.getByRole("button", { name: "تصدير Word" }).click();
+  await expect(page.getByText(/لا يمكن إصدار نسخة نهائية قبل استكمال/)).toBeVisible();
+
+  await approval.getByLabel("معدّ القوائم").fill("أحمد المعد");
+  await approval.getByLabel("تاريخ الإعداد").fill("2026-10-06");
+  await approval.getByLabel("المراجع", { exact: true }).fill("محمد المراجع");
+  await approval.getByLabel("تاريخ المراجعة").fill("2026-10-06");
+  await approval.getByLabel("المعتمد", { exact: true }).fill("مدير الاعتماد");
+  await approval.getByLabel("تاريخ الاعتماد").fill("2026-10-06");
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "تصدير Word" }).click();
+  const download = await downloadPromise;
+  const path = await download.path();
+  const archive = unzipSync(new Uint8Array(await readFile(path!)));
+  const documentXml = strFromU8(archive["word/document.xml"]!);
+  expect(documentXml).toContain("نسخة نهائية معتمدة");
+  expect(documentXml).toContain("أحمد المعد");
+  expect(documentXml).toContain("محمد المراجع");
+  expect(documentXml).toContain("مدير الاعتماد");
 });
 
 test("تصدير PDF ينتج مستنداً فعلياً متعدد الصفحات", async ({ page }) => {
@@ -132,5 +167,5 @@ test("تصدير PDF ينتج مستنداً فعلياً متعدد الصفح�
   const pdf = await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true });
   const pageCount = pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)?.length ?? 0;
   expect(pdf.byteLength).toBeGreaterThan(100_000);
-  expect(pageCount).toBeGreaterThanOrEqual(9);
+  expect(pageCount).toBeGreaterThanOrEqual(10);
 });

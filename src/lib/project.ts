@@ -49,9 +49,15 @@ import {
   type ZakatCertification,
   type ZakatWorkpaperRow,
 } from "./zakat-workpaper.ts";
+import {
+  DEFAULT_REPORT_APPROVAL,
+  normalizeReportApproval,
+  validateReportApproval,
+  type ReportApproval,
+} from "./report-approval.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 26;
+  schemaVersion: 27;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -59,6 +65,7 @@ export interface ProjectSnapshot {
   zakatCertification: ZakatCertification;
   cashFlowAdjustments: CashFlowAdjustment[];
   noteDisclosures: NoteDisclosure[];
+  reportApproval: ReportApproval;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -337,6 +344,7 @@ export function createProjectSnapshot(
   zakatCertification: ZakatCertification = DEFAULT_ZAKAT_CERTIFICATION,
   cashFlowAdjustments: CashFlowAdjustment[] = [],
   noteDisclosures: NoteDisclosure[] = [],
+  reportApproval: ReportApproval = DEFAULT_REPORT_APPROVAL,
 ): ProjectSnapshot {
   validateProject(company, accounts);
   const normalizedRows = zakatRows.map((row) =>
@@ -346,8 +354,10 @@ export function createProjectSnapshot(
   const cashFlowAdjustmentIds = new Set<string>();
   const noteDisclosureIds = new Set<string>();
   const disclosedNoteClasses = new Set<string>();
+  const normalizedReportApproval = normalizeReportApproval(reportApproval);
+  validateReportApproval(normalizedReportApproval);
   return {
-    schemaVersion: 26,
+    schemaVersion: 27,
     company: { ...company },
     accounts: accounts.map((account) => {
       const normalized = normalizeAccountClassification({ ...account });
@@ -418,6 +428,7 @@ export function createProjectSnapshot(
       disclosedNoteClasses.add(disclosure.noteClass);
       return { ...disclosure };
     }),
+    reportApproval: { ...normalizedReportApproval },
   };
 }
 
@@ -427,6 +438,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     !record(value) ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+      27,
     ].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
@@ -509,6 +521,13 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     noteDisclosures.some((disclosure) => !validNoteDisclosure(disclosure))
   )
     throw new Error("بيانات استبيانات الإيضاحات في ملف المشروع غير صالحة");
+  if (Number(value["schemaVersion"]) >= 27 && !record(value["reportApproval"]))
+    throw new Error("بيانات اعتماد حزمة القوائم غير صالحة");
+  const reportApproval =
+    Number(value["schemaVersion"]) >= 27
+      ? (value["reportApproval"] as unknown as ReportApproval)
+      : DEFAULT_REPORT_APPROVAL;
+  validateReportApproval(reportApproval);
   const rows: unknown = value["schemaVersion"] === 1 ? [] : value["zakatRows"];
   if (
     !Array.isArray(rows) ||
@@ -797,5 +816,6 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     sourceCertification as unknown as ZakatCertification,
     cashFlowAdjustments as CashFlowAdjustment[],
     noteDisclosures as NoteDisclosure[],
+    reportApproval,
   );
 }
