@@ -343,6 +343,7 @@ export const StatementsPrint = forwardRef<
   return (
     <div
       ref={ref}
+      data-testid="statements-print"
       className="print-document"
       dir="rtl"
       style={{
@@ -356,6 +357,7 @@ export const StatementsPrint = forwardRef<
     >
       <section
         className="print-cover"
+        data-print-section="company-cover"
         style={{
           minHeight: 980,
           display: "flex",
@@ -406,7 +408,7 @@ export const StatementsPrint = forwardRef<
         </table>
       </section>
 
-      <section className="print-page" style={page}>
+      <section className="print-page" data-print-section="trial-balance" style={page}>
         <h2 style={h2}>ميزان المراجعة</h2>
         <table style={table}>
           <thead>
@@ -462,7 +464,7 @@ export const StatementsPrint = forwardRef<
       </section>
 
       {allocatedAccounts.length > 0 && (
-        <section className="print-page" style={page}>
+        <section className="print-page" data-print-section="account-allocations" style={page}>
           <h2 style={h2}>دليل توزيع أرصدة الحسابات</h2>
           <p style={{ fontSize: 11, color: "#475569", margin: "0 0 12px" }}>
             يوضح هذا السجل الأجزاء التي وزع عليها الحساب الواحد لأغراض العرض والإيضاحات والمعالجة
@@ -514,7 +516,7 @@ export const StatementsPrint = forwardRef<
         </section>
       )}
 
-      <section className="print-page" style={page}>
+      <section className="print-page" data-print-section="income-statement" style={page}>
         <h2 style={h2}>قائمة الدخل</h2>
         <table style={table}>
           <thead>
@@ -607,7 +609,7 @@ export const StatementsPrint = forwardRef<
         </table>
       </section>
 
-      <section className="print-page" style={page}>
+      <section className="print-page" data-print-section="financial-position" style={page}>
         <h2 style={h2}>قائمة المركز المالي</h2>
         <table style={table}>
           <thead>
@@ -685,7 +687,7 @@ export const StatementsPrint = forwardRef<
         </table>
       </section>
 
-      <section className="print-page" style={page}>
+      <section className="print-page" data-print-section="equity-changes" style={page}>
         <h2 style={h2}>قائمة التغيرات في حقوق الملكية</h2>
         <table style={table}>
           <thead>
@@ -715,7 +717,7 @@ export const StatementsPrint = forwardRef<
         </table>
       </section>
 
-      <section className="print-page" style={page}>
+      <section className="print-page" data-print-section="cash-flows" style={page}>
         <h2 style={h2}>قائمة التدفقات النقدية — الطريقة غير المباشرة</h2>
         <table style={table}>
           <thead>
@@ -789,7 +791,7 @@ export const StatementsPrint = forwardRef<
       </section>
 
       {cashFlowAdjustments.length > 0 && (
-        <section className="print-page" style={page}>
+        <section className="print-page" data-print-section="cash-flow-adjustments" style={page}>
           <h2 style={h2}>سجل تسويات التدفقات النقدية</h2>
           <table style={table}>
             <thead>
@@ -816,7 +818,7 @@ export const StatementsPrint = forwardRef<
         </section>
       )}
 
-      <section className="print-page" style={page}>
+      <section className="print-page" data-print-section="zakat-workpaper" style={page}>
         <h2 style={h2}>الإقرار وورقة العمل الزكوية</h2>
         <table style={table}>
           <tbody>
@@ -1274,7 +1276,7 @@ export const StatementsPrint = forwardRef<
         </table>
       </section>
 
-      <section className="print-page" style={page}>
+      <section className="print-page" data-print-section="zakat-audit" style={page}>
         <h2 style={h2}>تقرير التدقيق الزكوي التفصيلي</h2>
         <table style={table}>
           <tbody>
@@ -1358,7 +1360,7 @@ export const StatementsPrint = forwardRef<
       </section>
 
       {notes.length > 0 && (
-        <section className="print-page" style={page}>
+        <section className="print-page" data-print-section="notes" style={page}>
           <h2 style={h2}>الإيضاحات المتممة للقوائم المالية</h2>
           {notes.map((note) => (
             <div key={note.id} style={{ marginBottom: 22 }}>
