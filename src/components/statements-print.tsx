@@ -8,6 +8,7 @@ import {
   cashFlowStatement,
   completeStatementAccounts,
   equityChangesStatement,
+  financialNoteReferenceMap,
   fmt,
   incomeStatement,
   normalizeAccountAllocation,
@@ -89,11 +90,13 @@ function Line({ name, amount, strong }: { name: string; amount: number; strong?:
 
 function ComparativeLine({
   name,
+  noteReference,
   amount,
   priorAmount,
   strong,
 }: {
   name: string;
+  noteReference?: number | undefined;
   amount: number;
   priorAmount: number;
   strong?: boolean;
@@ -101,6 +104,7 @@ function ComparativeLine({
   return (
     <tr>
       <td style={strong ? strongTd : td}>{name || "—"}</td>
+      <td style={{ ...(strong ? strongTd : td), textAlign: "center" }}>{noteReference ?? ""}</td>
       <td style={strong ? strongNum : num}>{fmt(amount)}</td>
       <td style={strong ? strongNum : num}>{fmt(priorAmount)}</td>
     </tr>
@@ -330,6 +334,7 @@ export const StatementsPrint = forwardRef<
   const position = balanceSheet(exportAccounts);
   const equityChanges = equityChangesStatement(exportAccounts);
   const cashFlow = cashFlowStatement(exportAccounts, cashFlowAdjustments);
+  const noteReferences = financialNoteReferenceMap(notes);
   const allocatedAccounts = exportAccounts.filter((account) => account.allocations?.length);
   const prior = (lines: Array<{ priorAmount: number }>) =>
     lines.reduce((total, line) => total + line.priorAmount, 0);
@@ -522,6 +527,7 @@ export const StatementsPrint = forwardRef<
           <thead>
             <tr>
               <th style={th}>البيان</th>
+              <th style={{ ...th, width: 58 }}>إيضاح</th>
               <th style={th}>الفترة الحالية (ر.س)</th>
               <th style={th}>الفترة المقارنة (ر.س)</th>
             </tr>
@@ -531,6 +537,7 @@ export const StatementsPrint = forwardRef<
               <ComparativeLine
                 key={line.id}
                 name={line.name}
+                noteReference={noteReferences[line.noteClass]}
                 amount={line.amount}
                 priorAmount={line.priorAmount}
               />
@@ -545,6 +552,7 @@ export const StatementsPrint = forwardRef<
               <ComparativeLine
                 key={line.id}
                 name={line.name}
+                noteReference={noteReferences[line.noteClass]}
                 amount={-line.amount}
                 priorAmount={-line.priorAmount}
               />
@@ -559,6 +567,7 @@ export const StatementsPrint = forwardRef<
               <ComparativeLine
                 key={line.id}
                 name={line.name}
+                noteReference={noteReferences[line.noteClass]}
                 amount={-line.amount}
                 priorAmount={-line.priorAmount}
               />
@@ -567,6 +576,7 @@ export const StatementsPrint = forwardRef<
               <ComparativeLine
                 key={line.id}
                 name={line.name}
+                noteReference={noteReferences[line.noteClass]}
                 amount={-line.amount}
                 priorAmount={-line.priorAmount}
               />
@@ -587,6 +597,7 @@ export const StatementsPrint = forwardRef<
               <ComparativeLine
                 key={line.id}
                 name={line.name}
+                noteReference={noteReferences[line.noteClass]}
                 amount={-line.amount}
                 priorAmount={-line.priorAmount}
               />
@@ -595,6 +606,7 @@ export const StatementsPrint = forwardRef<
               <ComparativeLine
                 key={line.id}
                 name={line.name}
+                noteReference={noteReferences[line.noteClass]}
                 amount={-line.amount}
                 priorAmount={-line.priorAmount}
               />
@@ -615,13 +627,14 @@ export const StatementsPrint = forwardRef<
           <thead>
             <tr>
               <th style={th}>البيان</th>
+              <th style={{ ...th, width: 58 }}>إيضاح</th>
               <th style={th}>الفترة الحالية (ر.س)</th>
               <th style={th}>الفترة المقارنة (ر.س)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td style={strongTd} colSpan={3}>
+              <td style={strongTd} colSpan={4}>
                 الأصول
               </td>
             </tr>
@@ -629,6 +642,7 @@ export const StatementsPrint = forwardRef<
               <ComparativeLine
                 key={line.id}
                 name={line.name}
+                noteReference={noteReferences[line.noteClass]}
                 amount={line.amount}
                 priorAmount={line.priorAmount}
               />
@@ -640,7 +654,7 @@ export const StatementsPrint = forwardRef<
               strong
             />
             <tr>
-              <td style={strongTd} colSpan={3}>
+              <td style={strongTd} colSpan={4}>
                 الالتزامات
               </td>
             </tr>
@@ -648,6 +662,7 @@ export const StatementsPrint = forwardRef<
               <ComparativeLine
                 key={line.id}
                 name={line.name}
+                noteReference={noteReferences[line.noteClass]}
                 amount={line.amount}
                 priorAmount={line.priorAmount}
               />
@@ -659,7 +674,7 @@ export const StatementsPrint = forwardRef<
               strong
             />
             <tr>
-              <td style={strongTd} colSpan={3}>
+              <td style={strongTd} colSpan={4}>
                 حقوق الملكية
               </td>
             </tr>
@@ -667,6 +682,7 @@ export const StatementsPrint = forwardRef<
               <ComparativeLine
                 key={line.id}
                 name={line.name}
+                noteReference={noteReferences[line.noteClass]}
                 amount={line.amount}
                 priorAmount={line.priorAmount}
               />
@@ -1373,7 +1389,9 @@ export const StatementsPrint = forwardRef<
                   color: "#1e293b",
                 }}
               >
-                {note.title}
+                {note.noteClass && noteReferences[note.noteClass]
+                  ? `إيضاح (${noteReferences[note.noteClass]}) — ${note.title.replace(/^إيضاح — /, "")}`
+                  : note.title}
               </h3>
               <p style={{ margin: "0 0 10px", fontSize: 12, lineHeight: 1.8 }}>{note.body}</p>
               {note.schedule && (
