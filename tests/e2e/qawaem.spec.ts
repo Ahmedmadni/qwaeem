@@ -14,8 +14,17 @@ test("واجهة عربية ومطابقة الإقرار تعرض الحقول 
   await expect(
     page.getByRole("heading", { name: /القوائم المالية والإقرار الزكوي/ }),
   ).toBeVisible();
+  const readinessToggle = page.getByTestId("delivery-readiness-toggle");
+  await expect(readinessToggle).toContainText(/\d\/7/);
+  await readinessToggle.click();
+  const readinessPanel = page.getByTestId("delivery-readiness-panel");
+  await expect(readinessPanel).toBeVisible();
+  await expect(readinessPanel.locator("[data-readiness-check]")).toHaveCount(7);
+  const zakatReadiness = readinessPanel.locator('[data-readiness-check="zakat"]');
+  await expect(zakatReadiness).toContainText("معلق");
+  await zakatReadiness.getByRole("button", { name: "معالجة" }).click();
+
   const zakatTab = page.getByRole("button", { name: "ورقة الزكاة حساب واعتماد" });
-  await zakatTab.click();
   await expect(zakatTab).toHaveAttribute("aria-current", "true");
 
   const mapping = page.getByTestId("zakat-return-mapping");
