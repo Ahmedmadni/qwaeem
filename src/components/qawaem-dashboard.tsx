@@ -53,6 +53,8 @@ import {
   type CashFlowLine,
   type CashFlowAdjustment,
   type CompanyProfile,
+  type DeliveryReadiness,
+  type DeliveryReadinessCheck,
   type FinancialNote,
   type NoteDisclosure,
   type NoteDisclosureSchedule,
@@ -322,6 +324,7 @@ export function QawaemDashboard() {
   );
   const [tab, setTab] = useState<TabKey>("trial");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [readinessOpen, setReadinessOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
@@ -809,6 +812,22 @@ export function QawaemDashboard() {
                 event.target.value = "";
               }}
             />
+            <button
+              type="button"
+              data-testid="delivery-readiness-toggle"
+              aria-expanded={readinessOpen}
+              onClick={() => setReadinessOpen((value) => !value)}
+              className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition-transform hover:scale-[1.02] active:scale-[0.98] ${
+                deliveryReadiness.readyForFinal
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-amber-200 bg-amber-50 text-amber-800"
+              }`}
+            >
+              جاهزية التسليم
+              <span className="rounded-md bg-white/80 px-1.5 py-0.5 font-mono tabular-nums">
+                {deliveryReadiness.completed}/{deliveryReadiness.checks.length}
+              </span>
+            </button>
             <ToolBtn onClick={() => setSettingsOpen((v) => !v)}>بيانات المنشأة والاعتماد</ToolBtn>
             <ToolBtn onClick={saveProject}>حفظ مشروع</ToolBtn>
             <ToolBtn onClick={() => projectRef.current?.click()}>فتح مشروع</ToolBtn>
@@ -859,6 +878,32 @@ export function QawaemDashboard() {
             <div className="mt-4">
               <ReportApprovalSettings approval={reportApproval} onChange={setReportApproval} />
             </div>
+          </div>
+        )}
+
+        {readinessOpen && (
+          <div className="mb-4">
+            <DeliveryReadinessPanel
+              readiness={deliveryReadiness}
+              reportStatus={reportApproval.status}
+              onResolve={(check) => {
+                if (check.id === "approval") {
+                  setSettingsOpen(true);
+                } else {
+                  const target: Partial<Record<DeliveryReadinessCheck["id"], TabKey>> = {
+                    trialBalance: "trial",
+                    financialPosition: "balance",
+                    classification: "trial",
+                    cashFlow: "cashflow",
+                    disclosures: "notes",
+                    zakat: "zakat",
+                  };
+                  const nextTab = target[check.id];
+                  if (nextTab) setTab(nextTab);
+                }
+                setReadinessOpen(false);
+              }}
+            />
           </div>
         )}
 
@@ -1266,6 +1311,74 @@ function Kpi({
         {value}
       </p>
     </div>
+  );
+}
+
+function DeliveryReadinessPanel({
+  readiness,
+  reportStatus,
+  onResolve,
+}: {
+  readiness: DeliveryReadiness;
+  reportStatus: ReportApproval["status"];
+  onResolve: (check: DeliveryReadinessCheck) => void;
+}) {
+  const finalReady = readiness.readyForFinal && reportStatus === "final";
+  return (
+    <Card
+      title="مركز جاهزية التسليم"
+      badge={`${readiness.completed} من ${readiness.checks.length} فحوص مكتملة`}
+      testId="delivery-readiness-panel"
+    >
+      <div
+        className={`mb-4 rounded-xl border px-4 py-3 text-sm font-bold ${
+          finalReady
+            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+            : readiness.readyForFinal
+              ? "border-blue-200 bg-blue-50 text-blue-800"
+              : "border-amber-200 bg-amber-50 text-amber-900"
+        }`}
+      >
+        {finalReady
+          ? "الحزمة مكتملة وجاهزة للتسليم النهائي"
+          : readiness.readyForFinal
+            ? "اكتملت الفحوص؛ راجع بيانات الاعتماد ثم حوّل الحزمة إلى نسخة نهائية"
+            : `بقي ${readiness.pending} فحص قبل السماح بالإصدار النهائي`}
+      </div>
+      <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+        {readiness.checks.map((check) => (
+          <div
+            key={check.id}
+            data-readiness-check={check.id}
+            className={`flex items-start justify-between gap-3 rounded-xl border p-3 ${
+              check.ready ? "border-emerald-100 bg-emerald-50/60" : "border-amber-200 bg-white/80"
+            }`}
+          >
+            <div className="min-w-0">
+              <p
+                className={`text-xs font-bold ${check.ready ? "text-emerald-800" : "text-slate-800"}`}
+              >
+                {check.ready ? "مكتمل — " : "معلق — "}
+                {check.label}
+              </p>
+              <p className="mt-1 text-[11px] leading-5 text-slate-500">{check.detail}</p>
+            </div>
+            {!check.ready && (
+              <button
+                type="button"
+                onClick={() => onResolve(check)}
+                className="shrink-0 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+              >
+                معالجة
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 text-[11px] leading-5 text-slate-500">
+        يمكن تصدير المسودة أثناء العمل، أما النسخة النهائية فلا تصدر قبل اكتمال جميع الفحوص.
+      </p>
+    </Card>
   );
 }
 
