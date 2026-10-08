@@ -14,6 +14,7 @@ import {
   applyAccountStatementClassification,
   balanceSheet,
   cashFlowStatement,
+  clientMissingRequirements,
   classificationDefaults,
   classificationReviewSummary,
   completeStatementAccounts,
@@ -270,6 +271,37 @@ test("delivery readiness consolidates all final-release checks", () => {
     /اعتماد المختص الزكوي/,
   );
   assert.equal(readiness.checks.find((check) => check.id === "approval")?.ready, false);
+});
+
+test("client missing-requirements list expands blockers into actionable rows", () => {
+  const accounts = DEFAULT_ACCOUNTS.map((account, index) =>
+    index === 0
+      ? {
+          ...account,
+          mappingConfidence: "reviewRequired" as const,
+          zakatClass: "unclassified" as const,
+        }
+      : account,
+  );
+  const requirements = clientMissingRequirements(
+    accounts,
+    [],
+    [],
+    {
+      ready: false,
+      issues: ["مرجع الملكية غير مكتمل"],
+      missingApprovals: ["اسم المراجع"],
+    },
+    DEFAULT_REPORT_APPROVAL,
+  );
+
+  assert.ok(requirements.some((item) => item.area === "تصنيف الحسابات"));
+  assert.ok(requirements.some((item) => item.area === "الإيضاحات"));
+  assert.ok(
+    requirements.some((item) => item.area === "الزكاة" && item.detail === "مرجع الملكية غير مكتمل"),
+  );
+  assert.ok(requirements.some((item) => item.area === "الاعتماد"));
+  assert.ok(requirements.every((item) => item.requiredAction && item.responsibleParty));
 });
 
 test("articles 37 to 41 validate equity treatment without duplicating the zakat base", () => {

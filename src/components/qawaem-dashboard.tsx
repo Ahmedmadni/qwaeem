@@ -28,6 +28,7 @@ import {
   deliveryReadinessReport,
   downloadImportTemplate,
   equityChangesStatement,
+  exportClientMissingRequirementsWorkbook,
   exportWorkbook,
   fmt,
   generateNotes,
@@ -688,6 +689,32 @@ export function QawaemDashboard() {
     setMsg({ kind: "ok", text: "تم تصدير ملف Excel" });
   };
 
+  const doMissingRequirements = () => {
+    const count = exportClientMissingRequirementsWorkbook(
+      accounts,
+      company,
+      cashFlowAdjustments,
+      noteDisclosures,
+      zakatPaper
+        ? {
+            ready: zakatPaper.readiness.ready,
+            missingApprovals: zakatPaper.readiness.missingApprovals,
+            issues: zakatPaper.issues,
+          }
+        : {
+            ready: false,
+            issues: ["تعذر تجهيز ورقة العمل الزكوية؛ راجع بيانات المنشأة والفترة"],
+          },
+      reportApproval,
+    );
+    setMsg({
+      kind: "ok",
+      text: count
+        ? `تم تنزيل قائمة النواقص وبها ${count} متطلباً مفتوحاً`
+        : "تم تنزيل قائمة النواقص؛ لا توجد متطلبات مفتوحة",
+    });
+  };
+
   const doNotes = () => {
     setBusy("notes");
     setTimeout(() => {
@@ -886,6 +913,7 @@ export function QawaemDashboard() {
             <DeliveryReadinessPanel
               readiness={deliveryReadiness}
               reportStatus={reportApproval.status}
+              onExport={doMissingRequirements}
               onResolve={(check) => {
                 if (check.id === "approval") {
                   setSettingsOpen(true);
@@ -1317,10 +1345,12 @@ function Kpi({
 function DeliveryReadinessPanel({
   readiness,
   reportStatus,
+  onExport,
   onResolve,
 }: {
   readiness: DeliveryReadiness;
   reportStatus: ReportApproval["status"];
+  onExport: () => void;
   onResolve: (check: DeliveryReadinessCheck) => void;
 }) {
   const finalReady = readiness.readyForFinal && reportStatus === "final";
@@ -1375,9 +1405,19 @@ function DeliveryReadinessPanel({
           </div>
         ))}
       </div>
-      <p className="mt-3 text-[11px] leading-5 text-slate-500">
-        يمكن تصدير المسودة أثناء العمل، أما النسخة النهائية فلا تصدر قبل اكتمال جميع الفحوص.
-      </p>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/70 pt-3">
+        <p className="text-[11px] leading-5 text-slate-500">
+          يمكن تصدير المسودة أثناء العمل، أما النسخة النهائية فلا تصدر قبل اكتمال جميع الفحوص.
+        </p>
+        <button
+          type="button"
+          data-testid="export-missing-requirements"
+          onClick={onExport}
+          className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800"
+        >
+          تنزيل قائمة النواقص Excel
+        </button>
+      </div>
     </Card>
   );
 }
