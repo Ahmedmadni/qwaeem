@@ -20,6 +20,20 @@ test("واجهة عربية ومطابقة الإقرار تعرض الحقول 
   const readinessPanel = page.getByTestId("delivery-readiness-panel");
   await expect(readinessPanel).toBeVisible();
   await expect(readinessPanel.locator("[data-readiness-check]")).toHaveCount(7);
+  const requirementsDownload = page.waitForEvent("download");
+  await readinessPanel.getByTestId("export-missing-requirements").click();
+  const requirementsFile = await requirementsDownload;
+  expect(requirementsFile.suggestedFilename()).toMatch(/^قائمة-نواقص-العميل-\d{4}\.xlsx$/);
+  const requirementsPath = await requirementsFile.path();
+  expect(requirementsPath).not.toBeNull();
+  const requirementsWorkbook = XLSX.read(await readFile(requirementsPath!));
+  const requirementsSheet = requirementsWorkbook.Sheets["قائمة النواقص"];
+  expect(requirementsSheet).toBeDefined();
+  const requirementRows = XLSX.utils.sheet_to_json<(string | number)[]>(requirementsSheet!, {
+    header: 1,
+    raw: true,
+  });
+  expect(requirementRows.some((row) => row[0] === "إجمالي المتطلبات المفتوحة")).toBe(true);
   const zakatReadiness = readinessPanel.locator('[data-readiness-check="zakat"]');
   await expect(zakatReadiness).toContainText("معلق");
   await zakatReadiness.getByRole("button", { name: "معالجة" }).click();

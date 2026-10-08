@@ -3173,6 +3173,22 @@ export interface DeliveryReadiness {
   checks: DeliveryReadinessCheck[];
 }
 
+export interface ZakatReadinessInput {
+  ready: boolean;
+  missingApprovals?: string[];
+  issues?: string[];
+}
+
+export interface ClientMissingRequirement {
+  id: string;
+  area:
+    "القوائم المالية" | "تصنيف الحسابات" | "التدفقات النقدية" | "الإيضاحات" | "الزكاة" | "الاعتماد";
+  item: string;
+  detail: string;
+  requiredAction: string;
+  responsibleParty: "فريق الإعداد" | "العميل / فريق الإعداد" | "المختص الزكوي";
+}
+
 /**
  * يجمع فحوص التسليم النهائية في نتيجة واحدة قابلة للعرض في الشاشة وكل صيغ التصدير.
  * لا يمنع هذا التقرير تصدير المسودة؛ إنما يمنع وصفها بأنها نهائية قبل اكتمال جميع البنود.
@@ -3181,7 +3197,7 @@ export function deliveryReadinessReport(
   accounts: Account[],
   cashFlowAdjustments: CashFlowAdjustment[] = [],
   noteDisclosures: NoteDisclosure[] = [],
-  zakatReadiness: { ready: boolean; missingApprovals?: string[] } = { ready: false },
+  zakatReadiness: ZakatReadinessInput = { ready: false },
   reportApproval: ReportApproval = DEFAULT_REPORT_APPROVAL,
 ): DeliveryReadiness {
   const trialBalance = trialBalanceTotals(accounts);
@@ -3260,6 +3276,155 @@ export function deliveryReadinessReport(
     pending: checks.length - completed,
     checks,
   };
+}
+
+/** يبني قائمة تفصيلية واحدة بالنواقص المطلوب إغلاقها قبل تسليم النسخة النهائية. */
+export function clientMissingRequirements(
+  accounts: Account[],
+  cashFlowAdjustments: CashFlowAdjustment[] = [],
+  noteDisclosures: NoteDisclosure[] = [],
+  zakatReadiness: ZakatReadinessInput = { ready: false },
+  reportApproval: ReportApproval = DEFAULT_REPORT_APPROVAL,
+): ClientMissingRequirement[] {
+  const requirements: ClientMissingRequirement[] = [];
+  const trialBalance = trialBalanceTotals(accounts);
+  if (!trialBalance.balanced)
+    requirements.push({
+      id: "trial-balance",
+      area: "القوائم المالية",
+      item: "فرق ميزان المراجعة",
+      detail: `الفرق الحالي ${fmt(trialBalance.variance)} ر.س`,
+      requiredAction: "راجع الأرصدة المدينة والدائنة وصحح الفرق قبل التصدير",
+      responsibleParty: "فريق الإعداد",
+    });
+
+  const position = balanceSheet(accounts);
+  if (!position.balanced)
+    requirements.push({
+      id: "financial-position",
+      area: "القوائم المالية",
+      item: "فرق قائمة المركز المالي",
+      detail: `الفرق الحالي ${fmt(position.variance)} ر.س`,
+      requiredAction: "راجع تصنيف الأصول والالتزامات وحقوق الملكية وصافي نتيجة الفترة",
+      responsibleParty: "فريق الإعداد",
+    });
+
+  accounts.forEach((account) => {
+    const issues = accountClassificationIssues(account);
+    if (!issues.length) return;
+    requirements.push({
+      id: `classification-${account.id}`,
+      area: "تصنيف الحسابات",
+      item: `${account.code ? `${account.code} — ` : ""}${account.name || "حساب بلا اسم"}`,
+      detail: issues.join("؛ "),
+      requiredAction: "راجع التصنيف المالي والزكوي والتوزيعات ثم أكد الربط",
+      responsibleParty: "فريق الإعداد",
+    });
+  });
+
+  const cashFlow = cashFlowStatement(accounts, cashFlowAdjustments);
+  if (!cashFlow.balanced) {
+    const issues = cashFlow.issues.length
+      ? [...new Set(cashFlow.issues)]
+      : [`فرق المطابقة ${fmt(cashFlow.reconciliationVariance)} ر.س`];
+    issues.forEach((issue, index) =>
+      requirements.push({
+        id: `cash-flow-${index + 1}`,
+        area: "التدفقات النقدية",
+        item: "مطابقة قائمة التدفقات النقدية",
+        detail: issue,
+        requiredAction: "استكمل الرصيد المقارن أو التسوية الموثقة ثم أعد المطابقة",
+        responsibleParty: "العميل / فريق الإعداد",
+      }),
+    );
+  }
+
+  noteDisclosureRequirements(accounts).forEach((required) => {
+    const disclosure = noteDisclosures.find((item) => item.noteClass === required.noteClass);
+    const missing: string[] = [];
+    if (!disclosure?.accountingPolicy.trim()) missing.push("السياسة المحاسبية");
+    if (!disclosure?.details.trim()) missing.push("التفصيل النوعي");
+    if (!disclosure?.evidence.trim()) missing.push("مرجع المستند");
+    if (!disclosure?.reviewed) missing.push("مراجعة المختص");
+    if (!missing.length) return;
+    requirements.push({
+      id: `disclosure-${required.noteClass}`,
+      area: "الإيضاحات",
+      item: required.title,
+      detail: `الناقص: ${missing.join("، ")}`,
+      requiredAction: "استكمل بيانات الإيضاح ومستنده ثم أكد المراجعة",
+      responsibleParty: "العميل / فريق الإعداد",
+    });
+  });
+
+  if (!zakatReadiness.ready) {
+    const zakatIssues = [
+      ...(zakatReadiness.issues ?? []),
+      ...(zakatReadiness.missingApprovals ?? []),
+    ].filter((value, index, all) => value.trim() && all.indexOf(value) === index);
+    (zakatIssues.length ? zakatIssues : ["ورقة العمل تحتاج استكمال الفحوص والاعتماد"]).forEach(
+      (issue, index) =>
+        requirements.push({
+          id: `zakat-${index + 1}`,
+          area: "الزكاة",
+          item: "متطلب ورقة العمل الزكوية",
+          detail: issue,
+          requiredAction: "استكمل المستند أو الفحص المطلوب ثم اعتمد ورقة العمل الزكوية",
+          responsibleParty: "المختص الزكوي",
+        }),
+    );
+  }
+
+  const approval = reportApprovalReadiness(reportApproval);
+  approval.missing.forEach((missing, index) =>
+    requirements.push({
+      id: `approval-${index + 1}`,
+      area: "الاعتماد",
+      item: missing,
+      detail: "بيان مطلوب لإصدار النسخة النهائية",
+      requiredAction: `أدخل ${missing} في قسم بيانات المنشأة والاعتماد`,
+      responsibleParty: "فريق الإعداد",
+    }),
+  );
+  return requirements;
+}
+
+export function exportClientMissingRequirementsWorkbook(
+  accounts: Account[],
+  company: CompanyProfile,
+  cashFlowAdjustments: CashFlowAdjustment[] = [],
+  noteDisclosures: NoteDisclosure[] = [],
+  zakatReadiness: ZakatReadinessInput = { ready: false },
+  reportApproval: ReportApproval = DEFAULT_REPORT_APPROVAL,
+) {
+  const requirements = clientMissingRequirements(
+    accounts,
+    cashFlowAdjustments,
+    noteDisclosures,
+    zakatReadiness,
+    reportApproval,
+  );
+  const rows: Row[] = [
+    ...companyRows(company, "قائمة نواقص العميل والتسليم"),
+    ["إجمالي المتطلبات المفتوحة", requirements.length],
+    [""],
+    ["م", "المجال", "البند", "التفصيل", "الإجراء المطلوب", "المسؤول"],
+    ...(requirements.length
+      ? requirements.map((requirement, index) => [
+          index + 1,
+          requirement.area,
+          requirement.item,
+          requirement.detail,
+          requirement.requiredAction,
+          requirement.responsibleParty,
+        ])
+      : [[1, "—", "لا توجد متطلبات مفتوحة", "الحزمة مستوفية لفحوص الإصدار النهائي", "—", "—"]]),
+  ];
+  const workbook = XLSX.utils.book_new();
+  workbook.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(workbook, sheetFrom(rows, [8, 24, 38, 72, 72, 24]), "قائمة النواقص");
+  XLSX.writeFile(workbook, `قائمة-نواقص-العميل-${company.fiscalYear || ""}.xlsx`);
+  return requirements.length;
 }
 
 export function createNoteDisclosure(noteClass: NoteClassification): NoteDisclosure {
