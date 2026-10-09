@@ -905,6 +905,30 @@ export const StatementsPrint = forwardRef<
               <td style={strongNum}>{fmt(equityChanges.totalMovement)}</td>
               <td style={strongNum}>{fmt(equityChanges.totalClosing)}</td>
             </tr>
+            <tr>
+              <td style={strongTd}>حقوق الملكية في نهاية الفترة المقارنة</td>
+              <td style={strongNum}>{fmt(equityChanges.priorPeriodClosing)}</td>
+              <td style={strongNum} />
+              <td style={strongNum} />
+            </tr>
+            <tr>
+              <td style={strongTd}>فرق أول المدة عن نهاية المقارنة</td>
+              <td style={strongNum}>{fmt(equityChanges.openingPriorVariance)}</td>
+              <td style={strongNum} />
+              <td style={strongNum} />
+            </tr>
+            <tr>
+              <td style={strongTd}>حقوق الملكية بحسب المركز المالي الحالي</td>
+              <td style={strongNum} />
+              <td style={strongNum} />
+              <td style={strongNum}>{fmt(equityChanges.currentFinancialPosition)}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>فرق آخر المدة عن المركز المالي</td>
+              <td style={strongNum} />
+              <td style={strongNum} />
+              <td style={strongNum}>{fmt(equityChanges.closingPositionVariance)}</td>
+            </tr>
           </tbody>
         </table>
       </section>

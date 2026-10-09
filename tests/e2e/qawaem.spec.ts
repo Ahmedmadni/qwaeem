@@ -15,11 +15,11 @@ test("واجهة عربية ومطابقة الإقرار تعرض الحقول 
     page.getByRole("heading", { name: /القوائم المالية والإقرار الزكوي/ }),
   ).toBeVisible();
   const readinessToggle = page.getByTestId("delivery-readiness-toggle");
-  await expect(readinessToggle).toContainText(/\d\/7/);
+  await expect(readinessToggle).toContainText(/\d\/8/);
   await readinessToggle.click();
   const readinessPanel = page.getByTestId("delivery-readiness-panel");
   await expect(readinessPanel).toBeVisible();
-  await expect(readinessPanel.locator("[data-readiness-check]")).toHaveCount(7);
+  await expect(readinessPanel.locator("[data-readiness-check]")).toHaveCount(8);
   const requirementsDownload = page.waitForEvent("download");
   await readinessPanel.getByTestId("export-missing-requirements").click();
   const requirementsFile = await requirementsDownload;
