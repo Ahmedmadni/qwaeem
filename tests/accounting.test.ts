@@ -129,6 +129,7 @@ test("comparative profit rolls into comparative equity and reconciles the financ
     ...account,
     debit: "0.00",
     credit: "0.00",
+    openingBalance: account.id === selectedIds.equity ? "40.00" : "0.00",
     priorDebit:
       account.id === selectedIds.asset
         ? "100.00"
@@ -156,6 +157,16 @@ test("comparative profit rolls into comparative equity and reconciles the financ
   assert.equal(position.priorTotalEquity, 40);
   assert.equal(position.priorVariance, 0);
   assert.equal(position.priorBalanced, true);
+  const equityChanges = equityChangesStatement(accounts);
+  assert.equal(equityChanges.priorPeriodClosing, 40);
+  assert.equal(equityChanges.openingPriorVariance, 0);
+  assert.equal(equityChanges.openingReconciled, true);
+  assert.equal(equityChanges.closingReconciled, true);
+  assert.equal(equityChanges.balanced, true);
+  assert.equal(
+    deliveryReadinessReport(accounts).checks.find((check) => check.id === "equityChanges")?.ready,
+    true,
+  );
 });
 
 test("comparative imbalances block delivery and appear in client requirements", () => {
@@ -242,6 +253,9 @@ test("equity changes reconcile opening balances, movements and financial positio
   assert.equal(statement.totalOpening, 396_000);
   assert.equal(statement.totalMovement, 12_000);
   assert.equal(statement.totalClosing, balanceSheet(DEFAULT_ACCOUNTS).totalEquity);
+  assert.equal(statement.closingReconciled, true);
+  assert.equal(statement.openingReconciled, false);
+  assert.equal(statement.openingPriorVariance, 396_000);
 });
 
 test("DOCX export is a real OOXML ZIP package with page numbering", () => {
@@ -329,10 +343,11 @@ test("delivery readiness consolidates all final-release checks", () => {
     DEFAULT_REPORT_APPROVAL,
   );
 
-  assert.equal(readiness.checks.length, 7);
+  assert.equal(readiness.checks.length, 8);
   assert.equal(readiness.readyForFinal, false);
   assert.equal(readiness.completed + readiness.pending, readiness.checks.length);
   assert.equal(readiness.checks.find((check) => check.id === "trialBalance")?.ready, true);
+  assert.equal(readiness.checks.find((check) => check.id === "equityChanges")?.ready, false);
   assert.equal(readiness.checks.find((check) => check.id === "zakat")?.ready, false);
   assert.match(
     readiness.checks.find((check) => check.id === "zakat")?.detail ?? "",
@@ -365,6 +380,7 @@ test("client missing-requirements list expands blockers into actionable rows", (
 
   assert.ok(requirements.some((item) => item.area === "تصنيف الحسابات"));
   assert.ok(requirements.some((item) => item.area === "الإيضاحات"));
+  assert.ok(requirements.some((item) => item.id === "equity-opening-reconciliation"));
   assert.ok(
     requirements.some((item) => item.area === "الزكاة" && item.detail === "مرجع الملكية غير مكتمل"),
   );

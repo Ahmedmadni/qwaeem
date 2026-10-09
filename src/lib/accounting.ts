@@ -1384,6 +1384,7 @@ export interface EquityChangeLine {
 /** قائمة التغيرات في حقوق الملكية المتصالحة مع قائمة المركز المالي. */
 export function equityChangesStatement(accounts: Account[]) {
   const income = incomeStatement(accounts);
+  const position = balanceSheet(accounts);
   const lines: EquityChangeLine[] = accounts
     .filter((account) => account.type === "equity")
     .map((account) => {
@@ -1407,11 +1408,25 @@ export function equityChangesStatement(accounts: Account[]) {
   const total = (
     key: keyof Pick<EquityChangeLine, "openingBalance" | "movement" | "closingBalance">,
   ) => lines.reduce((sum, line) => sum + line[key], 0);
+  const totalOpening = total("openingBalance");
+  const totalMovement = total("movement");
+  const totalClosing = total("closingBalance");
+  const priorPeriodClosing = position.priorTotalEquity;
+  const currentFinancialPosition = position.totalEquity;
+  const openingPriorVariance = totalOpening - priorPeriodClosing;
+  const closingPositionVariance = totalClosing - currentFinancialPosition;
   return {
     lines,
-    totalOpening: total("openingBalance"),
-    totalMovement: total("movement"),
-    totalClosing: total("closingBalance"),
+    totalOpening,
+    totalMovement,
+    totalClosing,
+    priorPeriodClosing,
+    currentFinancialPosition,
+    openingPriorVariance,
+    closingPositionVariance,
+    openingReconciled: isZero(openingPriorVariance),
+    closingReconciled: isZero(closingPositionVariance),
+    balanced: isZero(openingPriorVariance) && isZero(closingPositionVariance),
   };
 }
 
@@ -2512,6 +2527,10 @@ export function exportWorkbook(
       r2(equityChanges.totalMovement),
       r2(equityChanges.totalClosing),
     ],
+    ["حقوق الملكية في نهاية الفترة المقارنة", r2(equityChanges.priorPeriodClosing), "", ""],
+    ["فرق أول المدة عن نهاية المقارنة", r2(equityChanges.openingPriorVariance), "", ""],
+    ["حقوق الملكية بحسب المركز المالي الحالي", "", "", r2(equityChanges.currentFinancialPosition)],
+    ["فرق آخر المدة عن المركز المالي", "", "", r2(equityChanges.closingPositionVariance)],
   ];
 
   const cashFlowRows: Row[] = [
@@ -3226,6 +3245,7 @@ export interface DeliveryReadinessCheck {
   id:
     | "trialBalance"
     | "financialPosition"
+    | "equityChanges"
     | "classification"
     | "cashFlow"
     | "disclosures"
@@ -3272,6 +3292,7 @@ export function deliveryReadinessReport(
 ): DeliveryReadiness {
   const trialBalance = trialBalanceTotals(accounts);
   const position = balanceSheet(accounts);
+  const equityChanges = equityChangesStatement(accounts);
   const mapping = classificationReviewSummary(accounts);
   const cashFlow = cashFlowStatement(accounts, cashFlowAdjustments);
   const requiredDisclosures = noteDisclosureRequirements(accounts);
@@ -3323,6 +3344,23 @@ export function deliveryReadinessReport(
             ]
               .filter(Boolean)
               .join("؛ "),
+    },
+    {
+      id: "equityChanges",
+      label: "مطابقة التغيرات في حقوق الملكية",
+      ready: equityChanges.balanced,
+      detail: equityChanges.balanced
+        ? "أول المدة مطابق للمقارن وآخر المدة مطابق للمركز المالي"
+        : [
+            !equityChanges.openingReconciled
+              ? `فرق أول المدة عن نهاية المقارنة ${fmt(equityChanges.openingPriorVariance)} ر.س`
+              : "",
+            !equityChanges.closingReconciled
+              ? `فرق آخر المدة عن المركز المالي ${fmt(equityChanges.closingPositionVariance)} ر.س`
+              : "",
+          ]
+            .filter(Boolean)
+            .join("؛ "),
     },
     {
       id: "classification",
@@ -3414,6 +3452,27 @@ export function clientMissingRequirements(
       item: "فرق قائمة المركز المالي — الفترة المقارنة",
       detail: `الفرق المقارن ${fmt(position.priorVariance)} ر.س`,
       requiredAction: "راجع تصنيف الأصول والالتزامات وحقوق الملكية وصافي نتيجة الفترة المقارنة",
+      responsibleParty: "فريق الإعداد",
+    });
+
+  const equityChanges = equityChangesStatement(accounts);
+  if (!equityChanges.openingReconciled)
+    requirements.push({
+      id: "equity-opening-reconciliation",
+      area: "القوائم المالية",
+      item: "مطابقة رصيد أول المدة لحقوق الملكية",
+      detail: `رصيد أول المدة ${fmt(equityChanges.totalOpening)} ر.س مقابل نهاية الفترة المقارنة ${fmt(equityChanges.priorPeriodClosing)} ر.س؛ الفرق ${fmt(equityChanges.openingPriorVariance)} ر.س`,
+      requiredAction:
+        "أدخل أرصدة أول المدة الصحيحة وراجع توزيعات الأرباح أو الترحيلات الافتتاحية إن وجدت",
+      responsibleParty: "العميل / فريق الإعداد",
+    });
+  if (!equityChanges.closingReconciled)
+    requirements.push({
+      id: "equity-closing-reconciliation",
+      area: "القوائم المالية",
+      item: "مطابقة آخر المدة لحقوق الملكية",
+      detail: `إجمالي قائمة التغيرات ${fmt(equityChanges.totalClosing)} ر.س مقابل المركز المالي ${fmt(equityChanges.currentFinancialPosition)} ر.س؛ الفرق ${fmt(equityChanges.closingPositionVariance)} ر.س`,
+      requiredAction: "راجع حركات حقوق الملكية وصافي نتيجة الفترة وربطها بالمركز المالي",
       responsibleParty: "فريق الإعداد",
     });
 

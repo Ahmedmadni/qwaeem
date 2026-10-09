@@ -2599,7 +2599,10 @@ function BalanceTab({ bs }: { bs: ReturnType<typeof balanceSheet> }) {
 
 function EquityChangesTab({ statement }: { statement: ReturnType<typeof equityChangesStatement> }) {
   return (
-    <Card title="قائمة التغيرات في حقوق الملكية" badge="متصالحة مع المركز المالي">
+    <Card
+      title="قائمة التغيرات في حقوق الملكية"
+      badge={statement.balanced ? "متصالحة مع المقارن والمركز المالي" : "تحتاج مطابقة"}
+    >
       <div className="overflow-x-auto">
         <table className="w-full min-w-[680px] border-collapse text-sm">
           <thead>
@@ -2639,6 +2642,34 @@ function EquityChangesTab({ statement }: { statement: ReturnType<typeof equityCh
             </tr>
           </tbody>
         </table>
+      </div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <div
+          className={`rounded-xl px-3 py-2 text-xs font-bold ${
+            statement.openingReconciled
+              ? "bg-emerald-50 text-emerald-800"
+              : "bg-red-50 text-red-800"
+          }`}
+        >
+          <p>مطابقة أول المدة مع نهاية الفترة المقارنة</p>
+          <p dir="ltr" className="mt-1 font-mono">
+            {fmt(statement.totalOpening)} − {fmt(statement.priorPeriodClosing)} ={" "}
+            {fmt(statement.openingPriorVariance)}
+          </p>
+        </div>
+        <div
+          className={`rounded-xl px-3 py-2 text-xs font-bold ${
+            statement.closingReconciled
+              ? "bg-emerald-50 text-emerald-800"
+              : "bg-red-50 text-red-800"
+          }`}
+        >
+          <p>مطابقة آخر المدة مع المركز المالي الحالي</p>
+          <p dir="ltr" className="mt-1 font-mono">
+            {fmt(statement.totalClosing)} − {fmt(statement.currentFinancialPosition)} ={" "}
+            {fmt(statement.closingPositionVariance)}
+          </p>
+        </div>
       </div>
     </Card>
   );
