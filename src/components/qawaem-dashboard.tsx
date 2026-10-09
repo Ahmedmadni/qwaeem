@@ -631,8 +631,11 @@ export function QawaemDashboard() {
       setMsg({ kind: "err", text: (error as Error).message });
       return false;
     }
-    if (!tb.balanced || !bs.balanced) {
-      setMsg({ kind: "err", text: "أصلح فرق ميزان المراجعة والمركز المالي قبل التصدير" });
+    if (!tb.balanced || !tb.priorBalanced || !bs.balanced || !bs.priorBalanced) {
+      setMsg({
+        kind: "err",
+        text: "أصلح فروق ميزان المراجعة والمركز المالي للفترتين الحالية والمقارنة قبل التصدير",
+      });
       return false;
     }
     if (reportApproval.status === "final" && !deliveryReadiness.readyForFinal) {
@@ -962,8 +965,12 @@ export function QawaemDashboard() {
         <StatusBanner
           balanced={tb.balanced}
           variance={tb.variance}
+          priorBalanced={tb.priorBalanced}
+          priorVariance={tb.priorVariance}
           bsBalanced={bs.balanced}
           bsVariance={bs.variance}
+          bsPriorBalanced={bs.priorBalanced}
+          bsPriorVariance={bs.priorVariance}
         />
 
         <nav className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/70 bg-white/60 p-2 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:grid-cols-3 lg:grid-cols-6">
@@ -1425,15 +1432,23 @@ function DeliveryReadinessPanel({
 function StatusBanner({
   balanced,
   variance,
+  priorBalanced,
+  priorVariance,
   bsBalanced,
   bsVariance,
+  bsPriorBalanced,
+  bsPriorVariance,
 }: {
   balanced: boolean;
   variance: number;
+  priorBalanced: boolean;
+  priorVariance: number;
   bsBalanced: boolean;
   bsVariance: number;
+  bsPriorBalanced: boolean;
+  bsPriorVariance: number;
 }) {
-  const ok = balanced && bsBalanced;
+  const ok = balanced && priorBalanced && bsBalanced && bsPriorBalanced;
   const cls = ok
     ? "border-emerald-300/60 bg-gradient-to-l from-emerald-50/80 to-teal-50/70 text-emerald-800"
     : "border-red-300/60 bg-gradient-to-l from-red-50/80 to-rose-50/60 text-red-800";
@@ -1449,17 +1464,25 @@ function StatusBanner({
       <div className="min-w-0">
         <p className="text-sm font-bold">
           {ok
-            ? "ميزان المراجعة والمركز المالي متوازنان"
+            ? "ميزانا المراجعة والمركز المالي متوازنان للفترتين"
             : !balanced
-              ? "ميزان المراجعة غير متوازن"
-              : "قائمة المركز المالي غير متوازنة"}
+              ? "ميزان المراجعة الحالي غير متوازن"
+              : !priorBalanced
+                ? "ميزان المراجعة المقارن غير متوازن"
+                : !bsBalanced
+                  ? "قائمة المركز المالي الحالية غير متوازنة"
+                  : "قائمة المركز المالي المقارنة غير متوازنة"}
         </p>
         <p className="truncate text-xs font-medium opacity-80">
           {ok
-            ? "مجموع المدين = مجموع الدائن · الأصول = الالتزامات + حقوق الملكية"
+            ? "الحالية والمقارنة: المدين = الدائن · الأصول = الالتزامات + حقوق الملكية"
             : !balanced
-              ? `الفرق بين المدين والدائن: ${fmt(variance)} ر.س`
-              : `فرق المركز المالي: ${fmt(bsVariance)} ر.س`}
+              ? `فرق ميزان المراجعة الحالي: ${fmt(variance)} ر.س`
+              : !priorBalanced
+                ? `فرق ميزان المراجعة المقارن: ${fmt(priorVariance)} ر.س`
+                : !bsBalanced
+                  ? `فرق المركز المالي الحالي: ${fmt(bsVariance)} ر.س`
+                  : `فرق المركز المالي المقارن: ${fmt(bsPriorVariance)} ر.س`}
         </p>
       </div>
     </div>
@@ -2116,8 +2139,12 @@ function TrialBalanceTab({
             <span dir="ltr" className="text-left font-mono tabular-nums">
               {fmt(totals.totalCredit)}
             </span>
-            <span />
-            <span />
+            <span dir="ltr" className="text-left font-mono tabular-nums">
+              {fmt(totals.totalPriorDebit)}
+            </span>
+            <span dir="ltr" className="text-left font-mono tabular-nums">
+              {fmt(totals.totalPriorCredit)}
+            </span>
             <span />
             <span />
             <span />
@@ -2127,14 +2154,18 @@ function TrialBalanceTab({
 
       <div
         className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-semibold ${
-          totals.balanced ? "bg-good/10 text-good" : "bg-bad/10 text-bad"
+          totals.balanced && totals.priorBalanced ? "bg-good/10 text-good" : "bg-bad/10 text-bad"
         }`}
       >
         <span>
-          {totals.balanced ? "الميزان متوازن: مجموع المدين = مجموع الدائن" : "الميزان غير متوازن"}
+          {totals.balanced && totals.priorBalanced
+            ? "ميزانا الفترة الحالية والمقارنة متوازنان"
+            : !totals.balanced
+              ? "ميزان الفترة الحالية غير متوازن"
+              : "ميزان الفترة المقارنة غير متوازن"}
         </span>
         <span dir="ltr" className="font-mono tabular-nums">
-          الفرق {fmt(totals.variance)}
+          فرق الحالي {fmt(totals.variance)} · فرق المقارن {fmt(totals.priorVariance)}
         </span>
       </div>
 
