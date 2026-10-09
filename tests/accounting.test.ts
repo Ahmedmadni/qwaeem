@@ -107,12 +107,80 @@ test("example trial balance reconciles through income and financial position", (
   const position = balanceSheet(DEFAULT_ACCOUNTS);
   assert.equal(tb.totalDebit, 1_484_000);
   assert.equal(tb.totalCredit, 1_484_000);
+  assert.equal(tb.priorBalanced, true);
   assert.equal(income.totalZakat, 18_000);
   assert.equal(income.netIncome, 6_000);
   assert.equal(position.totalAssets, 826_000);
   assert.equal(position.totalLiabilities, 418_000);
   assert.equal(position.totalEquity, 408_000);
   assert.equal(position.variance, 0);
+  assert.equal(position.priorBalanced, true);
+});
+
+test("comparative profit rolls into comparative equity and reconciles the financial position", () => {
+  const selectedIds = {
+    asset: DEFAULT_ACCOUNTS.find((account) => account.type === "currentAsset")!.id,
+    liability: DEFAULT_ACCOUNTS.find((account) => account.type === "currentLiability")!.id,
+    equity: DEFAULT_ACCOUNTS.find((account) => account.type === "equity")!.id,
+    revenue: DEFAULT_ACCOUNTS.find((account) => account.type === "revenue")!.id,
+    expense: DEFAULT_ACCOUNTS.find((account) => account.type === "cogs")!.id,
+  };
+  const accounts = DEFAULT_ACCOUNTS.map((account) => ({
+    ...account,
+    debit: "0.00",
+    credit: "0.00",
+    priorDebit:
+      account.id === selectedIds.asset
+        ? "100.00"
+        : account.id === selectedIds.expense
+          ? "20.00"
+          : "0.00",
+    priorCredit:
+      account.id === selectedIds.liability
+        ? "60.00"
+        : account.id === selectedIds.equity
+          ? "10.00"
+          : account.id === selectedIds.revenue
+            ? "50.00"
+            : "0.00",
+  }));
+
+  const trialBalance = trialBalanceTotals(accounts);
+  const position = balanceSheet(accounts);
+  assert.equal(trialBalance.totalPriorDebit, 120);
+  assert.equal(trialBalance.totalPriorCredit, 120);
+  assert.equal(trialBalance.priorBalanced, true);
+  assert.equal(position.priorNetIncome, 30);
+  assert.equal(position.priorTotalAssets, 100);
+  assert.equal(position.priorTotalLiabilities, 60);
+  assert.equal(position.priorTotalEquity, 40);
+  assert.equal(position.priorVariance, 0);
+  assert.equal(position.priorBalanced, true);
+});
+
+test("comparative imbalances block delivery and appear in client requirements", () => {
+  const firstId = DEFAULT_ACCOUNTS[0]!.id;
+  const accounts = DEFAULT_ACCOUNTS.map((account) => ({
+    ...account,
+    debit: "0.00",
+    credit: "0.00",
+    priorDebit: account.id === firstId ? "25.00" : "0.00",
+    priorCredit: "0.00",
+  }));
+
+  const totals = trialBalanceTotals(accounts);
+  assert.equal(totals.balanced, true);
+  assert.equal(totals.priorBalanced, false);
+  assert.equal(totals.priorVariance, 25);
+  const readiness = deliveryReadinessReport(accounts);
+  assert.equal(readiness.checks.find((check) => check.id === "trialBalance")?.ready, false);
+  assert.match(
+    readiness.checks.find((check) => check.id === "trialBalance")?.detail ?? "",
+    /الفترة المقارنة/,
+  );
+  const requirements = clientMissingRequirements(accounts);
+  assert.ok(requirements.some((item) => item.id === "trial-balance-prior"));
+  assert.ok(requirements.some((item) => item.id === "financial-position-prior"));
 });
 
 test("statement export restores every taxonomy account with zero balances only", () => {

@@ -1157,13 +1157,35 @@ export interface TrialBalanceTotals {
   totalCredit: number;
   variance: number;
   balanced: boolean;
+  totalPriorDebit: number;
+  totalPriorCredit: number;
+  priorVariance: number;
+  priorBalanced: boolean;
 }
 
 export function trialBalanceTotals(accounts: Account[]): TrialBalanceTotals {
   const totalDebit = accounts.reduce((s, a) => s + parseAmount(a.debit), 0);
   const totalCredit = accounts.reduce((s, a) => s + parseAmount(a.credit), 0);
   const variance = totalDebit - totalCredit;
-  return { totalDebit, totalCredit, variance, balanced: isZero(variance) };
+  const totalPriorDebit = accounts.reduce(
+    (sum, account) => sum + parseAmount(account.priorDebit ?? "0.00"),
+    0,
+  );
+  const totalPriorCredit = accounts.reduce(
+    (sum, account) => sum + parseAmount(account.priorCredit ?? "0.00"),
+    0,
+  );
+  const priorVariance = totalPriorDebit - totalPriorCredit;
+  return {
+    totalDebit,
+    totalCredit,
+    variance,
+    balanced: isZero(variance),
+    totalPriorDebit,
+    totalPriorCredit,
+    priorVariance,
+    priorBalanced: isZero(priorVariance),
+  };
 }
 
 export interface StatementLine {
@@ -1277,12 +1299,30 @@ export interface BalanceSheet {
   totalEquity: number;
   variance: number;
   balanced: boolean;
+  priorNetIncome: number;
+  priorTotalAssets: number;
+  priorTotalLiabilities: number;
+  priorTotalEquity: number;
+  priorVariance: number;
+  priorBalanced: boolean;
 }
 
 export const RETAINED_PATTERN = /(الأرباح المبقاة|أرباح مبقاة|retained)/i;
 
 export function balanceSheet(accounts: Account[]): BalanceSheet {
-  const { netIncome } = incomeStatement(accounts);
+  const income = incomeStatement(accounts);
+  const { netIncome } = income;
+  const priorTotal = (lines: StatementLine[]) =>
+    lines.reduce((total, line) => total + line.priorAmount, 0);
+  const priorNetIncome =
+    priorTotal(income.revenues) -
+    priorTotal([
+      ...income.cogs,
+      ...income.selling,
+      ...income.admin,
+      ...income.other,
+      ...income.zakat,
+    ]);
   const assets = [...linesOf(accounts, "currentAsset"), ...linesOf(accounts, "nonCurrentAsset")];
   const liabilities = [
     ...linesOf(accounts, "currentLiability", true),
@@ -1298,7 +1338,7 @@ export function balanceSheet(accounts: Account[]): BalanceSheet {
         ? "صافي ربح (خسارة) الفترة — مرحّل من قائمة الدخل"
         : "الأرباح المبقاة — صافي ربح (خسارة) الفترة",
     amount: netIncome,
-    priorAmount: 0,
+    priorAmount: priorNetIncome,
     level1: "حقوق الملكية",
     level2: "نتيجة الفترة",
     noteClass: "equity" as const,
@@ -1310,6 +1350,10 @@ export function balanceSheet(accounts: Account[]): BalanceSheet {
   const totalLiabilities = sum(liabilities);
   const totalEquity = sum(equity);
   const variance = totalAssets - (totalLiabilities + totalEquity);
+  const priorTotalAssets = priorTotal(assets);
+  const priorTotalLiabilities = priorTotal(liabilities);
+  const priorTotalEquity = priorTotal(equity);
+  const priorVariance = priorTotalAssets - (priorTotalLiabilities + priorTotalEquity);
   return {
     assets,
     liabilities,
@@ -1320,6 +1364,12 @@ export function balanceSheet(accounts: Account[]): BalanceSheet {
     totalEquity,
     variance,
     balanced: isZero(variance),
+    priorNetIncome,
+    priorTotalAssets,
+    priorTotalLiabilities,
+    priorTotalEquity,
+    priorVariance,
+    priorBalanced: isZero(priorVariance),
   };
 }
 
@@ -2258,12 +2308,32 @@ export function exportWorkbook(
       "",
       r2(tb.totalDebit),
       r2(tb.totalCredit),
+      r2(tb.totalPriorDebit),
+      r2(tb.totalPriorCredit),
       "",
+      "",
+    ],
+    [
+      "",
+      "الفرق",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      r2(tb.variance),
+      "",
+      r2(tb.priorVariance),
       "",
       "",
       "",
     ],
-    ["", "الفرق", "", "", "", "", "", "", "", "", "", "", "", r2(tb.variance), "", "", "", "", ""],
   ];
 
   const mappingSummary = classificationReviewSummary(accounts);
@@ -2411,20 +2481,20 @@ export function exportWorkbook(
     ["البند", "إيضاح", "الفترة الحالية (ر.س)", "الفترة المقارنة (ر.س)"],
     ["الأصول", ""],
     ...bs.assets.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
-    ["إجمالي الأصول", "", r2(bs.totalAssets), r2(prior(bs.assets))],
+    ["إجمالي الأصول", "", r2(bs.totalAssets), r2(bs.priorTotalAssets)],
     ["الالتزامات", ""],
     ...bs.liabilities.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
-    ["إجمالي الالتزامات", "", r2(bs.totalLiabilities), r2(prior(bs.liabilities))],
+    ["إجمالي الالتزامات", "", r2(bs.totalLiabilities), r2(bs.priorTotalLiabilities)],
     ["حقوق الملكية", ""],
     ...bs.equity.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
-    ["إجمالي حقوق الملكية", "", r2(bs.totalEquity), r2(prior(bs.equity))],
+    ["إجمالي حقوق الملكية", "", r2(bs.totalEquity), r2(bs.priorTotalEquity)],
     [
       "إجمالي الالتزامات وحقوق الملكية",
       "",
       r2(bs.totalLiabilities + bs.totalEquity),
-      r2(prior([...bs.liabilities, ...bs.equity])),
+      r2(bs.priorTotalLiabilities + bs.priorTotalEquity),
     ],
-    ["الفرق", "", r2(bs.variance)],
+    ["الفرق", "", r2(bs.variance), r2(bs.priorVariance)],
   ];
 
   const equityRows: Row[] = [
@@ -3225,14 +3295,34 @@ export function deliveryReadinessReport(
     {
       id: "trialBalance",
       label: "اتزان ميزان المراجعة",
-      ready: trialBalance.balanced,
-      detail: trialBalance.balanced ? "متزن" : `فرق ${fmt(trialBalance.variance)} ر.س`,
+      ready: trialBalance.balanced && trialBalance.priorBalanced,
+      detail:
+        trialBalance.balanced && trialBalance.priorBalanced
+          ? "الفترتان الحالية والمقارنة متزنتان"
+          : [
+              !trialBalance.balanced ? `فرق الفترة الحالية ${fmt(trialBalance.variance)} ر.س` : "",
+              !trialBalance.priorBalanced
+                ? `فرق الفترة المقارنة ${fmt(trialBalance.priorVariance)} ر.س`
+                : "",
+            ]
+              .filter(Boolean)
+              .join("؛ "),
     },
     {
       id: "financialPosition",
       label: "اتزان قائمة المركز المالي",
-      ready: position.balanced,
-      detail: position.balanced ? "متزنة" : `فرق ${fmt(position.variance)} ر.س`,
+      ready: position.balanced && position.priorBalanced,
+      detail:
+        position.balanced && position.priorBalanced
+          ? "الفترتان الحالية والمقارنة متزنتان"
+          : [
+              !position.balanced ? `فرق الفترة الحالية ${fmt(position.variance)} ر.س` : "",
+              !position.priorBalanced
+                ? `فرق الفترة المقارنة ${fmt(position.priorVariance)} ر.س`
+                : "",
+            ]
+              .filter(Boolean)
+              .join("؛ "),
     },
     {
       id: "classification",
@@ -3297,6 +3387,15 @@ export function clientMissingRequirements(
       requiredAction: "راجع الأرصدة المدينة والدائنة وصحح الفرق قبل التصدير",
       responsibleParty: "فريق الإعداد",
     });
+  if (!trialBalance.priorBalanced)
+    requirements.push({
+      id: "trial-balance-prior",
+      area: "القوائم المالية",
+      item: "فرق ميزان المراجعة — الفترة المقارنة",
+      detail: `الفرق المقارن ${fmt(trialBalance.priorVariance)} ر.س`,
+      requiredAction: "راجع الأرصدة المدينة والدائنة المقارنة وصحح الفرق قبل التصدير",
+      responsibleParty: "فريق الإعداد",
+    });
 
   const position = balanceSheet(accounts);
   if (!position.balanced)
@@ -3306,6 +3405,15 @@ export function clientMissingRequirements(
       item: "فرق قائمة المركز المالي",
       detail: `الفرق الحالي ${fmt(position.variance)} ر.س`,
       requiredAction: "راجع تصنيف الأصول والالتزامات وحقوق الملكية وصافي نتيجة الفترة",
+      responsibleParty: "فريق الإعداد",
+    });
+  if (!position.priorBalanced)
+    requirements.push({
+      id: "financial-position-prior",
+      area: "القوائم المالية",
+      item: "فرق قائمة المركز المالي — الفترة المقارنة",
+      detail: `الفرق المقارن ${fmt(position.priorVariance)} ر.س`,
+      requiredAction: "راجع تصنيف الأصول والالتزامات وحقوق الملكية وصافي نتيجة الفترة المقارنة",
       responsibleParty: "فريق الإعداد",
     });
 
@@ -3823,6 +3931,11 @@ export function detectAnomalies(accounts: Account[]): string[] {
   const is = incomeStatement(accounts);
   const tb = trialBalanceTotals(accounts);
   if (!tb.balanced) out.push(`ميزان المراجعة غير متوازن بفرق ${fmt(tb.variance)} ر.س`);
+  if (!tb.priorBalanced)
+    out.push(`ميزان المراجعة المقارن غير متوازن بفرق ${fmt(tb.priorVariance)} ر.س`);
+  const position = balanceSheet(accounts);
+  if (!position.priorBalanced)
+    out.push(`المركز المالي المقارن غير متوازن بفرق ${fmt(position.priorVariance)} ر.س`);
   for (const a of accounts) {
     const d = parseAmount(a.debit);
     const c = parseAmount(a.credit);

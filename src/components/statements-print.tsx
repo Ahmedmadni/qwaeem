@@ -621,7 +621,17 @@ export const StatementsPrint = forwardRef<
               <td style={strongTd} />
               <td style={strongNum}>{fmt(tb.totalDebit)}</td>
               <td style={strongNum}>{fmt(tb.totalCredit)}</td>
+              <td style={strongNum}>{fmt(tb.totalPriorDebit)}</td>
+              <td style={strongNum}>{fmt(tb.totalPriorCredit)}</td>
+            </tr>
+            <tr>
+              <td style={strongTd} />
+              <td style={strongTd}>الفرق</td>
+              <td style={strongTd} />
+              <td style={strongTd} />
+              <td style={strongNum}>{fmt(tb.variance)}</td>
               <td style={strongNum} />
+              <td style={strongNum}>{fmt(tb.priorVariance)}</td>
               <td style={strongNum} />
             </tr>
           </tbody>
@@ -810,7 +820,7 @@ export const StatementsPrint = forwardRef<
             <ComparativeLine
               name="إجمالي الأصول"
               amount={position.totalAssets}
-              priorAmount={prior(position.assets)}
+              priorAmount={position.priorTotalAssets}
               strong
             />
             <tr>
@@ -830,7 +840,7 @@ export const StatementsPrint = forwardRef<
             <ComparativeLine
               name="إجمالي الالتزامات"
               amount={position.totalLiabilities}
-              priorAmount={prior(position.liabilities)}
+              priorAmount={position.priorTotalLiabilities}
               strong
             />
             <tr>
@@ -850,13 +860,19 @@ export const StatementsPrint = forwardRef<
             <ComparativeLine
               name="إجمالي حقوق الملكية"
               amount={position.totalEquity}
-              priorAmount={prior(position.equity)}
+              priorAmount={position.priorTotalEquity}
               strong
             />
             <ComparativeLine
               name="إجمالي الالتزامات وحقوق الملكية"
               amount={position.totalLiabilities + position.totalEquity}
-              priorAmount={prior([...position.liabilities, ...position.equity])}
+              priorAmount={position.priorTotalLiabilities + position.priorTotalEquity}
+              strong
+            />
+            <ComparativeLine
+              name="الفرق"
+              amount={position.variance}
+              priorAmount={position.priorVariance}
               strong
             />
           </tbody>
