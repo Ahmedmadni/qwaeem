@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ZakatArticlesGuide } from "@/components/zakat-articles-guide";
 import {
   ACCOUNT_TYPES,
   DEFAULT_ACCOUNTS,
