@@ -164,7 +164,7 @@ import {
   type ZakatWorkpaperRow,
 } from "@/lib/zakat-workpaper";
 
-type TabKey = "trial" | "income" | "balance" | "equity" | "cashflow" | "zakat" | "notes";
+type TabKey = "trial" | "income" | "balance" | "equity" | "cashflow" | "zakat" | "guide" | "notes";
 
 type TrialBalanceBulkAction =
   | { kind: "suggest" }
@@ -180,6 +180,7 @@ const TABS: { key: TabKey; label: string; sub: string }[] = [
   { key: "equity", label: "التغيرات في الملكية", sub: "أول المدة والحركة" },
   { key: "cashflow", label: "التدفقات النقدية", sub: "حالي ومقارن" },
   { key: "zakat", label: "ورقة الزكاة", sub: "حساب واعتماد" },
+  { key: "guide", label: "دليل المواد الزكوية", sub: "شرح ومقارنة" },
   { key: "notes", label: "الإيضاحات المتممة", sub: "مسودة آلية" },
 ];
 
@@ -973,7 +974,7 @@ export function QawaemDashboard() {
           bsPriorVariance={bs.priorVariance}
         />
 
-        <nav className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/70 bg-white/60 p-2 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:grid-cols-3 lg:grid-cols-6">
+        <nav className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/70 bg-white/60 p-2 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:grid-cols-4 lg:grid-cols-8">
           {TABS.map((t) => (
             <button
               key={t.key}
@@ -1044,6 +1045,7 @@ export function QawaemDashboard() {
             }}
           />
         )}
+        {tab === "guide" && <ZakatArticlesGuide />}
         {tab === "notes" && (
           <NotesTab
             accounts={accounts}
