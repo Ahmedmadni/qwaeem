@@ -47,6 +47,7 @@ import {
   equityEquivalentAssessment,
   equityTreatmentAssessment,
   receivableDeductionAssessment,
+  resolveZakatRuleSet,
   specialAssetDeductionAssessment,
   type ZakatCertification,
   type ZakatAuditItem,
@@ -347,6 +348,7 @@ export const StatementsPrint = forwardRef<
   const cashFlow = cashFlowStatement(exportAccounts, cashFlowAdjustments);
   const noteReferences = financialNoteReferenceMap(notes);
   const reportApprovalState = reportApprovalReadiness(reportApproval);
+  const zakatRuleSet = resolveZakatRuleSet(zakatProfile.ruleSetId);
   const allocatedAccounts = exportAccounts.filter((account) => account.allocations?.length);
   const packageSections = [
     "بيانات المنشأة",
@@ -1036,6 +1038,36 @@ export const StatementsPrint = forwardRef<
 
       <section className="print-page" data-print-section="zakat-workpaper" style={page}>
         <h2 style={h2}>الإقرار وورقة العمل الزكوية</h2>
+        <table style={table} data-testid="zakat-rule-set">
+          <tbody>
+            <tr>
+              <td style={strongTd}>إصدار قواعد الاحتساب</td>
+              <td style={td} colSpan={3}>
+                {zakatRuleSet.label}
+              </td>
+            </tr>
+            <tr>
+              <td style={strongTd}>المعرف المثبت</td>
+              <td style={td}>{zakatRuleSet.id}</td>
+              <td style={strongTd}>نطاق السريان</td>
+              <td style={td}>
+                من {zakatRuleSet.effectiveFrom} إلى {zakatRuleSet.effectiveTo ?? "مستمرة"}
+              </td>
+            </tr>
+            <tr>
+              <td style={strongTd}>قرار الإصدار</td>
+              <td style={td}>{zakatRuleSet.decision}</td>
+              <td style={strongTd}>قرار التعديل</td>
+              <td style={td}>{zakatRuleSet.amendmentDecision}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>آخر تحقق من المصدر الرسمي</td>
+              <td style={td}>{zakatRuleSet.verifiedAt}</td>
+              <td style={strongTd}>إصدار السجل</td>
+              <td style={td}>{zakatRuleSet.version}</td>
+            </tr>
+          </tbody>
+        </table>
         <table style={table}>
           <tbody>
             <tr>

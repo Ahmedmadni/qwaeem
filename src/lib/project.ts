@@ -29,6 +29,7 @@ import {
   DEFAULT_MERGER_DETAILS,
   DEFAULT_FILING_COMPLIANCE,
   DEFAULT_ZAKAT_CERTIFICATION,
+  ZAKAT_RULE_SETS,
   CONSOLIDATED_ELIMINATION_CATEGORIES,
   FINANCE_NON_ZAKAT_ASSET_FIELDS,
   FINANCE_SOURCE_FIELDS,
@@ -57,7 +58,7 @@ import {
 } from "./report-approval.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 27;
+  schemaVersion: 28;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -357,7 +358,7 @@ export function createProjectSnapshot(
   const normalizedReportApproval = normalizeReportApproval(reportApproval);
   validateReportApproval(normalizedReportApproval);
   return {
-    schemaVersion: 27,
+    schemaVersion: 28,
     company: { ...company },
     accounts: accounts.map((account) => {
       const normalized = normalizeAccountClassification({ ...account });
@@ -438,7 +439,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     !record(value) ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-      27,
+      27, 28,
     ].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
@@ -717,6 +718,11 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   );
   const sourceProfile: unknown =
     Number(value["schemaVersion"]) >= 3 ? value["zakatProfile"] : DEFAULT_ZAKAT_PROFILE;
+  if (
+    Number(value["schemaVersion"]) >= 28 &&
+    (!record(sourceProfile) || typeof sourceProfile["ruleSetId"] !== "string")
+  )
+    throw new Error("إصدار قواعد الزكاة في ملف المشروع غير صالح");
   const sourceFinanceActivity = record(sourceProfile) ? sourceProfile["financeActivity"] : null;
   const sourceEstimatedActivity = record(sourceProfile) ? sourceProfile["estimatedActivity"] : null;
   const sourceConsolidatedFiling = record(sourceProfile)
@@ -774,6 +780,8 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     : sourceProfile;
   if (
     !record(profile) ||
+    typeof profile["ruleSetId"] !== "string" ||
+    !Object.hasOwn(ZAKAT_RULE_SETS, profile["ruleSetId"]) ||
     !["accounts", "estimated"].includes(String(profile["method"])) ||
     !["standard", "finance"].includes(String(profile["activity"])) ||
     !["fullZakat", "mixed"].includes(String(profile["ownership"])) ||
