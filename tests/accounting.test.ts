@@ -63,6 +63,7 @@ import {
   DEFAULT_ZAKAT_PROFILE,
   CURRENT_ZAKAT_RULE_SET_ID,
   ZAKAT_RULE_SETS,
+  ZAKAT_ENGINE_VALIDATION_PROFILE,
   ZAKAT_RETURN_SECTION_LABELS,
   article60Calculation,
   article61Calculation,
@@ -84,6 +85,7 @@ import {
   receivableDeductionAssessment,
   specialAssetDeductionAssessment,
   zakatRate,
+  zakatEngineValidationReport,
   zakatReturnMappingReport,
   zakatScope,
   zakatWorkpaper,
@@ -345,12 +347,13 @@ test("delivery readiness consolidates all final-release checks", () => {
     DEFAULT_REPORT_APPROVAL,
   );
 
-  assert.equal(readiness.checks.length, 8);
+  assert.equal(readiness.checks.length, 9);
   assert.equal(readiness.readyForFinal, false);
   assert.equal(readiness.completed + readiness.pending, readiness.checks.length);
   assert.equal(readiness.checks.find((check) => check.id === "trialBalance")?.ready, true);
   assert.equal(readiness.checks.find((check) => check.id === "equityChanges")?.ready, false);
   assert.equal(readiness.checks.find((check) => check.id === "zakat")?.ready, false);
+  assert.equal(readiness.checks.find((check) => check.id === "zakatEngine")?.ready, true);
   assert.match(
     readiness.checks.find((check) => check.id === "zakat")?.detail ?? "",
     /اعتماد المختص الزكوي/,
@@ -1215,6 +1218,29 @@ test("return mapping covers every semantic portal section and preserves zero val
       report.counts.notApplicable,
     report.counts.total,
   );
+});
+
+test("golden zakat acceptance suite preserves statutory paths and halala results", () => {
+  const report = zakatEngineValidationReport();
+  assert.equal(report.profile, ZAKAT_ENGINE_VALIDATION_PROFILE);
+  assert.equal(report.profile.ruleSetId, CURRENT_ZAKAT_RULE_SET_ID);
+  assert.equal(report.scenarios.length, 7);
+  assert.equal(report.passed, true);
+  assert.equal(report.passedCount, 7);
+  assert.equal(report.failedCount, 0);
+  assert.deepEqual(
+    report.scenarios.map((scenario) => [scenario.id, scenario.actual.zakatDue]),
+    [
+      ["accounts-gregorian", 10_516.95],
+      ["accounts-hijri", 10_200],
+      ["mixed-ownership", 6_310.17],
+      ["estimated-minimum", 500],
+      ["finance-limit", 1_237.29],
+      ["short-estimated", null],
+      ["inapplicable-rule-set", null],
+    ],
+  );
+  assert.ok(report.scenarios.every((scenario) => scenario.differences.length === 0));
 });
 
 test("return mapping blocks an unapproved liability instead of exporting a false zero", () => {
