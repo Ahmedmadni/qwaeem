@@ -49,6 +49,7 @@ import {
   receivableDeductionAssessment,
   resolveZakatRuleSet,
   specialAssetDeductionAssessment,
+  zakatEngineValidationReport,
   type ZakatCertification,
   type ZakatAuditItem,
   type ZakatProfile,
@@ -349,6 +350,7 @@ export const StatementsPrint = forwardRef<
   const noteReferences = financialNoteReferenceMap(notes);
   const reportApprovalState = reportApprovalReadiness(reportApproval);
   const zakatRuleSet = resolveZakatRuleSet(zakatProfile.ruleSetId);
+  const zakatEngineValidation = zakatEngineValidationReport();
   const allocatedAccounts = exportAccounts.filter((account) => account.allocations?.length);
   const packageSections = [
     "بيانات المنشأة",
@@ -1066,6 +1068,43 @@ export const StatementsPrint = forwardRef<
               <td style={strongTd}>إصدار السجل</td>
               <td style={td}>{zakatRuleSet.version}</td>
             </tr>
+          </tbody>
+        </table>
+        <table style={table} data-testid="zakat-engine-validation">
+          <thead>
+            <tr>
+              <th style={th} colSpan={4}>
+                سجل تحقق محرك الاحتساب — {zakatEngineValidation.profile.id}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style={strongTd}>الحالة</td>
+              <td style={td}>
+                {zakatEngineValidation.passed ? "جميع الحالات ناجحة" : "توجد حالات فاشلة"}
+              </td>
+              <td style={strongTd}>آخر تحقق</td>
+              <td style={td}>{zakatEngineValidation.profile.verifiedAt}</td>
+            </tr>
+            <tr>
+              <td style={strongTd}>إصدار القواعد</td>
+              <td style={td}>{zakatEngineValidation.profile.ruleSetId}</td>
+              <td style={strongTd}>نتيجة الحالات</td>
+              <td style={td}>
+                {zakatEngineValidation.passedCount}/{zakatEngineValidation.scenarios.length} ناجحة
+              </td>
+            </tr>
+            {zakatEngineValidation.scenarios.map((scenario) => (
+              <tr key={scenario.id}>
+                <td style={td}>{scenario.label}</td>
+                <td style={td}>{scenario.articles}</td>
+                <td style={num}>
+                  {scenario.actual.zakatDue === null ? "غير مستحقة" : fmt(scenario.actual.zakatDue)}
+                </td>
+                <td style={td}>{scenario.passed ? "ناجحة" : scenario.differences.join("؛ ")}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
         <table style={table}>

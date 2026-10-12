@@ -15,11 +15,11 @@ test("واجهة عربية ومطابقة الإقرار تعرض الحقول 
     page.getByRole("heading", { name: /القوائم المالية والإقرار الزكوي/ }),
   ).toBeVisible();
   const readinessToggle = page.getByTestId("delivery-readiness-toggle");
-  await expect(readinessToggle).toContainText(/\d\/8/);
+  await expect(readinessToggle).toContainText(/\d\/9/);
   await readinessToggle.click();
   const readinessPanel = page.getByTestId("delivery-readiness-panel");
   await expect(readinessPanel).toBeVisible();
-  await expect(readinessPanel.locator("[data-readiness-check]")).toHaveCount(8);
+  await expect(readinessPanel.locator("[data-readiness-check]")).toHaveCount(9);
   const requirementsDownload = page.waitForEvent("download");
   await readinessPanel.getByTestId("export-missing-requirements").click();
   const requirementsFile = await requirementsDownload;
@@ -117,6 +117,8 @@ test("تصدير Word ينتج DOCX كاملاً بفواصل صفحات وبن�
   expect(documentXml).toContain("الإقرار وورقة العمل الزكوية");
   expect(documentXml).toContain("zatca-zakat-1445-amended-1248-v1");
   expect(documentXml).toContain("قرار وزير المالية رقم (1248)");
+  expect(documentXml).toContain("qwaeem-zakat-golden-v1");
+  expect(documentXml).toContain("7/7 ناجحة");
   expect(documentXml).toContain("إيضاح (1)");
   expect(documentXml).toContain("0.00");
   expect(documentXml.match(/w:br w:type="page"/g)?.length).toBe(11);
@@ -136,9 +138,11 @@ test("تصدير Excel يربط بنود القوائم بأرقام الإيض�
   const incomeSheet = workbook.Sheets["قائمة الدخل"];
   const notesSheet = workbook.Sheets["الإيضاحات المتممة"];
   const returnMappingSheet = workbook.Sheets["مطابقة الإقرار"];
+  const engineValidationSheet = workbook.Sheets["تحقق محرك الزكاة"];
   expect(incomeSheet).toBeDefined();
   expect(notesSheet).toBeDefined();
   expect(returnMappingSheet).toBeDefined();
+  expect(engineValidationSheet).toBeDefined();
   expect(workbook.Sheets["اعتماد الحزمة"]).toBeDefined();
   expect(workbook.Sheets["فهرس الحزمة"]).toBeDefined();
   expect(workbook.Sheets["جاهزية التسليم"]).toBeDefined();
@@ -167,6 +171,17 @@ test("تصدير Excel يربط بنود القوائم بأرقام الإيض�
       (row) => row[0] === "معرف مجموعة القواعد" && row[1] === "zatca-zakat-1445-amended-1248-v1",
     ),
   ).toBe(true);
+
+  const engineValidationRows = XLSX.utils.sheet_to_json<(string | number)[]>(
+    engineValidationSheet!,
+    { header: 1, raw: true },
+  );
+  expect(
+    engineValidationRows.some(
+      (row) => row[0] === "معرف الحزمة" && row[1] === "qwaeem-zakat-golden-v1",
+    ),
+  ).toBe(true);
+  expect(engineValidationRows.filter((row) => row[10] === "ناجحة").length).toBe(7);
 });
 
 test("النسخة النهائية تتطلب اعتماداً كاملاً وجاهزية شاملة", async ({ page }) => {

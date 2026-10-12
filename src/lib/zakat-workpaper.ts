@@ -3007,6 +3007,334 @@ export function zakatWorkpaper(
   };
 }
 
+export type ZakatGoldenScenarioId =
+  | "accounts-gregorian"
+  | "accounts-hijri"
+  | "mixed-ownership"
+  | "estimated-minimum"
+  | "finance-limit"
+  | "short-estimated"
+  | "inapplicable-rule-set";
+
+export interface ZakatGoldenScenarioDefinition {
+  id: ZakatGoldenScenarioId;
+  label: string;
+  articles: string;
+  inputSummary: string;
+  expected: {
+    calculationMode: "standard" | "finance" | "estimated";
+    preliminaryBase: number;
+    zakatDue: number | null;
+    rate: number;
+    scopeSupported: boolean;
+    issueIncludes?: string;
+  };
+}
+
+export const ZAKAT_ENGINE_VALIDATION_PROFILE = {
+  id: "qwaeem-zakat-golden-v1",
+  version: "1.0.0",
+  label: "حزمة حالات القبول الذهبية لمحرك الزكاة",
+  ruleSetId: CURRENT_ZAKAT_RULE_SET_ID,
+  verifiedAt: "2026-10-13",
+  precision: "الريال والهللة؛ المقارنة المالية على مستوى الهللة",
+  scenarios: [
+    {
+      id: "accounts-gregorian",
+      label: "مكلف حسابات — سنة ميلادية كاملة",
+      articles: "15، 23، 26–28",
+      inputSummary: "وعاء 408,000 ريال، ملكية زكوية كاملة، 365 يوماً",
+      expected: {
+        calculationMode: "standard",
+        preliminaryBase: 408_000,
+        zakatDue: 10_516.95,
+        rate: (0.025 / 354) * 365,
+        scopeSupported: true,
+      },
+    },
+    {
+      id: "accounts-hijri",
+      label: "مكلف حسابات — سنة هجرية",
+      articles: "15، 23، 26–28",
+      inputSummary: "وعاء 408,000 ريال، ملكية زكوية كاملة، معدل ثابت 2.5%",
+      expected: {
+        calculationMode: "standard",
+        preliminaryBase: 408_000,
+        zakatDue: 10_200,
+        rate: 0.025,
+        scopeSupported: true,
+      },
+    },
+    {
+      id: "mixed-ownership",
+      label: "ملكية مختلطة — حصة زكوية 60%",
+      articles: "6، 15، 70",
+      inputSummary: "وعاء 408,000 ريال، 60% زكوي و40% ضريبة دخل",
+      expected: {
+        calculationMode: "standard",
+        preliminaryBase: 408_000,
+        zakatDue: 6_310.17,
+        rate: (0.025 / 354) * 365,
+        scopeSupported: true,
+      },
+    },
+    {
+      id: "estimated-minimum",
+      label: "مكلف تقديري — الحد الأدنى للزكاة",
+      articles: "82–91",
+      inputSummary: "مبيعات 10,000 ريال، وعاء تقديري 2,750 ريال",
+      expected: {
+        calculationMode: "estimated",
+        preliminaryBase: 2_750,
+        zakatDue: 500,
+        rate: 0.025,
+        scopeSupported: true,
+      },
+    },
+    {
+      id: "finance-limit",
+      label: "نشاط تمويل — تطبيق حدود صافي الربح",
+      articles: "67–72",
+      inputSummary: "مصادر أموال 510,000 ريال وأصول زكوية 204,000 ريال",
+      expected: {
+        calculationMode: "finance",
+        preliminaryBase: 48_000,
+        zakatDue: 1_237.29,
+        rate: (0.025 / 354) * 365,
+        scopeSupported: true,
+      },
+    },
+    {
+      id: "short-estimated",
+      label: "مكلف تقديري — فترة أولى قصيرة",
+      articles: "85",
+      inputSummary: "فترة أولى من 1 يناير إلى 31 مارس ومبيعات 100,000 ريال",
+      expected: {
+        calculationMode: "estimated",
+        preliminaryBase: 27_500,
+        zakatDue: null,
+        rate: 0,
+        scopeSupported: false,
+      },
+    },
+    {
+      id: "inapplicable-rule-set",
+      label: "فترة خارج نطاق إصدار القواعد",
+      articles: "حوكمة الإصدار",
+      inputSummary: "فترة تبدأ في 2023 باستخدام إصدار نافذ من 2024",
+      expected: {
+        calculationMode: "standard",
+        preliminaryBase: 408_000,
+        zakatDue: null,
+        rate: (0.025 / 354) * 365,
+        scopeSupported: true,
+        issueIncludes: "غير ساري",
+      },
+    },
+  ] satisfies ZakatGoldenScenarioDefinition[],
+} as const;
+
+const GOLDEN_COMPANY: CompanyProfile = {
+  name: "منشأة تحقق افتراضية",
+  crNumber: "GOLDEN-CASE",
+  vatNumber: "",
+  fiscalYear: "2025",
+  periodStart: "2025-01-01",
+  periodEnd: "2025-12-31",
+  logo: "",
+};
+
+const GOLDEN_ACCOUNTS: Account[] = [
+  {
+    id: "golden-cash",
+    code: "111020",
+    name: "النقدية وما في حكمها",
+    type: "currentAsset",
+    debit: "408,000.00",
+    credit: "0.00",
+    statementClass: "bankBalances",
+    zakatClass: "cash",
+  },
+  {
+    id: "golden-capital",
+    code: "311010",
+    name: "رأس المال والأرصدة المتراكمة",
+    type: "equity",
+    debit: "0.00",
+    credit: "402,000.00",
+    statementClass: "capital",
+    zakatClass: "capital",
+  },
+  {
+    id: "golden-revenue",
+    code: "411010",
+    name: "إيرادات النشاط",
+    type: "revenue",
+    debit: "0.00",
+    credit: "100,000.00",
+    statementClass: "goodsRevenue",
+    zakatClass: "salesRevenue",
+  },
+  {
+    id: "golden-expense",
+    code: "629990",
+    name: "مصروفات النشاط",
+    type: "admin",
+    debit: "94,000.00",
+    credit: "0.00",
+    statementClass: "otherAdministrativeExpenses",
+    zakatClass: "adminExpense",
+  },
+];
+
+const GOLDEN_CERTIFICATION: ZakatCertification = {
+  reviewerName: "محرك التحقق الآلي",
+  reviewedAt: ZAKAT_ENGINE_VALIDATION_PROFILE.verifiedAt,
+  financialStatementsApproved: true,
+  workpaperComplete: true,
+  profitAdjustmentsReviewed: true,
+  deductionConditionsVerified: true,
+  liabilityClassificationVerified: true,
+  relatedPartiesReviewed: true,
+};
+
+function goldenScenarioInput(id: ZakatGoldenScenarioId) {
+  const acceptedEstimatedActivity: EstimatedActivityDetails = {
+    ...DEFAULT_ESTIMATED_ACTIVITY,
+    sourceDataReviewed: true,
+    capitalVerified: true,
+    authorityAdjustmentsReviewed: true,
+    evidence: "بيانات تحقق اصطناعية معتمدة",
+  };
+  let company = { ...GOLDEN_COMPANY };
+  let profile: ZakatProfile = { ...DEFAULT_ZAKAT_PROFILE };
+  if (id === "accounts-hijri") profile = { ...profile, yearBasis: "hijri" };
+  if (id === "mixed-ownership")
+    profile = {
+      ...profile,
+      ownership: "mixed",
+      zakatOwnershipPercent: "60.0000",
+      incomeTaxOwnershipPercent: "40.0000",
+      ownershipEvidence: "سجل ملكية حالة التحقق",
+      ownershipRegisterVerified: true,
+      indirectOwnershipReviewed: true,
+      listedMarketExceptionReviewed: true,
+    };
+  if (id === "estimated-minimum")
+    profile = {
+      ...profile,
+      method: "estimated",
+      estimatedActivity: { ...acceptedEstimatedActivity, vatTaxableSales: "10,000.00" },
+    };
+  if (id === "finance-limit")
+    profile = {
+      ...profile,
+      activity: "finance",
+      financeActivity: {
+        ...DEFAULT_FINANCE_ACTIVITY,
+        sources: { ...DEFAULT_FINANCE_ACTIVITY.sources, longTermFinancing: "102,000.00" },
+        nonZakatAssets: {
+          ...DEFAULT_FINANCE_ACTIVITY.nonZakatAssets,
+          fixedAndIntangibleAssets: "204,000.00",
+        },
+        auditedNetValuesConfirmed: true,
+        sourceEligibilityReviewed: true,
+        assetEligibilityReviewed: true,
+        evidence: "بيانات تحقق اصطناعية معتمدة",
+      },
+    };
+  if (id === "short-estimated") {
+    company = {
+      ...company,
+      fiscalYear: "2026",
+      periodStart: "2026-01-01",
+      periodEnd: "2026-03-31",
+    };
+    profile = {
+      ...profile,
+      method: "estimated",
+      periodKind: "first",
+      estimatedActivity: { ...acceptedEstimatedActivity, vatTaxableSales: "100,000.00" },
+    };
+  }
+  if (id === "inapplicable-rule-set")
+    company = {
+      ...company,
+      fiscalYear: "2023",
+      periodStart: "2023-01-01",
+      periodEnd: "2023-12-31",
+    };
+  return { company, profile };
+}
+
+export interface ZakatGoldenScenarioResult {
+  id: ZakatGoldenScenarioId;
+  label: string;
+  articles: string;
+  inputSummary: string;
+  expected: ZakatGoldenScenarioDefinition["expected"];
+  actual: ZakatGoldenScenarioDefinition["expected"];
+  passed: boolean;
+  differences: string[];
+}
+
+export function zakatEngineValidationReport() {
+  const scenarios: ZakatGoldenScenarioResult[] = ZAKAT_ENGINE_VALIDATION_PROFILE.scenarios.map(
+    (scenario) => {
+      const { company, profile } = goldenScenarioInput(scenario.id);
+      const paper = zakatWorkpaper(company, GOLDEN_ACCOUNTS, [], profile, GOLDEN_CERTIFICATION);
+      const actual: ZakatGoldenScenarioDefinition["expected"] = {
+        calculationMode: paper.calculationMode,
+        preliminaryBase: paper.baseLimits.preliminaryBase,
+        zakatDue: paper.zakatDue,
+        rate: paper.rate,
+        scopeSupported: paper.scope.supported,
+      };
+      if (
+        scenario.expected.issueIncludes &&
+        paper.issues.some((issue) => issue.includes(scenario.expected.issueIncludes ?? ""))
+      )
+        actual.issueIncludes = scenario.expected.issueIncludes;
+      const differences: string[] = [];
+      if (actual.calculationMode !== scenario.expected.calculationMode)
+        differences.push("مسار الاحتساب");
+      if (
+        Math.round(actual.preliminaryBase * 100) !==
+        Math.round(scenario.expected.preliminaryBase * 100)
+      )
+        differences.push("الوعاء الأولي");
+      if (
+        actual.zakatDue === null || scenario.expected.zakatDue === null
+          ? actual.zakatDue !== scenario.expected.zakatDue
+          : Math.round(actual.zakatDue * 100) !== Math.round(scenario.expected.zakatDue * 100)
+      )
+        differences.push("الزكاة المستحقة");
+      if (Math.abs(actual.rate - scenario.expected.rate) > 1e-12) differences.push("المعدل");
+      if (actual.scopeSupported !== scenario.expected.scopeSupported)
+        differences.push("نطاق الخضوع");
+      if (actual.issueIncludes !== scenario.expected.issueIncludes)
+        differences.push("رسالة الحوكمة");
+      return {
+        id: scenario.id,
+        label: scenario.label,
+        articles: scenario.articles,
+        inputSummary: scenario.inputSummary,
+        expected: scenario.expected,
+        actual,
+        passed: differences.length === 0,
+        differences,
+      };
+    },
+  );
+  return {
+    profile: ZAKAT_ENGINE_VALIDATION_PROFILE,
+    scenarios,
+    passed: scenarios.every((scenario) => scenario.passed),
+    passedCount: scenarios.filter((scenario) => scenario.passed).length,
+    failedCount: scenarios.filter((scenario) => !scenario.passed).length,
+  };
+}
+
 /**
  * ملف ربط دلالي بين مخرجات ورقة العمل وأقسام الإقرار في بوابة الهيئة.
  *

@@ -49,6 +49,7 @@ import {
   equityTreatmentAssessment,
   receivableDeductionAssessment,
   specialAssetDeductionAssessment,
+  zakatEngineValidationReport,
   zakatReturnMappingReport,
   zakatWorkpaper,
   type ZakatCertification,
@@ -2254,6 +2255,7 @@ export function exportWorkbook(
   const cashFlow = cashFlowStatement(accounts, cashFlowAdjustments);
   const zakatPaper = zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
   const zakatReturnMapping = zakatReturnMappingReport(company, accounts, zakatPaper);
+  const zakatEngineValidation = zakatEngineValidationReport();
   const prior = (lines: StatementLine[]) =>
     lines.reduce((total, line) => total + line.priorAmount, 0);
   const noteReferences = financialNoteReferenceMap(notes);
@@ -2805,6 +2807,48 @@ export function exportWorkbook(
     ]),
   ];
 
+  const engineValidationRows: Row[] = [
+    ...companyRows(company, "سجل تحقق محرك الزكاة"),
+    ["حزمة التحقق", zakatEngineValidation.profile.label],
+    ["معرف الحزمة", zakatEngineValidation.profile.id],
+    ["إصدار الحزمة", zakatEngineValidation.profile.version],
+    ["إصدار القواعد", zakatEngineValidation.profile.ruleSetId],
+    ["تاريخ آخر تحقق", zakatEngineValidation.profile.verifiedAt],
+    ["دقة المقارنة", zakatEngineValidation.profile.precision],
+    ["النتيجة", zakatEngineValidation.passed ? "جميع الحالات ناجحة" : "توجد حالات فاشلة"],
+    ["الحالات الناجحة", zakatEngineValidation.passedCount],
+    ["الحالات الفاشلة", zakatEngineValidation.failedCount],
+    [""],
+    [
+      "معرف الحالة",
+      "الحالة",
+      "المدخلات المرجعية",
+      "المواد",
+      "مسار الاحتساب",
+      "الوعاء المتوقع",
+      "الوعاء الفعلي",
+      "الزكاة المتوقعة",
+      "الزكاة الفعلية",
+      "المعدل الفعلي",
+      "النتيجة",
+      "الفروقات",
+    ],
+    ...zakatEngineValidation.scenarios.map((scenario) => [
+      scenario.id,
+      scenario.label,
+      scenario.inputSummary,
+      scenario.articles,
+      scenario.actual.calculationMode,
+      r2(scenario.expected.preliminaryBase),
+      r2(scenario.actual.preliminaryBase),
+      scenario.expected.zakatDue === null ? "غير مستحقة" : r2(scenario.expected.zakatDue),
+      scenario.actual.zakatDue === null ? "غير مستحقة" : r2(scenario.actual.zakatDue),
+      `${(scenario.actual.rate * 100).toFixed(6)}%`,
+      scenario.passed ? "ناجحة" : "فاشلة",
+      scenario.differences.join("؛ ") || "لا يوجد",
+    ]),
+  ];
+
   const financeRows: Row[] = [
     ...companyRows(company, "احتساب زكاة أنشطة التمويل — المواد 66–72"),
     ["مصادر الأموال", "المبلغ"],
@@ -3065,6 +3109,7 @@ export function exportWorkbook(
     "ورقة زكاة أولية",
     "تقرير التدقيق الزكوي",
     "مطابقة الإقرار",
+    "تحقق محرك الزكاة",
     ...(zakatProfile.method === "accounts" && zakatProfile.activity === "finance"
       ? ["احتساب أنشطة التمويل"]
       : []),
@@ -3128,6 +3173,11 @@ export function exportWorkbook(
     wb,
     sheetFrom(returnMappingRows, [34, 34, 50, 22, 42, 20, 12, 20, 22, 48, 70]),
     "مطابقة الإقرار",
+  );
+  XLSX.utils.book_append_sheet(
+    wb,
+    sheetFrom(engineValidationRows, [28, 38, 54, 18, 20, 18, 18, 18, 18, 18, 14, 34]),
+    "تحقق محرك الزكاة",
   );
   if (zakatProfile.method === "accounts" && zakatProfile.activity === "finance")
     XLSX.utils.book_append_sheet(wb, sheetFrom(financeRows, [72, 22]), "احتساب أنشطة التمويل");
@@ -3257,6 +3307,7 @@ export interface DeliveryReadinessCheck {
     | "cashFlow"
     | "disclosures"
     | "zakat"
+    | "zakatEngine"
     | "approval";
   label: string;
   ready: boolean;
@@ -3318,6 +3369,7 @@ export function deliveryReadinessReport(
     completedDisclosureClasses.has(item.noteClass),
   ).length;
   const approval = reportApprovalReadiness(reportApproval);
+  const engineValidation = zakatEngineValidationReport();
 
   const checks: DeliveryReadinessCheck[] = [
     {
@@ -3396,6 +3448,17 @@ export function deliveryReadinessReport(
       detail: zakatReadiness.ready
         ? "مكتملة ومعتمدة داخلياً"
         : zakatReadiness.missingApprovals?.join("؛ ") || "تحتاج استكمال الفحوص والاعتماد",
+    },
+    {
+      id: "zakatEngine",
+      label: "سلامة محرك الاحتساب الزكوي",
+      ready: engineValidation.passed,
+      detail: engineValidation.passed
+        ? `${engineValidation.passedCount} من ${engineValidation.scenarios.length} حالات قبول ذهبية ناجحة`
+        : `فشلت ${engineValidation.failedCount} حالة: ${engineValidation.scenarios
+            .filter((scenario) => !scenario.passed)
+            .map((scenario) => scenario.label)
+            .join("؛ ")}`,
     },
     {
       id: "approval",
