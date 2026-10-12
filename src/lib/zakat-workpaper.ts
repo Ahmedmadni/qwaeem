@@ -771,7 +771,68 @@ export const DEFAULT_FILING_COMPLIANCE: FilingComplianceDetails = {
   accuracyRepresentationConfirmed: false,
 };
 
+export interface ZakatRuleSet {
+  id: string;
+  version: string;
+  label: string;
+  regulation: string;
+  decision: string;
+  amendmentDecision: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  status: "active" | "superseded";
+  verifiedAt: string;
+  authorityUrl: string;
+  documentUrl: string;
+}
+
+/**
+ * سجل إصدارات قواعد الاحتساب المعتمدة داخل التطبيق.
+ *
+ * يثبت المعرّف داخل ملف المشروع ومخرجاته حتى لا تتغير نتيجة فترة محفوظة
+ * بصمت عند تحديث القواعد مستقبلاً. تاريخ التحقق أدناه هو تاريخ مراجعة المصدر
+ * الرسمي، وليس تاريخ إصدار اللائحة.
+ */
+export const ZAKAT_RULE_SETS = {
+  "zatca-zakat-1445-amended-1248-v1": {
+    id: "zatca-zakat-1445-amended-1248-v1",
+    version: "1445-1248-v1",
+    label: "اللائحة التنفيذية لجباية الزكاة 1445هـ — النص الموحد المعدل",
+    regulation: "اللائحة التنفيذية لجباية الزكاة الصادرة عام 1445هـ",
+    decision: "قرار وزير المالية رقم (1007) وتاريخ 1445/08/19هـ",
+    amendmentDecision: "معدلة بقرار وزير المالية رقم (1248) وتاريخ 1446/10/11هـ",
+    effectiveFrom: "2024-01-01",
+    effectiveTo: null,
+    status: "active",
+    verifiedAt: "2026-10-12",
+    authorityUrl: "https://zatca.gov.sa/ar/RulesRegulations/Taxes/Pages/ZakatRegulations.aspx",
+    documentUrl:
+      "https://zatca.gov.sa/ar/RulesRegulations/Taxes/Documents/ZakatRegulation_1445.pdf",
+  },
+} as const satisfies Record<string, ZakatRuleSet>;
+
+export type ZakatRuleSetId = keyof typeof ZAKAT_RULE_SETS;
+
+export const CURRENT_ZAKAT_RULE_SET_ID: ZakatRuleSetId = "zatca-zakat-1445-amended-1248-v1";
+
+export function resolveZakatRuleSet(ruleSetId: ZakatRuleSetId): ZakatRuleSet {
+  const ruleSet = ZAKAT_RULE_SETS[ruleSetId];
+  if (!ruleSet) throw new Error("إصدار قواعد الزكاة المحدد غير معروف أو غير مدعوم");
+  return ruleSet;
+}
+
+export function zakatRuleSetAppliesToPeriod(
+  company: Pick<CompanyProfile, "periodStart">,
+  ruleSet: ZakatRuleSet,
+): boolean {
+  return (
+    company.periodStart >= ruleSet.effectiveFrom &&
+    (ruleSet.effectiveTo === null || company.periodStart <= ruleSet.effectiveTo)
+  );
+}
+
 export interface ZakatProfile {
+  ruleSetId: ZakatRuleSetId;
   method: "accounts" | "estimated";
   activity: "standard" | "finance";
   ownership: "fullZakat" | "mixed";
@@ -792,6 +853,7 @@ export interface ZakatProfile {
 }
 
 export const DEFAULT_ZAKAT_PROFILE: ZakatProfile = {
+  ruleSetId: CURRENT_ZAKAT_RULE_SET_ID,
   method: "accounts",
   activity: "standard",
   ownership: "fullZakat",
@@ -2136,6 +2198,7 @@ export function zakatWorkpaper(
   profile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
   certification: ZakatCertification = DEFAULT_ZAKAT_CERTIFICATION,
 ) {
+  const ruleSet = resolveZakatRuleSet(profile.ruleSetId);
   const assets = balanceSheet(accounts);
   const income = incomeStatement(accounts);
   const trial = trialBalanceTotals(accounts);
@@ -2204,8 +2267,12 @@ export function zakatWorkpaper(
     );
   if (profile.method === "accounts" && (!trial.balanced || !assets.balanced))
     issues.push("القوائم غير متوازنة");
-  if (company.periodStart < "2024-01-01")
-    issues.push("تتطلب هذه الفترة مرجع قواعد سابقاً للائحة 1445هـ");
+  if (!zakatRuleSetAppliesToPeriod(company, ruleSet))
+    issues.push(
+      `إصدار القواعد «${ruleSet.id}» غير ساري على فترة تبدأ في ${company.periodStart}؛ نطاق السريان يبدأ من ${ruleSet.effectiveFrom}${
+        ruleSet.effectiveTo ? ` وينتهي في ${ruleSet.effectiveTo}` : ""
+      }`,
+    );
   if (profile.method === "accounts" && profile.activity === "standard" && !calculationRows.length)
     warnings.push("لا توجد بنود في ورقة الزكاة؛ يعتمد الصفر فقط بعد تأكيد اكتمال الفحص");
   if (profile.method === "accounts" && profile.activity === "finance" && rows.length)
@@ -2835,6 +2902,7 @@ export function zakatWorkpaper(
         : 354,
     scope,
     profile,
+    ruleSet,
     equity: equityCents / 100,
     bookResult: bookResultCents / 100,
     profitAdjustment: profitAdjustmentCents / 100,
@@ -2946,16 +3014,45 @@ export function zakatWorkpaper(
  * ثابتاً لهذه المعرفات. الغرض هو منع إسقاط أي قيمة أثناء النقل، وإبقاء المطابقة
  * النهائية مع نموذج البوابة خطوة مراجعة صريحة وموثقة.
  */
-export const ZATCA_RETURN_MAPPING_PROFILE = {
-  id: "zatca-zakat-1445-semantic-v1",
-  label: "مطابقة دلالية لإقرار الزكاة — اللائحة التنفيذية 1445هـ",
-  regulation: "اللائحة التنفيذية لجباية الزكاة 1445هـ",
-  effectiveFrom: "2024-01-01",
-  verifiedAt: "2026-10-05",
-  authorityUrl: "https://zatca.gov.sa/ar/RulesRegulations/Taxes/Pages/ZakatRegulations.aspx",
-  disclaimer:
-    "هذه مطابقة دلالية قابلة للتدقيق وليست معرفات تقنية لحقول بوابة الهيئة. يجب مطابقة النسخة النهائية مع نموذج البوابة الفعلي قبل التقديم.",
-} as const;
+export interface ZakatReturnMappingProfile {
+  id: string;
+  ruleSetId: ZakatRuleSetId;
+  mappingVersion: string;
+  label: string;
+  regulation: string;
+  decision: string;
+  amendmentDecision: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  verifiedAt: string;
+  authorityUrl: string;
+  documentUrl: string;
+  disclaimer: string;
+}
+
+function returnMappingProfile(ruleSet: ZakatRuleSet): ZakatReturnMappingProfile {
+  const mappingVersion = "semantic-v1";
+  return {
+    id: `${ruleSet.id}:${mappingVersion}`,
+    ruleSetId: ruleSet.id as ZakatRuleSetId,
+    mappingVersion,
+    label: `مطابقة دلالية لإقرار الزكاة — ${ruleSet.label}`,
+    regulation: ruleSet.regulation,
+    decision: ruleSet.decision,
+    amendmentDecision: ruleSet.amendmentDecision,
+    effectiveFrom: ruleSet.effectiveFrom,
+    effectiveTo: ruleSet.effectiveTo,
+    verifiedAt: ruleSet.verifiedAt,
+    authorityUrl: ruleSet.authorityUrl,
+    documentUrl: ruleSet.documentUrl,
+    disclaimer:
+      "هذه مطابقة دلالية قابلة للتدقيق وليست معرفات تقنية لحقول بوابة الهيئة. يجب مطابقة النسخة النهائية مع نموذج البوابة الفعلي قبل التقديم.",
+  };
+}
+
+export const ZATCA_RETURN_MAPPING_PROFILE = returnMappingProfile(
+  resolveZakatRuleSet(CURRENT_ZAKAT_RULE_SET_ID),
+);
 
 export type ZakatReturnSection =
   | "taxpayer"
@@ -3002,7 +3099,7 @@ export interface ZakatReturnMappingField {
 }
 
 export interface ZakatReturnMappingReport {
-  profile: typeof ZATCA_RETURN_MAPPING_PROFILE;
+  profile: ZakatReturnMappingProfile;
   fields: ZakatReturnMappingField[];
   counts: Record<ZakatReturnFieldStatus, number> & { total: number };
   ready: boolean;
@@ -3522,7 +3619,7 @@ export function zakatReturnMappingReport(
       : [],
   );
   return {
-    profile: ZATCA_RETURN_MAPPING_PROFILE,
+    profile: returnMappingProfile(paper.ruleSet),
     fields,
     counts,
     ready: counts.blocked === 0 && counts.reviewRequired === 0,

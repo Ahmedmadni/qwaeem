@@ -48,6 +48,7 @@ test("واجهة عربية ومطابقة الإقرار تعرض الحقول 
   await expect(mapping).toContainText("احتساب الزكاة");
   await expect(mapping).toContainText("تسعير المعاملات والأطراف ذات العلاقة");
   await expect(mapping).toContainText("هذه مطابقة دلالية قابلة للتدقيق");
+  await expect(mapping).toContainText("zatca-zakat-1445-amended-1248-v1");
 });
 
 test("التخطيط المرجعي يحافظ على غلاف مستقل وقائمة دخل واضحة", async ({ page }) => {
@@ -114,6 +115,8 @@ test("تصدير Word ينتج DOCX كاملاً بفواصل صفحات وبن�
   expect(documentXml).toContain("مسودة للمراجعة");
   expect(documentXml).toContain("ميزان المراجعة");
   expect(documentXml).toContain("الإقرار وورقة العمل الزكوية");
+  expect(documentXml).toContain("zatca-zakat-1445-amended-1248-v1");
+  expect(documentXml).toContain("قرار وزير المالية رقم (1248)");
   expect(documentXml).toContain("إيضاح (1)");
   expect(documentXml).toContain("0.00");
   expect(documentXml.match(/w:br w:type="page"/g)?.length).toBe(11);
@@ -132,8 +135,10 @@ test("تصدير Excel يربط بنود القوائم بأرقام الإيض�
   const workbook = XLSX.read(await readFile(path!));
   const incomeSheet = workbook.Sheets["قائمة الدخل"];
   const notesSheet = workbook.Sheets["الإيضاحات المتممة"];
+  const returnMappingSheet = workbook.Sheets["مطابقة الإقرار"];
   expect(incomeSheet).toBeDefined();
   expect(notesSheet).toBeDefined();
+  expect(returnMappingSheet).toBeDefined();
   expect(workbook.Sheets["اعتماد الحزمة"]).toBeDefined();
   expect(workbook.Sheets["فهرس الحزمة"]).toBeDefined();
   expect(workbook.Sheets["جاهزية التسليم"]).toBeDefined();
@@ -152,6 +157,16 @@ test("تصدير Excel يربط بنود القوائم بأرقام الإيض�
     raw: true,
   });
   expect(noteRows.some((row) => String(row[0] ?? "").startsWith("إيضاح (1) —"))).toBe(true);
+
+  const returnMappingRows = XLSX.utils.sheet_to_json<(string | number)[]>(returnMappingSheet!, {
+    header: 1,
+    raw: true,
+  });
+  expect(
+    returnMappingRows.some(
+      (row) => row[0] === "معرف مجموعة القواعد" && row[1] === "zatca-zakat-1445-amended-1248-v1",
+    ),
+  ).toBe(true);
 });
 
 test("النسخة النهائية تتطلب اعتماداً كاملاً وجاهزية شاملة", async ({ page }) => {
