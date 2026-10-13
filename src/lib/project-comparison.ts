@@ -82,7 +82,13 @@ export interface ZakatDifference {
 }
 
 export type ContextDifferenceSection =
-  "company" | "cashFlow" | "disclosures" | "approval" | "zakatProfile" | "zakatCertification";
+  | "company"
+  | "cashFlow"
+  | "disclosures"
+  | "approval"
+  | "finalReview"
+  | "zakatProfile"
+  | "zakatCertification";
 
 export interface ContextDifference {
   key: string;
@@ -605,6 +611,7 @@ const sectionLabels: Record<ContextDifferenceSection, string> = {
   cashFlow: "تسويات التدفقات النقدية",
   disclosures: "الإيضاحات المتممة",
   approval: "إصدار واعتماد الحزمة",
+  finalReview: "سجل المراجعة النهائية",
   zakatProfile: "إعدادات الإقرار الزكوي",
   zakatCertification: "اعتماد ورقة الزكاة",
 };
@@ -737,6 +744,13 @@ function buildContextDifferences(reference: ProjectSnapshot, current: ProjectSna
       reference.reportApproval,
       current.reportApproval,
       "approval",
+    ),
+    ...contextRows(
+      "finalReview",
+      "متابعة الاستثناءات",
+      reference.finalReviewActions,
+      current.finalReviewActions,
+      "final-review",
     ),
     ...contextRows(
       "zakatProfile",
