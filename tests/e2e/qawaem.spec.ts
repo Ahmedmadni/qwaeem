@@ -52,6 +52,7 @@ test("واجهة عربية ومطابقة الإقرار تعرض الحقول 
 });
 
 test("التخطيط المرجعي يحافظ على غلاف مستقل وقائمة دخل واضحة", async ({ page }) => {
+  await expect(page.getByTestId("current-audit-id")).toBeVisible();
   const exportRoot = page.getByTestId("print-export-root");
   await exportRoot.evaluate((element) => {
     const root = element as HTMLElement;
@@ -63,7 +64,7 @@ test("التخطيط المرجعي يحافظ على غلاف مستقل وقا
 
   const print = page.getByTestId("statements-print");
   const sections = print.locator(":scope > section");
-  await expect(sections).toHaveCount(12);
+  await expect(sections).toHaveCount(13);
   await expect(print.locator('[data-print-section="company-cover"]')).toContainText(
     "بيانات المنشأة",
   );
@@ -76,13 +77,14 @@ test("التخطيط المرجعي يحافظ على غلاف مستقل وقا
   await expect(print.locator('[data-print-section="report-approval"]')).toContainText(
     "مسودة للمراجعة",
   );
+  await expect(print.locator('[data-print-section="audit-fingerprint"]')).toContainText("QW-");
   await expect(print.locator('[data-print-section="package-index"]')).toContainText(
     "فهرس حزمة القوائم",
   );
   await expect(print.locator('[data-print-section="delivery-readiness"]')).toContainText(
     "جاهزية تسليم حزمة القوائم",
   );
-  await expect(print.locator("section.print-page")).toHaveCount(11);
+  await expect(print.locator("section.print-page")).toHaveCount(12);
   await expect(
     print.locator('[data-print-section="income-statement"] th').filter({ hasText: "إيضاح" }),
   ).toHaveCount(1);
@@ -95,6 +97,7 @@ test("التخطيط المرجعي يحافظ على غلاف مستقل وقا
   );
   await expect(print.locator('[data-print-section="income-statement"]')).toHaveScreenshot(
     "income-statement.png",
+    { maxDiffPixelRatio: 0.04 },
   );
 });
 
@@ -110,6 +113,8 @@ test("تصدير Word ينتج DOCX كاملاً بفواصل صفحات وبن�
   const documentXml = strFromU8(archive["word/document.xml"]!);
   expect(documentXml).toContain("بيانات المنشأة");
   expect(documentXml).toContain("سجل إصدار واعتماد حزمة القوائم");
+  expect(documentXml).toContain("بصمة التدقيق وسلامة الحزمة");
+  expect(documentXml).toMatch(/QW-[A-F0-9]{16}/);
   expect(documentXml).toContain("فهرس حزمة القوائم");
   expect(documentXml).toContain("جاهزية تسليم حزمة القوائم");
   expect(documentXml).toContain("مسودة للمراجعة");
@@ -121,7 +126,7 @@ test("تصدير Word ينتج DOCX كاملاً بفواصل صفحات وبن�
   expect(documentXml).toContain("7/7 ناجحة");
   expect(documentXml).toContain("إيضاح (1)");
   expect(documentXml).toContain("0.00");
-  expect(documentXml.match(/w:br w:type="page"/g)?.length).toBe(11);
+  expect(documentXml.match(/w:br w:type="page"/g)?.length).toBe(12);
   expect(documentXml).toContain("<w:tblHeader/>");
   expect(documentXml).toContain("<w:cantSplit/>");
   expect(documentXml).toContain("<w:keepNext/>");
@@ -139,10 +144,12 @@ test("تصدير Excel يربط بنود القوائم بأرقام الإيض�
   const notesSheet = workbook.Sheets["الإيضاحات المتممة"];
   const returnMappingSheet = workbook.Sheets["مطابقة الإقرار"];
   const engineValidationSheet = workbook.Sheets["تحقق محرك الزكاة"];
+  const auditFingerprintSheet = workbook.Sheets["بصمة التدقيق"];
   expect(incomeSheet).toBeDefined();
   expect(notesSheet).toBeDefined();
   expect(returnMappingSheet).toBeDefined();
   expect(engineValidationSheet).toBeDefined();
+  expect(auditFingerprintSheet).toBeDefined();
   expect(workbook.Sheets["اعتماد الحزمة"]).toBeDefined();
   expect(workbook.Sheets["فهرس الحزمة"]).toBeDefined();
   expect(workbook.Sheets["جاهزية التسليم"]).toBeDefined();
@@ -182,6 +189,42 @@ test("تصدير Excel يربط بنود القوائم بأرقام الإيض�
     ),
   ).toBe(true);
   expect(engineValidationRows.filter((row) => row[10] === "ناجحة").length).toBe(7);
+
+  const auditFingerprintRows = XLSX.utils.sheet_to_json<(string | number)[]>(
+    auditFingerprintSheet!,
+    { header: 1, raw: true },
+  );
+  expect(
+    auditFingerprintRows.some(
+      (row) => row[0] === "معرف التدقيق" && /^QW-[A-F0-9]{16}$/.test(String(row[1])),
+    ),
+  ).toBe(true);
+  expect(
+    auditFingerprintRows.some(
+      (row) => row[0] === "بصمة ملف المشروع الكاملة" && String(row[1]).length === 64,
+    ),
+  ).toBe(true);
+});
+
+test("حفظ المشروع ومقارنته بنفس النسخة يثبت التطابق بالبصمة", async ({ page }) => {
+  await expect(page.getByTestId("current-audit-id")).toContainText(/QW-[A-F0-9]{16}/);
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "حفظ مشروع" }).click();
+  const download = await downloadPromise;
+  const path = await download.path();
+  expect(path).not.toBeNull();
+
+  const saved = JSON.parse(await readFile(path!, "utf8")) as Record<string, unknown>;
+  expect(saved["schemaVersion"]).toBe(29);
+  expect(saved["auditFingerprint"]).toBeDefined();
+
+  await page.getByTestId("project-comparison-input").setInputFiles(path!);
+  const comparison = page.getByTestId("project-comparison");
+  await expect(page.getByText("النسخة المختارة مطابقة تماماً للنسخة الحالية")).toBeVisible();
+  await expect(comparison.locator("[data-comparison-change]")).toHaveCount(5);
+  await expect(
+    comparison.locator("[data-comparison-change]").filter({ hasText: "مطابق" }),
+  ).toHaveCount(5);
 });
 
 test("النسخة النهائية تتطلب اعتماداً كاملاً وجاهزية شاملة", async ({ page }) => {

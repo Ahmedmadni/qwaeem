@@ -67,13 +67,18 @@ import {
 } from "@/lib/accounting";
 import { StatementsPrint } from "@/components/statements-print";
 import { exportPdf, exportWord } from "@/lib/export-doc";
-import { createProjectSnapshot, parseProjectSnapshot, validateProject } from "@/lib/project";
+import {
+  compareProjectSnapshots,
+  createProjectSnapshot,
+  parseProjectSnapshot,
+  validateProject,
+  type ProjectVersionComparison,
+} from "@/lib/project";
 import {
   DEFAULT_REPORT_APPROVAL,
   REPORT_PACKAGE_STATUSES,
   invalidateReportApproval,
   reportApprovalReadiness,
-  validateReportApproval,
   type ReportApproval,
 } from "@/lib/report-approval";
 import {
@@ -330,9 +335,11 @@ export function QawaemDashboard() {
   const [readinessOpen, setReadinessOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [projectComparison, setProjectComparison] = useState<ProjectVersionComparison | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const projectRef = useRef<HTMLInputElement>(null);
+  const comparisonRef = useRef<HTMLInputElement>(null);
   const rulesRef = useRef<HTMLInputElement>(null);
 
   const clientKey = useMemo(() => {
@@ -403,6 +410,31 @@ export function QawaemDashboard() {
       ),
     [accounts, cashFlowAdjustments, noteDisclosures, zakatPaper, reportApproval],
   );
+  const currentProjectSnapshot = useMemo(() => {
+    try {
+      return createProjectSnapshot(
+        company,
+        accounts,
+        zakatRows,
+        zakatProfile,
+        zakatCertification,
+        cashFlowAdjustments,
+        noteDisclosures,
+        reportApproval,
+      );
+    } catch {
+      return null;
+    }
+  }, [
+    company,
+    accounts,
+    zakatRows,
+    zakatProfile,
+    zakatCertification,
+    cashFlowAdjustments,
+    noteDisclosures,
+    reportApproval,
+  ]);
 
   const invalidateReportPackage = () =>
     setReportApproval((current) => invalidateReportApproval(current));
@@ -580,16 +612,18 @@ export function QawaemDashboard() {
 
   const saveProject = () => {
     try {
-      const snapshot = createProjectSnapshot(
-        company,
-        accounts,
-        zakatRows,
-        zakatProfile,
-        zakatCertification,
-        cashFlowAdjustments,
-        noteDisclosures,
-        reportApproval,
-      );
+      const snapshot =
+        currentProjectSnapshot ??
+        createProjectSnapshot(
+          company,
+          accounts,
+          zakatRows,
+          zakatProfile,
+          zakatCertification,
+          cashFlowAdjustments,
+          noteDisclosures,
+          reportApproval,
+        );
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }),
       );
@@ -598,7 +632,10 @@ export function QawaemDashboard() {
       link.download = `قوائم-مشروع-${company.periodEnd}.json`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setMsg({ kind: "ok", text: "تم تنزيل نسخة المشروع؛ احتفظ بها في مكان آمن" });
+      setMsg({
+        kind: "ok",
+        text: `تم تنزيل نسخة المشروع والتحقق منها بالبصمة ${snapshot.auditFingerprint.auditId}`,
+      });
     } catch (error) {
       setMsg({ kind: "err", text: (error as Error).message });
     }
@@ -617,18 +654,59 @@ export function QawaemDashboard() {
       setNoteDisclosures(snapshot.noteDisclosures);
       setReportApproval(snapshot.reportApproval);
       setNotes([]);
+      setProjectComparison(null);
       setTab("trial");
-      setMsg({ kind: "ok", text: "فُتح ملف المشروع؛ راجع الأرصدة قبل التصدير" });
+      setMsg({
+        kind: "ok",
+        text: `فُتح ملف المشروع بعد مطابقة بصمته ${snapshot.auditFingerprint.auditId}`,
+      });
     } catch (error) {
       setMsg({ kind: "err", text: `تعذّر فتح المشروع: ${(error as Error).message}` });
     }
   };
 
+  const compareProjectVersion = async (file: File) => {
+    try {
+      if (file.size > 5_000_000) throw new Error("ملف المشروع يتجاوز 5 ميجابايت");
+      const reference = parseProjectSnapshot(await file.text());
+      const current =
+        currentProjectSnapshot ??
+        createProjectSnapshot(
+          company,
+          accounts,
+          zakatRows,
+          zakatProfile,
+          zakatCertification,
+          cashFlowAdjustments,
+          noteDisclosures,
+          reportApproval,
+        );
+      const comparison = compareProjectSnapshots(reference, current);
+      setProjectComparison(comparison);
+      setMsg({
+        kind: "ok",
+        text: comparison.identical
+          ? "النسخة المختارة مطابقة تماماً للنسخة الحالية"
+          : `اكتملت المقارنة: تغير ${comparison.changedCount} من 5 مسارات رقابية`,
+      });
+    } catch (error) {
+      setProjectComparison(null);
+      setMsg({ kind: "err", text: `تعذّرت مقارنة النسخة: ${(error as Error).message}` });
+    }
+  };
+
   const canExport = () => {
     try {
-      validateProject(company, accounts);
-      zakatWorkpaper(company, accounts, zakatRows, zakatProfile, zakatCertification);
-      validateReportApproval(reportApproval);
+      createProjectSnapshot(
+        company,
+        accounts,
+        zakatRows,
+        zakatProfile,
+        zakatCertification,
+        cashFlowAdjustments,
+        noteDisclosures,
+        reportApproval,
+      );
     } catch (error) {
       setMsg({ kind: "err", text: (error as Error).message });
       return false;
@@ -680,9 +758,14 @@ export function QawaemDashboard() {
 
   const doExcel = () => {
     if (!canExport()) return;
+    if (!currentProjectSnapshot) {
+      setMsg({ kind: "err", text: "تعذّر إنشاء بصمة تدقيق للحزمة؛ راجع بيانات المشروع" });
+      return;
+    }
     exportWorkbook(
       accounts,
       company,
+      currentProjectSnapshot.auditFingerprint,
       effectiveNotes,
       zakatRows,
       zakatProfile,
@@ -756,6 +839,7 @@ export function QawaemDashboard() {
           cashFlowAdjustments={cashFlowAdjustments}
           reportApproval={reportApproval}
           deliveryReadiness={deliveryReadiness}
+          auditFingerprint={currentProjectSnapshot?.auditFingerprint ?? null}
           zakatSummary={
             zakatPaper
               ? {
@@ -807,6 +891,15 @@ export function QawaemDashboard() {
                 س.ت {company.crNumber || "—"} · الرقم الضريبي {company.vatNumber || "—"} · السنة
                 المالية {company.fiscalYear || "—"}
               </p>
+              {currentProjectSnapshot && (
+                <p
+                  data-testid="current-audit-id"
+                  className="mt-1 truncate font-mono text-[10px] font-semibold text-blue-700"
+                  title={currentProjectSnapshot.auditFingerprint.packageHash}
+                >
+                  بصمة التدقيق: {currentProjectSnapshot.auditFingerprint.auditId}
+                </p>
+              )}
             </div>
           </div>
 
@@ -831,6 +924,18 @@ export function QawaemDashboard() {
                 const file = e.target.files?.[0];
                 if (file) void openProject(file);
                 e.target.value = "";
+              }}
+            />
+            <input
+              ref={comparisonRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              data-testid="project-comparison-input"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void compareProjectVersion(file);
+                event.target.value = "";
               }}
             />
             <input
@@ -863,6 +968,7 @@ export function QawaemDashboard() {
             <ToolBtn onClick={() => setSettingsOpen((v) => !v)}>بيانات المنشأة والاعتماد</ToolBtn>
             <ToolBtn onClick={saveProject}>حفظ مشروع</ToolBtn>
             <ToolBtn onClick={() => projectRef.current?.click()}>فتح مشروع</ToolBtn>
+            <ToolBtn onClick={() => comparisonRef.current?.click()}>مقارنة نسخة</ToolBtn>
             <ToolBtn onClick={() => fileRef.current?.click()}>استيراد</ToolBtn>
             <ToolBtn onClick={downloadImportTemplate}>قالب الاستيراد</ToolBtn>
             <ToolBtn onClick={doExcel} primary>
@@ -895,6 +1001,16 @@ export function QawaemDashboard() {
               ✕
             </button>
           </div>
+        )}
+
+        {projectComparison && (
+          <ProjectComparisonCard
+            comparison={projectComparison}
+            stale={
+              currentProjectSnapshot?.auditFingerprint.auditId !== projectComparison.currentAuditId
+            }
+            onClose={() => setProjectComparison(null)}
+          />
         )}
 
         {settingsOpen && (
@@ -975,7 +1091,7 @@ export function QawaemDashboard() {
           bsPriorVariance={bs.priorVariance}
         />
 
-        <nav className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/70 bg-white/60 p-2 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:grid-cols-4 lg:grid-cols-8">
+        <nav className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/70 bg-white/60 p-2 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:grid-cols-3 lg:grid-cols-6">
           {TABS.map((t) => (
             <button
               key={t.key}
@@ -1071,6 +1187,98 @@ export function QawaemDashboard() {
 }
 
 /* ---------- عناصر مشتركة ---------- */
+
+function ProjectComparisonCard({
+  comparison,
+  stale,
+  onClose,
+}: {
+  comparison: ProjectVersionComparison;
+  stale: boolean;
+  onClose: () => void;
+}) {
+  const metrics = [
+    { label: "إجمالي المدين", key: "totalDebit" as const },
+    { label: "صافي الربح (الخسارة)", key: "netIncome" as const },
+    { label: "إجمالي الأصول", key: "totalAssets" as const },
+    { label: "الوعاء الزكوي", key: "zakatBase" as const },
+    { label: "الزكاة المستحقة", key: "zakatDue" as const },
+  ];
+  const metricValue = (value: number | null) => (value === null ? "غير معتمدة" : fmt(value));
+
+  return (
+    <section
+      data-testid="project-comparison"
+      className="mb-4 rounded-2xl border border-blue-200 bg-white/80 p-4 shadow-lg shadow-blue-900/5 backdrop-blur-xl"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-bold text-slate-900">مقارنة نسختي المشروع</h2>
+          <p className="mt-1 text-xs text-slate-500">
+            المرجع <span className="font-mono">{comparison.referenceAuditId}</span> · الحالي{" "}
+            <span className="font-mono">{comparison.currentAuditId}</span>
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-500"
+        >
+          إغلاق
+        </button>
+      </div>
+      {stale && (
+        <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+          تغيرت البيانات الحالية بعد إجراء المقارنة؛ أعد اختيار الملف لتحديث النتيجة.
+        </p>
+      )}
+      <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+        {comparison.changes.map((change) => (
+          <div
+            key={change.id}
+            data-comparison-change={change.id}
+            className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+              change.changed
+                ? "border-amber-200 bg-amber-50 text-amber-800"
+                : "border-emerald-200 bg-emerald-50 text-emerald-800"
+            }`}
+          >
+            <span className="block">{change.label}</span>
+            <span className="mt-1 block text-[11px]">{change.changed ? "تغير" : "مطابق"}</span>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200">
+        <table className="w-full min-w-[620px] text-right text-xs">
+          <thead className="bg-slate-50 text-slate-600">
+            <tr>
+              <th className="px-3 py-2 font-bold">المؤشر</th>
+              <th className="px-3 py-2 font-bold">النسخة المرجعية</th>
+              <th className="px-3 py-2 font-bold">النسخة الحالية</th>
+              <th className="px-3 py-2 font-bold">الفرق</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 bg-white">
+            {metrics.map(({ label, key }) => {
+              const reference = comparison.referenceMetrics[key];
+              const current = comparison.currentMetrics[key];
+              return (
+                <tr key={key}>
+                  <td className="px-3 py-2 font-semibold text-slate-700">{label}</td>
+                  <td className="px-3 py-2 font-mono text-slate-600">{metricValue(reference)}</td>
+                  <td className="px-3 py-2 font-mono text-slate-900">{metricValue(current)}</td>
+                  <td className="px-3 py-2 font-mono text-slate-700">
+                    {reference === null || current === null ? "—" : fmt(current - reference)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
 
 function ToolBtn({
   children,

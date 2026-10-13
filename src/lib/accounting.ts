@@ -62,6 +62,7 @@ import {
   reportApprovalReadiness,
   type ReportApproval,
 } from "./report-approval.ts";
+import type { AuditFingerprint } from "./audit-fingerprint.ts";
 
 export {
   CASH_FLOW_CLASSIFICATIONS,
@@ -882,9 +883,10 @@ const DEFAULT_ACCOUNT_ROWS: Account[] = [
   },
 ];
 
-export const DEFAULT_ACCOUNTS: Account[] = DEFAULT_ACCOUNT_ROWS.map((account) =>
+export const DEFAULT_ACCOUNTS: Account[] = DEFAULT_ACCOUNT_ROWS.map((account, index) =>
   normalizeAccountClassification({
     ...account,
+    id: `default-${account.code || index + 1}`,
     mappingSource: "default",
     mappingConfidence: "confirmed",
   }),
@@ -2239,6 +2241,7 @@ function companyRows(c: CompanyProfile, title: string): Row[] {
 export function exportWorkbook(
   accounts: Account[],
   company: CompanyProfile,
+  auditFingerprint: AuditFingerprint,
   notes: FinancialNote[] = [],
   zakatRows: ZakatWorkpaperRow[] = [],
   zakatProfile: ZakatProfile = DEFAULT_ZAKAT_PROFILE,
@@ -3073,6 +3076,22 @@ export function exportWorkbook(
     ["ملاحظات الإصدار", reportApproval.notes || "—"],
   ];
 
+  const auditFingerprintRows: Row[] = [
+    ...companyRows(company, "بصمة التدقيق وسلامة الحزمة"),
+    ["معرف التدقيق", auditFingerprint.auditId],
+    ["إصدار آلية البصمة", auditFingerprint.version],
+    ["بصمة الأرصدة وبيانات الفترة", auditFingerprint.balancesHash],
+    ["بصمة التصنيفات والتوزيعات", auditFingerprint.classificationsHash],
+    ["بصمة الإيضاحات والاعتماد", auditFingerprint.disclosuresHash],
+    ["بصمة مدخلات ونتيجة الزكاة", auditFingerprint.zakatHash],
+    ["بصمة مخرجات القوائم", auditFingerprint.outputsHash],
+    ["بصمة ملف المشروع الكاملة", auditFingerprint.packageHash],
+    [
+      "نطاق البصمة",
+      "تثبت تطابق محتوى الحزمة المحفوظ وتكشف التغيير أو التلف؛ ولا تمثل توقيعاً رقمياً صادراً من جهة خارجية.",
+    ],
+  ];
+
   const deliveryReadiness = deliveryReadinessReport(
     accounts,
     cashFlowAdjustments,
@@ -3096,6 +3115,7 @@ export function exportWorkbook(
 
   const workbookSections = [
     "اعتماد الحزمة",
+    "بصمة التدقيق",
     "فهرس الحزمة",
     "جاهزية التسليم",
     "ميزان المراجعة",
@@ -3128,6 +3148,7 @@ export function exportWorkbook(
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   XLSX.utils.book_append_sheet(wb, sheetFrom(reportApprovalRows, [34, 72]), "اعتماد الحزمة");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(auditFingerprintRows, [38, 90]), "بصمة التدقيق");
   XLSX.utils.book_append_sheet(wb, sheetFrom(packageIndexRows, [12, 48, 22]), "فهرس الحزمة");
   XLSX.utils.book_append_sheet(
     wb,
