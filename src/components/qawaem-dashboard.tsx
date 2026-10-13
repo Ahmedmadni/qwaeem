@@ -22,6 +22,7 @@ import {
   cashFlowStatement,
   classificationDefaults,
   classificationReviewSummary,
+  clientMissingRequirements,
   confirmAccountClassification,
   createAccountAllocation,
   createCashFlowAdjustment,
@@ -55,6 +56,7 @@ import {
   type CashFlowLine,
   type CashFlowAdjustment,
   type CompanyProfile,
+  type ClientMissingRequirement,
   type DeliveryReadiness,
   type DeliveryReadinessCheck,
   type FinancialNote,
@@ -74,6 +76,15 @@ import {
   type DetailedProjectVersionComparison,
   type ProjectDifferenceStatus,
 } from "@/lib/project-comparison";
+import {
+  FINAL_REVIEW_STATUSES,
+  exportFinalReviewWorkbook,
+  finalReviewRegister,
+  syncFinalReviewActions,
+  updateFinalReviewAction,
+  type FinalReviewAction,
+  type FinalReviewStatus,
+} from "@/lib/final-review";
 import {
   DEFAULT_REPORT_APPROVAL,
   REPORT_PACKAGE_STATUSES,
@@ -324,6 +335,7 @@ export function QawaemDashboard() {
   const [cashFlowAdjustments, setCashFlowAdjustments] = useState<CashFlowAdjustment[]>([]);
   const [noteDisclosures, setNoteDisclosures] = useState<NoteDisclosure[]>([]);
   const [reportApproval, setReportApproval] = useState<ReportApproval>(DEFAULT_REPORT_APPROVAL);
+  const [finalReviewActions, setFinalReviewActions] = useState<FinalReviewAction[]>([]);
   const [classificationRules, setClassificationRules] = useState<ClassificationRule[]>([]);
   const [classificationRulesLoaded, setClassificationRulesLoaded] = useState(false);
   const [zakatProfile, setZakatProfile] = useState<ZakatProfile>(DEFAULT_ZAKAT_PROFILE);
@@ -411,6 +423,33 @@ export function QawaemDashboard() {
       ),
     [accounts, cashFlowAdjustments, noteDisclosures, zakatPaper, reportApproval],
   );
+  const finalReviewRequirements = useMemo(
+    () =>
+      clientMissingRequirements(
+        accounts,
+        cashFlowAdjustments,
+        noteDisclosures,
+        zakatPaper
+          ? {
+              ready: zakatPaper.readiness.ready,
+              missingApprovals: zakatPaper.readiness.missingApprovals,
+              issues: zakatPaper.issues,
+            }
+          : {
+              ready: false,
+              issues: ["تعذر تجهيز ورقة العمل الزكوية؛ راجع بيانات المنشأة والفترة"],
+            },
+        reportApproval,
+      ),
+    [accounts, cashFlowAdjustments, noteDisclosures, zakatPaper, reportApproval],
+  );
+  useEffect(() => {
+    setFinalReviewActions((current) => syncFinalReviewActions(finalReviewRequirements, current));
+  }, [finalReviewRequirements]);
+  const finalReview = useMemo(
+    () => finalReviewRegister(finalReviewRequirements, finalReviewActions),
+    [finalReviewRequirements, finalReviewActions],
+  );
   const currentProjectSnapshot = useMemo(() => {
     try {
       return createProjectSnapshot(
@@ -422,6 +461,7 @@ export function QawaemDashboard() {
         cashFlowAdjustments,
         noteDisclosures,
         reportApproval,
+        finalReviewActions,
       );
     } catch {
       return null;
@@ -435,6 +475,7 @@ export function QawaemDashboard() {
     cashFlowAdjustments,
     noteDisclosures,
     reportApproval,
+    finalReviewActions,
   ]);
 
   const invalidateReportPackage = () =>
@@ -613,18 +654,19 @@ export function QawaemDashboard() {
 
   const saveProject = () => {
     try {
-      const snapshot =
-        currentProjectSnapshot ??
-        createProjectSnapshot(
-          company,
-          accounts,
-          zakatRows,
-          zakatProfile,
-          zakatCertification,
-          cashFlowAdjustments,
-          noteDisclosures,
-          reportApproval,
-        );
+      const reviewActions = syncFinalReviewActions(finalReviewRequirements, finalReviewActions);
+      if (reviewActions !== finalReviewActions) setFinalReviewActions(reviewActions);
+      const snapshot = createProjectSnapshot(
+        company,
+        accounts,
+        zakatRows,
+        zakatProfile,
+        zakatCertification,
+        cashFlowAdjustments,
+        noteDisclosures,
+        reportApproval,
+        reviewActions,
+      );
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }),
       );
@@ -654,6 +696,7 @@ export function QawaemDashboard() {
       setCashFlowAdjustments(snapshot.cashFlowAdjustments);
       setNoteDisclosures(snapshot.noteDisclosures);
       setReportApproval(snapshot.reportApproval);
+      setFinalReviewActions(snapshot.finalReviewActions);
       setNotes([]);
       setProjectComparison(null);
       setTab("trial");
@@ -670,18 +713,19 @@ export function QawaemDashboard() {
     try {
       if (file.size > 5_000_000) throw new Error("ملف المشروع يتجاوز 5 ميجابايت");
       const reference = parseProjectSnapshot(await file.text());
-      const current =
-        currentProjectSnapshot ??
-        createProjectSnapshot(
-          company,
-          accounts,
-          zakatRows,
-          zakatProfile,
-          zakatCertification,
-          cashFlowAdjustments,
-          noteDisclosures,
-          reportApproval,
-        );
+      const reviewActions = syncFinalReviewActions(finalReviewRequirements, finalReviewActions);
+      if (reviewActions !== finalReviewActions) setFinalReviewActions(reviewActions);
+      const current = createProjectSnapshot(
+        company,
+        accounts,
+        zakatRows,
+        zakatProfile,
+        zakatCertification,
+        cashFlowAdjustments,
+        noteDisclosures,
+        reportApproval,
+        reviewActions,
+      );
       const comparison = compareProjectSnapshotsDetailed(reference, current);
       setProjectComparison(comparison);
       setMsg({
@@ -707,6 +751,7 @@ export function QawaemDashboard() {
         cashFlowAdjustments,
         noteDisclosures,
         reportApproval,
+        syncFinalReviewActions(finalReviewRequirements, finalReviewActions),
       );
     } catch (error) {
       setMsg({ kind: "err", text: (error as Error).message });
@@ -759,14 +804,29 @@ export function QawaemDashboard() {
 
   const doExcel = () => {
     if (!canExport()) return;
-    if (!currentProjectSnapshot) {
+    let snapshot: ReturnType<typeof createProjectSnapshot>;
+    try {
+      const reviewActions = syncFinalReviewActions(finalReviewRequirements, finalReviewActions);
+      if (reviewActions !== finalReviewActions) setFinalReviewActions(reviewActions);
+      snapshot = createProjectSnapshot(
+        company,
+        accounts,
+        zakatRows,
+        zakatProfile,
+        zakatCertification,
+        cashFlowAdjustments,
+        noteDisclosures,
+        reportApproval,
+        reviewActions,
+      );
+    } catch {
       setMsg({ kind: "err", text: "تعذّر إنشاء بصمة تدقيق للحزمة؛ راجع بيانات المشروع" });
       return;
     }
     exportWorkbook(
       accounts,
       company,
-      currentProjectSnapshot.auditFingerprint,
+      snapshot.auditFingerprint,
       effectiveNotes,
       zakatRows,
       zakatProfile,
@@ -802,6 +862,50 @@ export function QawaemDashboard() {
         ? `تم تنزيل قائمة النواقص وبها ${count} متطلباً مفتوحاً`
         : "تم تنزيل قائمة النواقص؛ لا توجد متطلبات مفتوحة",
     });
+  };
+
+  const doFinalReviewRegister = () => {
+    exportFinalReviewWorkbook(
+      company,
+      finalReviewRequirements,
+      syncFinalReviewActions(finalReviewRequirements, finalReviewActions),
+    );
+    setMsg({
+      kind: "ok",
+      text: `تم تنزيل سجل المراجعة النهائية: ${finalReview.currentRequirements} متطلب مفتوح و${finalReview.closed} بند مغلق`,
+    });
+  };
+
+  const changeFinalReviewAction = (
+    requirementId: string,
+    patch: Partial<Pick<FinalReviewAction, "status" | "response" | "evidence" | "owner">>,
+  ) => {
+    try {
+      setFinalReviewActions(updateFinalReviewAction(finalReviewActions, requirementId, patch));
+    } catch (error) {
+      setMsg({ kind: "err", text: (error as Error).message });
+    }
+  };
+
+  const resolveFinalReviewRequirement = (requirement: ClientMissingRequirement) => {
+    if (requirement.area === "الاعتماد") {
+      setSettingsOpen(true);
+    } else if (requirement.area === "الزكاة") {
+      setTab("zakat");
+    } else if (requirement.area === "الإيضاحات") {
+      setTab("notes");
+    } else if (requirement.area === "التدفقات النقدية") {
+      setTab("cashflow");
+    } else if (requirement.area === "تصنيف الحسابات") {
+      setTab("trial");
+    } else if (requirement.id.startsWith("equity-")) {
+      setTab("equity");
+    } else if (requirement.id.startsWith("financial-position")) {
+      setTab("balance");
+    } else {
+      setTab("trial");
+    }
+    setReadinessOpen(false);
   };
 
   const doNotes = () => {
@@ -1054,6 +1158,15 @@ export function QawaemDashboard() {
                 setReadinessOpen(false);
               }}
             />
+            <div className="mt-4">
+              <FinalReviewRegisterPanel
+                register={finalReview}
+                requirements={finalReviewRequirements}
+                onChange={changeFinalReviewAction}
+                onResolve={resolveFinalReviewRequirement}
+                onExport={doFinalReviewRegister}
+              />
+            </div>
           </div>
         )}
 
@@ -1819,6 +1932,252 @@ function DeliveryReadinessPanel({
           className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800"
         >
           تنزيل قائمة النواقص Excel
+        </button>
+      </div>
+    </Card>
+  );
+}
+
+function FinalReviewRegisterPanel({
+  register,
+  requirements,
+  onChange,
+  onResolve,
+  onExport,
+}: {
+  register: ReturnType<typeof finalReviewRegister>;
+  requirements: ClientMissingRequirement[];
+  onChange: (
+    requirementId: string,
+    patch: Partial<Pick<FinalReviewAction, "status" | "response" | "evidence" | "owner">>,
+  ) => void;
+  onResolve: (requirement: ClientMissingRequirement) => void;
+  onExport: () => void;
+}) {
+  type Filter = "open" | "awaitingClient" | "underReview" | "documented" | "closed" | "all";
+  const [filter, setFilter] = useState<Filter>("open");
+  const [search, setSearch] = useState("");
+  const requirementById = new Map(requirements.map((requirement) => [requirement.id, requirement]));
+  const normalizedSearch = search.trim().toLocaleLowerCase("ar");
+  const visible = register.entries.filter((entry) => {
+    const matchesFilter =
+      filter === "all" ||
+      (filter === "open" && entry.open) ||
+      (filter === "closed" && !entry.open) ||
+      (entry.open && entry.status === filter);
+    return (
+      matchesFilter &&
+      (!normalizedSearch ||
+        [
+          entry.area,
+          entry.item,
+          entry.detail,
+          entry.requiredAction,
+          entry.responsibleParty,
+          entry.owner,
+          entry.response,
+          entry.evidence,
+        ]
+          .join(" ")
+          .toLocaleLowerCase("ar")
+          .includes(normalizedSearch))
+    );
+  });
+  const filters: Array<{ key: Filter; label: string; count: number }> = [
+    { key: "open", label: "المفتوحة", count: register.currentRequirements },
+    { key: "awaitingClient", label: "بانتظار العميل", count: register.awaitingClient },
+    { key: "underReview", label: "قيد المراجعة", count: register.underReview },
+    { key: "documented", label: "موثقة", count: register.documented },
+    { key: "closed", label: "المغلقة", count: register.closed },
+    { key: "all", label: "السجل الكامل", count: register.entries.length },
+  ];
+  const editableStatuses = Object.entries(FINAL_REVIEW_STATUSES).filter(
+    ([status]) => status !== "closed",
+  ) as Array<[Exclude<FinalReviewStatus, "closed">, string]>;
+
+  return (
+    <Card
+      title="سجل المراجعة النهائية والاستثناءات"
+      badge={`${register.currentRequirements} مفتوح · ${register.closed} مغلق`}
+      testId="final-review-register"
+    >
+      <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs leading-6 text-blue-900">
+        حالة المتابعة تساعدك على إدارة ملف العميل، لكنها لا تتجاوز ضوابط النظام. يبقى الاستثناء
+        مفتوحاً حتى تصحيح مصدره واجتياز فحص الجاهزية، ثم يغلق آلياً مع الاحتفاظ بسجل المعالجة
+        والإثبات.
+      </div>
+      <div className="mb-4 grid grid-cols-2 gap-2 md:grid-cols-5">
+        <ClassificationKpi
+          label="متطلبات مفتوحة"
+          value={register.currentRequirements}
+          tone={register.currentRequirements ? "bad" : "good"}
+        />
+        <ClassificationKpi label="لم يبدأ" value={register.pending} tone="bad" />
+        <ClassificationKpi label="بانتظار العميل" value={register.awaitingClient} tone="brand" />
+        <ClassificationKpi label="قيد المراجعة" value={register.underReview} tone="brand" />
+        <ClassificationKpi label="سجل الإغلاق" value={register.closed} tone="good" />
+      </div>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="ابحث بالبند أو المسؤول أو مرجع الإثبات…"
+          className="min-w-[260px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium outline-none focus:border-blue-400"
+        />
+        {filters.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => setFilter(item.key)}
+            className={`rounded-full border px-3 py-1.5 text-[11px] font-bold ${
+              filter === item.key
+                ? "border-slate-900 bg-slate-900 text-white"
+                : "border-slate-200 bg-white text-slate-600"
+            }`}
+          >
+            {item.label} · {item.count}
+          </button>
+        ))}
+      </div>
+      <div className="space-y-3" data-testid="final-review-items">
+        {visible.map((entry) => {
+          const requirement = requirementById.get(entry.requirementId);
+          return (
+            <article
+              key={entry.requirementId}
+              data-final-review-status={entry.open ? entry.status : "closed"}
+              className={`rounded-xl border p-3 ${
+                entry.open ? "border-amber-200 bg-white" : "border-emerald-200 bg-emerald-50/50"
+              }`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">
+                      {entry.area}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-1 text-[10px] font-bold ${
+                        entry.open
+                          ? "bg-amber-100 text-amber-900"
+                          : "bg-emerald-100 text-emerald-800"
+                      }`}
+                    >
+                      {entry.open ? "استثناء نظامي مفتوح" : "مغلق آلياً"}
+                    </span>
+                    {entry.revision > 1 && (
+                      <span className="rounded-full bg-red-50 px-2 py-1 text-[10px] font-bold text-red-700">
+                        أعيد فتحه · مراجعة {entry.revision}
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="mt-2 text-sm font-bold text-slate-900">{entry.item}</h3>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">{entry.detail}</p>
+                  <p className="mt-1 text-[11px] leading-5 text-blue-800">
+                    الإجراء المطلوب: {entry.requiredAction}
+                  </p>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    المسؤول المطلوب: {entry.responsibleParty}
+                  </p>
+                </div>
+                {entry.open && requirement && (
+                  <button
+                    type="button"
+                    onClick={() => onResolve(requirement)}
+                    className="shrink-0 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] font-bold text-blue-800 hover:bg-blue-100"
+                  >
+                    معالجة المصدر
+                  </button>
+                )}
+              </div>
+              <div className="mt-3 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 lg:grid-cols-[190px_180px_1fr_1fr]">
+                <label className="text-[10px] font-bold text-slate-500">
+                  حالة المتابعة
+                  <select
+                    value={entry.open ? entry.status : "closed"}
+                    disabled={!entry.open}
+                    onChange={(event) =>
+                      onChange(entry.requirementId, {
+                        status: event.target.value as FinalReviewStatus,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-800 disabled:bg-slate-100"
+                  >
+                    {entry.open ? (
+                      editableStatuses.map(([status, label]) => (
+                        <option key={status} value={status}>
+                          {label}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="closed">{FINAL_REVIEW_STATUSES.closed}</option>
+                    )}
+                  </select>
+                </label>
+                <label className="text-[10px] font-bold text-slate-500">
+                  مسؤول المتابعة
+                  <input
+                    value={entry.owner}
+                    disabled={!entry.open}
+                    onChange={(event) =>
+                      onChange(entry.requirementId, { owner: event.target.value })
+                    }
+                    placeholder="اسم المسؤول"
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-800 disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="text-[10px] font-bold text-slate-500">
+                  مرجع الإثبات
+                  <input
+                    value={entry.evidence}
+                    disabled={!entry.open}
+                    onChange={(event) =>
+                      onChange(entry.requirementId, { evidence: event.target.value })
+                    }
+                    placeholder="اسم الملف أو رقم المستند أو رابط المرجع"
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs text-slate-800 disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="text-[10px] font-bold text-slate-500">
+                  المعالجة المنفذة
+                  <textarea
+                    value={entry.response}
+                    disabled={!entry.open}
+                    onChange={(event) =>
+                      onChange(entry.requirementId, { response: event.target.value })
+                    }
+                    placeholder="اشرح ما تم تنفيذه أو نتيجة مراجعة المستند"
+                    rows={2}
+                    className="mt-1 w-full resize-y rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs leading-5 text-slate-800 disabled:bg-slate-100"
+                  />
+                </label>
+              </div>
+              <p className="mt-2 text-[10px] text-slate-400">
+                آخر تحديث: {entry.updatedAt.slice(0, 19).replace("T", " ")}
+                {entry.closedAt
+                  ? ` · أغلق في ${entry.closedAt.slice(0, 19).replace("T", " ")}`
+                  : ""}
+              </p>
+            </article>
+          );
+        })}
+        {!visible.length && (
+          <p className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
+            لا توجد بنود تطابق البحث أو حالة المتابعة المحددة.
+          </p>
+        )}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
+        <p className="text-[11px] leading-5 text-slate-500">
+          يتضمن التقرير الملخص والسجل الكامل والمتطلبات المفتوحة وسجل الإغلاق.
+        </p>
+        <button
+          type="button"
+          data-testid="export-final-review-register"
+          onClick={onExport}
+          className="rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-800"
+        >
+          تصدير سجل المراجعة Excel
         </button>
       </div>
     </Card>

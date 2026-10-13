@@ -66,9 +66,10 @@ import {
   validAuditFingerprint,
   type AuditFingerprint,
 } from "./audit-fingerprint.ts";
+import { validFinalReviewAction, type FinalReviewAction } from "./final-review.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 29;
+  schemaVersion: 30;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -77,10 +78,18 @@ export interface ProjectSnapshot {
   cashFlowAdjustments: CashFlowAdjustment[];
   noteDisclosures: NoteDisclosure[];
   reportApproval: ReportApproval;
+  finalReviewActions: FinalReviewAction[];
   auditFingerprint: AuditFingerprint;
 }
 
 type ProjectSnapshotContent = Omit<ProjectSnapshot, "auditFingerprint">;
+export type AuditableProjectContent = Omit<
+  ProjectSnapshotContent,
+  "schemaVersion" | "finalReviewActions"
+> & {
+  schemaVersion: 29 | 30;
+  finalReviewActions?: FinalReviewAction[];
+};
 
 export interface ProjectAuditMetrics {
   totalDebit: number;
@@ -108,7 +117,7 @@ export interface ProjectVersionComparison {
   currentMetrics: ProjectAuditMetrics;
 }
 
-function projectAuditAnalysis(content: ProjectSnapshotContent) {
+function projectAuditAnalysis(content: AuditableProjectContent) {
   const trialBalance = trialBalanceTotals(content.accounts);
   const income = incomeStatement(content.accounts);
   const position = balanceSheet(content.accounts);
@@ -135,11 +144,11 @@ function projectAuditAnalysis(content: ProjectSnapshotContent) {
   return { metrics, income, position, equityChanges, cashFlow };
 }
 
-function projectAuditMetrics(content: ProjectSnapshotContent): ProjectAuditMetrics {
+function projectAuditMetrics(content: AuditableProjectContent): ProjectAuditMetrics {
   return projectAuditAnalysis(content).metrics;
 }
 
-function createProjectAuditFingerprint(content: ProjectSnapshotContent): AuditFingerprint {
+export function createProjectAuditFingerprint(content: AuditableProjectContent): AuditFingerprint {
   const { metrics, income, position, equityChanges, cashFlow } = projectAuditAnalysis(content);
   return createAuditFingerprint({
     balances: {
@@ -175,6 +184,7 @@ function createProjectAuditFingerprint(content: ProjectSnapshotContent): AuditFi
     disclosures: {
       noteDisclosures: content.noteDisclosures,
       reportApproval: content.reportApproval,
+      ...(content.finalReviewActions ? { finalReviewActions: content.finalReviewActions } : {}),
     },
     zakat: {
       rows: content.zakatRows,
@@ -522,6 +532,7 @@ export function createProjectSnapshot(
   cashFlowAdjustments: CashFlowAdjustment[] = [],
   noteDisclosures: NoteDisclosure[] = [],
   reportApproval: ReportApproval = DEFAULT_REPORT_APPROVAL,
+  finalReviewActions: FinalReviewAction[] = [],
 ): ProjectSnapshot {
   validateProject(company, accounts);
   const normalizedRows = zakatRows.map((row) =>
@@ -531,10 +542,11 @@ export function createProjectSnapshot(
   const cashFlowAdjustmentIds = new Set<string>();
   const noteDisclosureIds = new Set<string>();
   const disclosedNoteClasses = new Set<string>();
+  const finalReviewActionIds = new Set<string>();
   const normalizedReportApproval = normalizeReportApproval(reportApproval);
   validateReportApproval(normalizedReportApproval);
   const content: ProjectSnapshotContent = {
-    schemaVersion: 29,
+    schemaVersion: 30,
     company: { ...company },
     accounts: accounts.map((account) => {
       const normalized = normalizeAccountClassification({ ...account });
@@ -606,6 +618,14 @@ export function createProjectSnapshot(
       return { ...disclosure };
     }),
     reportApproval: { ...normalizedReportApproval },
+    finalReviewActions: finalReviewActions.map((action, index) => {
+      if (!validFinalReviewAction(action))
+        throw new Error(`إجراء المراجعة النهائية رقم ${index + 1} غير صالح`);
+      if (finalReviewActionIds.has(action.requirementId))
+        throw new Error(`يوجد إجراء مراجعة نهائية مكرر للمتطلب «${action.requirementId}»`);
+      finalReviewActionIds.add(action.requirementId);
+      return { ...action };
+    }),
   };
   return { ...content, auditFingerprint: createProjectAuditFingerprint(content) };
 }
@@ -616,7 +636,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     !record(value) ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-      27, 28, 29,
+      27, 28, 29, 30,
     ].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
@@ -710,6 +730,14 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
       ? (value["reportApproval"] as unknown as ReportApproval)
       : DEFAULT_REPORT_APPROVAL;
   validateReportApproval(reportApproval);
+  const finalReviewActions: unknown = sourceSchemaVersion >= 30 ? value["finalReviewActions"] : [];
+  if (
+    !Array.isArray(finalReviewActions) ||
+    finalReviewActions.some((action) => !validFinalReviewAction(action)) ||
+    new Set((finalReviewActions as FinalReviewAction[]).map((action) => action.requirementId))
+      .size !== finalReviewActions.length
+  )
+    throw new Error("بيانات سجل المراجعة النهائية في ملف المشروع غير صالحة");
   const rows: unknown = value["schemaVersion"] === 1 ? [] : value["zakatRows"];
   if (
     !Array.isArray(rows) ||
@@ -1006,12 +1034,27 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     cashFlowAdjustments as CashFlowAdjustment[],
     noteDisclosures as NoteDisclosure[],
     reportApproval,
+    finalReviewActions as FinalReviewAction[],
   );
+  const fingerprintToVerify =
+    sourceSchemaVersion === 29
+      ? createProjectAuditFingerprint({
+          schemaVersion: 29,
+          company: restored.company,
+          accounts: restored.accounts,
+          zakatRows: restored.zakatRows,
+          zakatProfile: restored.zakatProfile,
+          zakatCertification: restored.zakatCertification,
+          cashFlowAdjustments: restored.cashFlowAdjustments,
+          noteDisclosures: restored.noteDisclosures,
+          reportApproval: restored.reportApproval,
+        })
+      : restored.auditFingerprint;
   if (
     sourceSchemaVersion >= 29 &&
     validAuditFingerprint(sourceAuditFingerprint) &&
-    (Object.keys(restored.auditFingerprint) as Array<keyof AuditFingerprint>).some(
-      (key) => restored.auditFingerprint[key] !== sourceAuditFingerprint[key],
+    (Object.keys(fingerprintToVerify) as Array<keyof AuditFingerprint>).some(
+      (key) => fingerprintToVerify[key] !== sourceAuditFingerprint[key],
     )
   )
     throw new Error("فشلت مطابقة بصمة التدقيق؛ ربما تغير محتوى ملف المشروع بعد حفظه أو تعرض للتلف");

@@ -34,6 +34,38 @@ test("واجهة عربية ومطابقة الإقرار تعرض الحقول 
     raw: true,
   });
   expect(requirementRows.some((row) => row[0] === "إجمالي المتطلبات المفتوحة")).toBe(true);
+  const finalReview = page.getByTestId("final-review-register");
+  await expect(finalReview).toBeVisible();
+  const firstReviewItem = finalReview.locator("[data-final-review-status]").first();
+  await expect(firstReviewItem).toBeVisible();
+  await firstReviewItem.getByPlaceholder("اسم المسؤول").fill("أحمد المراجع");
+  await firstReviewItem
+    .getByPlaceholder("اسم الملف أو رقم المستند أو رابط المرجع")
+    .fill("WP-FINAL-01");
+  await firstReviewItem
+    .getByPlaceholder("اشرح ما تم تنفيذه أو نتيجة مراجعة المستند")
+    .fill("تمت مراجعة المستند وربطه ببند العمل");
+  await firstReviewItem.getByLabel("حالة المتابعة").selectOption("documented");
+  await expect(firstReviewItem).toHaveAttribute("data-final-review-status", "documented");
+
+  const finalReviewDownloadPromise = page.waitForEvent("download");
+  await finalReview.getByTestId("export-final-review-register").click();
+  const finalReviewDownload = await finalReviewDownloadPromise;
+  expect(finalReviewDownload.suggestedFilename()).toMatch(/^سجل-المراجعة-النهائية-\d{4}\.xlsx$/);
+  const finalReviewPath = await finalReviewDownload.path();
+  expect(finalReviewPath).not.toBeNull();
+  const finalReviewWorkbook = XLSX.read(await readFile(finalReviewPath!));
+  expect(finalReviewWorkbook.SheetNames).toEqual([
+    "ملخص المراجعة",
+    "السجل الكامل",
+    "المتطلبات المفتوحة",
+    "سجل الإغلاق",
+  ]);
+  const finalReviewRows = XLSX.utils.sheet_to_json<(string | number)[]>(
+    finalReviewWorkbook.Sheets["السجل الكامل"]!,
+    { header: 1, raw: true },
+  );
+  expect(finalReviewRows.some((row) => row[1] === "تم توثيق المعالجة")).toBe(true);
   const zakatReadiness = readinessPanel.locator('[data-readiness-check="zakat"]');
   await expect(zakatReadiness).toContainText("معلق");
   await zakatReadiness.getByRole("button", { name: "معالجة" }).click();
@@ -215,8 +247,10 @@ test("حفظ المشروع ومقارنته بنفس النسخة يثبت ال
   expect(path).not.toBeNull();
 
   const saved = JSON.parse(await readFile(path!, "utf8")) as Record<string, unknown>;
-  expect(saved["schemaVersion"]).toBe(29);
+  expect(saved["schemaVersion"]).toBe(30);
   expect(saved["auditFingerprint"]).toBeDefined();
+  expect(Array.isArray(saved["finalReviewActions"])).toBe(true);
+  expect((saved["finalReviewActions"] as unknown[]).length).toBeGreaterThan(0);
 
   await page.getByTestId("project-comparison-input").setInputFiles(path!);
   const comparison = page.getByTestId("project-comparison");
