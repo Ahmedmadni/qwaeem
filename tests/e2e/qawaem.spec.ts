@@ -9,6 +9,42 @@ test.beforeEach(async ({ page }) => {
   await expect(page).toHaveTitle(/قوائم/);
 });
 
+test("متطلبات PWA متاحة للتثبيت والعمل دون اتصال", async ({ page, request }) => {
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
+    "href",
+    "/manifest.webmanifest",
+  );
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#1d4ed8");
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
+    "href",
+    "/icons/apple-touch-icon.png",
+  );
+
+  const manifestResponse = await request.get("/manifest.webmanifest");
+  expect(manifestResponse.ok()).toBe(true);
+  const manifest = (await manifestResponse.json()) as Record<string, unknown>;
+  expect(manifest["name"]).toContain("قوائم");
+  expect(manifest["display"]).toBe("standalone");
+  expect(manifest["dir"]).toBe("rtl");
+  expect(manifest["lang"]).toBe("ar-SA");
+  const icons = manifest["icons"] as Array<Record<string, unknown>>;
+  expect(icons.some((icon) => icon["sizes"] === "192x192")).toBe(true);
+  expect(icons.some((icon) => icon["sizes"] === "512x512")).toBe(true);
+  expect(icons.some((icon) => icon["purpose"] === "maskable")).toBe(true);
+
+  const serviceWorkerResponse = await request.get("/sw.js");
+  expect(serviceWorkerResponse.ok()).toBe(true);
+  const serviceWorker = await serviceWorkerResponse.text();
+  expect(serviceWorker).toContain('self.addEventListener("install"');
+  expect(serviceWorker).toContain('self.addEventListener("fetch"');
+  expect(serviceWorker).toContain('caches.match("/offline.html")');
+
+  for (const icon of icons) {
+    const iconResponse = await request.get(String(icon["src"]));
+    expect(iconResponse.ok()).toBe(true);
+  }
+});
+
 test("واجهة عربية ومطابقة الإقرار تعرض الحقول وحالات الجاهزية", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await expect(
