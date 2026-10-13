@@ -41,6 +41,10 @@ import {
   createProjectSnapshot,
   parseProjectSnapshot,
 } from "../src/lib/project.ts";
+import {
+  buildProjectComparisonWorkbook,
+  compareProjectSnapshotsDetailed,
+} from "../src/lib/project-comparison.ts";
 import { canonicalStringify, sha256Hex } from "../src/lib/audit-fingerprint.ts";
 import {
   DEFAULT_REPORT_APPROVAL,
@@ -2519,6 +2523,128 @@ test("project comparison isolates classification changes and reports output impa
   assert.equal(comparison.changes.find((change) => change.id === "zakat")?.changed, true);
   assert.equal(comparison.changes.find((change) => change.id === "outputs")?.changed, true);
   assert.equal(compareProjectSnapshots(reference, reference).identical, true);
+});
+
+test("detailed project comparison matches independent imports and exports an auditable workbook", () => {
+  const reference = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  const currentAccounts = DEFAULT_ACCOUNTS.map((account, index) => ({
+    ...account,
+    id: `imported-${index}`,
+    ...(index === 0
+      ? {
+          name: `${account.name} الرئيسي`,
+          debit: String(parseAmount(account.debit) + 100),
+          statementClass: "tradeReceivables" as const,
+        }
+      : index === 1
+        ? { debit: String(parseAmount(account.debit) - 100) }
+        : {}),
+  }));
+  currentAccounts.push({
+    id: "imported-zero-account",
+    code: "119999",
+    name: "حساب صفري جديد",
+    debit: "0.00",
+    credit: "0.00",
+    priorDebit: "0.00",
+    priorCredit: "0.00",
+    ...classificationDefaults("otherCurrentAssets", "manual"),
+    zakatClass: "otherCurrentAsset",
+  });
+  const current = createProjectSnapshot(
+    DEFAULT_COMPANY,
+    currentAccounts,
+    [
+      {
+        id: "new-zakat-row",
+        rule: "liability",
+        amount: "0.00",
+        accountId: currentAccounts[8]!.id,
+        evidence: "مرجع جديد",
+        reviewed: false,
+      },
+    ],
+    DEFAULT_ZAKAT_PROFILE,
+    DEFAULT_ZAKAT_CERTIFICATION,
+    [],
+    [],
+    { ...DEFAULT_REPORT_APPROVAL, notes: "تحديث نطاق المراجعة" },
+  );
+
+  const comparison = compareProjectSnapshotsDetailed(reference, current);
+  assert.equal(comparison.identical, false);
+  assert.equal(comparison.counts.accounts.added, 1);
+  assert.equal(comparison.counts.accounts.removed, 0);
+  assert.equal(comparison.counts.accounts.changed, 2);
+  assert.equal(
+    comparison.accountDifferences.find((row) => row.currentCode === DEFAULT_ACCOUNTS[0]!.code)
+      ?.matchBasis,
+    "code",
+  );
+  assert.ok(
+    comparison.classificationDifferences.some(
+      (row) =>
+        row.accountCode === DEFAULT_ACCOUNTS[0]!.code && row.field === "التصنيف المالي الهرمي",
+    ),
+  );
+  assert.equal(comparison.counts.zakat.added, 1);
+  assert.ok(
+    comparison.contextDifferences.some(
+      (row) => row.section === "approval" && row.field === "ملاحظات الإصدار",
+    ),
+  );
+  assert.ok(comparison.detailCount >= 6);
+
+  const workbook = buildProjectComparisonWorkbook(comparison);
+  assert.deepEqual(workbook.SheetNames, [
+    "ملخص المقارنة",
+    "فروقات الحسابات",
+    "فروقات التصنيف",
+    "فروقات الزكاة",
+    "فروقات أخرى",
+  ]);
+  const summaryRows = XLSX.utils.sheet_to_json<(string | number)[]>(
+    workbook.Sheets["ملخص المقارنة"]!,
+    { header: 1, raw: true },
+  );
+  assert.ok(
+    summaryRows.some(
+      (row) =>
+        row[0] === "معرف تدقيق النسخة المرجعية" && row[1] === reference.auditFingerprint.auditId,
+    ),
+  );
+  const accountRows = XLSX.utils.sheet_to_json<(string | number)[]>(
+    workbook.Sheets["فروقات الحسابات"]!,
+    { header: 1, raw: true },
+  );
+  assert.ok(accountRows.some((row) => row[3] === "119999" && row[0] === "مضاف"));
+});
+
+test("detailed account matching falls back to stable id then unique name and type", () => {
+  const reference = createProjectSnapshot(DEFAULT_COMPANY, DEFAULT_ACCOUNTS);
+  const idMatchedAccounts = DEFAULT_ACCOUNTS.map((account, index) =>
+    index === 0 ? { ...account, code: "NEW-CODE" } : account,
+  );
+  const idComparison = compareProjectSnapshotsDetailed(
+    reference,
+    createProjectSnapshot(DEFAULT_COMPANY, idMatchedAccounts),
+  );
+  assert.equal(
+    idComparison.accountDifferences.find((row) => row.currentCode === "NEW-CODE")?.matchBasis,
+    "id",
+  );
+
+  const nameMatchedAccounts = DEFAULT_ACCOUNTS.map((account, index) =>
+    index === 0 ? { ...account, id: "new-id", code: "" } : account,
+  );
+  const nameComparison = compareProjectSnapshotsDetailed(
+    reference,
+    createProjectSnapshot(DEFAULT_COMPANY, nameMatchedAccounts),
+  );
+  assert.equal(
+    nameComparison.accountDifferences.find((row) => row.currentAccountId === "new-id")?.matchBasis,
+    "nameType",
+  );
 });
 
 test("project import rejects duplicate ids, unknown types and invalid dates", () => {
