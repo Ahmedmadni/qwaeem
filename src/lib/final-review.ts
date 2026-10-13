@@ -82,11 +82,41 @@ export function validFinalReviewAction(value: unknown): value is FinalReviewActi
     "updatedAt",
     "closedAt",
   ];
+  if (!stringFields.every((field) => typeof action[field] === "string")) return false;
+  const status = action["status"] as FinalReviewStatus;
+  const area = action["area"] as ClientMissingRequirement["area"];
+  const responsibleParty = action[
+    "responsibleParty"
+  ] as ClientMissingRequirement["responsibleParty"];
+  const requirement: ClientMissingRequirement = {
+    id: String(action["requirementId"]),
+    area,
+    item: String(action["item"]),
+    detail: String(action["detail"]),
+    requiredAction: String(action["requiredAction"]),
+    responsibleParty,
+  };
+  const documentedComplete = Boolean(
+    String(action["response"]).trim() &&
+    String(action["evidence"]).trim() &&
+    String(action["owner"]).trim(),
+  );
   return (
-    stringFields.every((field) => typeof action[field] === "string") &&
     Boolean(action["requirementId"]) &&
+    [
+      "القوائم المالية",
+      "تصنيف الحسابات",
+      "التدفقات النقدية",
+      "الإيضاحات",
+      "الزكاة",
+      "الاعتماد",
+    ].includes(area) &&
+    ["فريق الإعداد", "العميل / فريق الإعداد", "المختص الزكوي"].includes(responsibleParty) &&
     /^[a-f0-9]{64}$/.test(String(action["requirementDigest"])) &&
-    Object.hasOwn(FINAL_REVIEW_STATUSES, String(action["status"])) &&
+    finalReviewRequirementDigest(requirement) === action["requirementDigest"] &&
+    Object.hasOwn(FINAL_REVIEW_STATUSES, status) &&
+    (status !== "documented" || documentedComplete) &&
+    (status === "closed" ? Boolean(action["closedAt"]) : !action["closedAt"]) &&
     Number.isInteger(action["revision"]) &&
     Number(action["revision"]) >= 1 &&
     isIsoDateTime(String(action["updatedAt"])) &&

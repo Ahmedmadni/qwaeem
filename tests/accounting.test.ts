@@ -423,6 +423,8 @@ test("final review register tracks, reopens and automatically closes derived exc
   assert.equal(actions.length, requirements.length);
   assert.ok(actions.every(validFinalReviewAction));
   const target = actions.find((action) => action.area === "الزكاة")!;
+  assert.equal(validFinalReviewAction({ ...target, status: "documented" }), false);
+  assert.equal(validFinalReviewAction({ ...target, requirementDigest: "0".repeat(64) }), false);
   actions = updateFinalReviewAction(
     actions,
     target.requirementId,

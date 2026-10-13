@@ -804,14 +804,29 @@ export function QawaemDashboard() {
 
   const doExcel = () => {
     if (!canExport()) return;
-    if (!currentProjectSnapshot) {
+    let snapshot: ReturnType<typeof createProjectSnapshot>;
+    try {
+      const reviewActions = syncFinalReviewActions(finalReviewRequirements, finalReviewActions);
+      if (reviewActions !== finalReviewActions) setFinalReviewActions(reviewActions);
+      snapshot = createProjectSnapshot(
+        company,
+        accounts,
+        zakatRows,
+        zakatProfile,
+        zakatCertification,
+        cashFlowAdjustments,
+        noteDisclosures,
+        reportApproval,
+        reviewActions,
+      );
+    } catch {
       setMsg({ kind: "err", text: "تعذّر إنشاء بصمة تدقيق للحزمة؛ راجع بيانات المشروع" });
       return;
     }
     exportWorkbook(
       accounts,
       company,
-      currentProjectSnapshot.auditFingerprint,
+      snapshot.auditFingerprint,
       effectiveNotes,
       zakatRows,
       zakatProfile,
