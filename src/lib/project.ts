@@ -11,9 +11,14 @@ import {
   ZAKAT_ACCOUNT_CLASSIFICATIONS,
   accountAllocationTotals,
   accountClassificationFamily,
+  balanceSheet,
+  cashFlowStatement,
+  equityChangesStatement,
+  incomeStatement,
   normalizeAccountClassification,
   normalizeAccountAllocation,
   parseAmount,
+  trialBalanceTotals,
   validStatementClassification,
   validZakatClassification,
   type Account,
@@ -56,9 +61,14 @@ import {
   validateReportApproval,
   type ReportApproval,
 } from "./report-approval.ts";
+import {
+  createAuditFingerprint,
+  validAuditFingerprint,
+  type AuditFingerprint,
+} from "./audit-fingerprint.ts";
 
 export interface ProjectSnapshot {
-  schemaVersion: 28;
+  schemaVersion: 29;
   company: CompanyProfile;
   accounts: Account[];
   zakatRows: ZakatWorkpaperRow[];
@@ -67,6 +77,172 @@ export interface ProjectSnapshot {
   cashFlowAdjustments: CashFlowAdjustment[];
   noteDisclosures: NoteDisclosure[];
   reportApproval: ReportApproval;
+  auditFingerprint: AuditFingerprint;
+}
+
+type ProjectSnapshotContent = Omit<ProjectSnapshot, "auditFingerprint">;
+
+export interface ProjectAuditMetrics {
+  totalDebit: number;
+  totalCredit: number;
+  netIncome: number;
+  totalAssets: number;
+  totalLiabilities: number;
+  totalEquity: number;
+  netCashChange: number;
+  zakatBase: number;
+  zakatDue: number | null;
+}
+
+export interface ProjectVersionComparison {
+  identical: boolean;
+  changedCount: number;
+  referenceAuditId: string;
+  currentAuditId: string;
+  changes: Array<{
+    id: "balances" | "classifications" | "disclosures" | "zakat" | "outputs";
+    label: string;
+    changed: boolean;
+  }>;
+  referenceMetrics: ProjectAuditMetrics;
+  currentMetrics: ProjectAuditMetrics;
+}
+
+function projectAuditAnalysis(content: ProjectSnapshotContent) {
+  const trialBalance = trialBalanceTotals(content.accounts);
+  const income = incomeStatement(content.accounts);
+  const position = balanceSheet(content.accounts);
+  const equityChanges = equityChangesStatement(content.accounts);
+  const cashFlow = cashFlowStatement(content.accounts, content.cashFlowAdjustments);
+  const zakat = zakatWorkpaper(
+    content.company,
+    content.accounts,
+    content.zakatRows,
+    content.zakatProfile,
+    content.zakatCertification,
+  );
+  const metrics: ProjectAuditMetrics = {
+    totalDebit: trialBalance.totalDebit,
+    totalCredit: trialBalance.totalCredit,
+    netIncome: income.netIncome,
+    totalAssets: position.totalAssets,
+    totalLiabilities: position.totalLiabilities,
+    totalEquity: position.totalEquity,
+    netCashChange: cashFlow.netCashChange,
+    zakatBase: zakat.baseLimits.preliminaryBase,
+    zakatDue: zakat.zakatDue,
+  };
+  return { metrics, income, position, equityChanges, cashFlow };
+}
+
+function projectAuditMetrics(content: ProjectSnapshotContent): ProjectAuditMetrics {
+  return projectAuditAnalysis(content).metrics;
+}
+
+function createProjectAuditFingerprint(content: ProjectSnapshotContent): AuditFingerprint {
+  const { metrics, income, position, equityChanges, cashFlow } = projectAuditAnalysis(content);
+  return createAuditFingerprint({
+    balances: {
+      company: content.company,
+      accounts: content.accounts.map((account) => ({
+        id: account.id,
+        code: account.code,
+        name: account.name,
+        type: account.type,
+        debit: account.debit,
+        credit: account.credit,
+        priorDebit: account.priorDebit,
+        priorCredit: account.priorCredit,
+        openingBalance: account.openingBalance,
+      })),
+      cashFlowAdjustments: content.cashFlowAdjustments,
+    },
+    classifications: content.accounts.map((account) => ({
+      id: account.id,
+      type: account.type,
+      statementClass: account.statementClass,
+      noteClass: account.noteClass,
+      cashFlowClass: account.cashFlowClass,
+      taxClass: account.taxClass,
+      counterpartyClass: account.counterpartyClass,
+      holdingPurpose: account.holdingPurpose,
+      zakatClass: account.zakatClass,
+      zakatFlag: account.zakatFlag,
+      mappingConfidence: account.mappingConfidence,
+      mappingSource: account.mappingSource,
+      allocations: account.allocations,
+    })),
+    disclosures: {
+      noteDisclosures: content.noteDisclosures,
+      reportApproval: content.reportApproval,
+    },
+    zakat: {
+      rows: content.zakatRows,
+      profile: content.zakatProfile,
+      certification: content.zakatCertification,
+      accountInputs: content.accounts.map((account) => ({
+        id: account.id,
+        type: account.type,
+        debit: account.debit,
+        credit: account.credit,
+        zakatClass: account.zakatClass,
+        allocations: account.allocations,
+      })),
+      result: { base: metrics.zakatBase, due: metrics.zakatDue },
+    },
+    outputs: {
+      ...metrics,
+      income,
+      position,
+      equityChanges,
+      cashFlow,
+    },
+    package: content,
+  });
+}
+
+export function compareProjectSnapshots(
+  reference: ProjectSnapshot,
+  current: ProjectSnapshot,
+): ProjectVersionComparison {
+  const referenceFingerprint = reference.auditFingerprint;
+  const currentFingerprint = current.auditFingerprint;
+  const changes: ProjectVersionComparison["changes"] = [
+    {
+      id: "balances",
+      label: "الأرصدة وبيانات الفترة",
+      changed: referenceFingerprint.balancesHash !== currentFingerprint.balancesHash,
+    },
+    {
+      id: "classifications",
+      label: "التصنيفات والتوزيعات",
+      changed: referenceFingerprint.classificationsHash !== currentFingerprint.classificationsHash,
+    },
+    {
+      id: "disclosures",
+      label: "الإيضاحات والاعتماد",
+      changed: referenceFingerprint.disclosuresHash !== currentFingerprint.disclosuresHash,
+    },
+    {
+      id: "zakat",
+      label: "مدخلات ونتيجة الزكاة",
+      changed: referenceFingerprint.zakatHash !== currentFingerprint.zakatHash,
+    },
+    {
+      id: "outputs",
+      label: "مخرجات القوائم",
+      changed: referenceFingerprint.outputsHash !== currentFingerprint.outputsHash,
+    },
+  ];
+  return {
+    identical: referenceFingerprint.packageHash === currentFingerprint.packageHash,
+    changedCount: changes.filter((change) => change.changed).length,
+    referenceAuditId: referenceFingerprint.auditId,
+    currentAuditId: currentFingerprint.auditId,
+    changes,
+    referenceMetrics: projectAuditMetrics(reference),
+    currentMetrics: projectAuditMetrics(current),
+  };
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -357,8 +533,8 @@ export function createProjectSnapshot(
   const disclosedNoteClasses = new Set<string>();
   const normalizedReportApproval = normalizeReportApproval(reportApproval);
   validateReportApproval(normalizedReportApproval);
-  return {
-    schemaVersion: 28,
+  const content: ProjectSnapshotContent = {
+    schemaVersion: 29,
     company: { ...company },
     accounts: accounts.map((account) => {
       const normalized = normalizeAccountClassification({ ...account });
@@ -431,6 +607,7 @@ export function createProjectSnapshot(
     }),
     reportApproval: { ...normalizedReportApproval },
   };
+  return { ...content, auditFingerprint: createProjectAuditFingerprint(content) };
 }
 
 export function parseProjectSnapshot(text: string): ProjectSnapshot {
@@ -439,12 +616,16 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     !record(value) ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-      27, 28,
+      27, 28, 29,
     ].includes(value["schemaVersion"] as number) ||
     !record(value["company"]) ||
     !Array.isArray(value["accounts"])
   )
     throw new Error("ملف المشروع غير مدعوم أو غير مكتمل");
+  const sourceSchemaVersion = Number(value["schemaVersion"]);
+  const sourceAuditFingerprint = value["auditFingerprint"];
+  if (sourceSchemaVersion >= 29 && !validAuditFingerprint(sourceAuditFingerprint))
+    throw new Error("بصمة التدقيق في ملف المشروع مفقودة أو غير صالحة");
   const company = value["company"];
   const companyKeys = [
     "name",
@@ -816,7 +997,7 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
   validateProject(snapshot.company, snapshot.accounts);
   const normalizedAccounts = snapshot.accounts.map(normalizeAccountClassification);
   validateProject(snapshot.company, normalizedAccounts);
-  return createProjectSnapshot(
+  const restored = createProjectSnapshot(
     snapshot.company,
     normalizedAccounts,
     normalizedRows,
@@ -826,4 +1007,13 @@ export function parseProjectSnapshot(text: string): ProjectSnapshot {
     noteDisclosures as NoteDisclosure[],
     reportApproval,
   );
+  if (
+    sourceSchemaVersion >= 29 &&
+    validAuditFingerprint(sourceAuditFingerprint) &&
+    (Object.keys(restored.auditFingerprint) as Array<keyof AuditFingerprint>).some(
+      (key) => restored.auditFingerprint[key] !== sourceAuditFingerprint[key],
+    )
+  )
+    throw new Error("فشلت مطابقة بصمة التدقيق؛ ربما تغير محتوى ملف المشروع بعد حفظه أو تعرض للتلف");
+  return restored;
 }

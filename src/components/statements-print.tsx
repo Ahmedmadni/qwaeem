@@ -60,6 +60,7 @@ import {
   reportApprovalReadiness,
   type ReportApproval,
 } from "@/lib/report-approval";
+import type { AuditFingerprint } from "@/lib/audit-fingerprint";
 
 const th: React.CSSProperties = {
   border: "1px solid #cbd5e1",
@@ -323,6 +324,7 @@ export const StatementsPrint = forwardRef<
     cashFlowAdjustments: CashFlowAdjustment[];
     reportApproval: ReportApproval;
     deliveryReadiness: DeliveryReadiness;
+    auditFingerprint?: AuditFingerprint | null;
     zakatSummary?: ZakatPrintSummary | null;
   }
 >(function StatementsPrint(
@@ -337,6 +339,7 @@ export const StatementsPrint = forwardRef<
     cashFlowAdjustments,
     reportApproval,
     deliveryReadiness,
+    auditFingerprint,
     zakatSummary,
   },
   ref,
@@ -355,6 +358,7 @@ export const StatementsPrint = forwardRef<
   const packageSections = [
     "بيانات المنشأة",
     "سجل إصدار واعتماد الحزمة",
+    ...(auditFingerprint ? ["بصمة التدقيق وسلامة الحزمة"] : []),
     "فهرس حزمة القوائم",
     "جاهزية التسليم",
     "ميزان المراجعة",
@@ -505,6 +509,46 @@ export const StatementsPrint = forwardRef<
           </p>
         )}
       </section>
+
+      {auditFingerprint && (
+        <section className="print-page" data-print-section="audit-fingerprint" style={page}>
+          <h2 style={h2}>بصمة التدقيق وسلامة الحزمة</h2>
+          <p style={{ margin: "0 0 14px", fontSize: 11, lineHeight: 1.8, color: "#475569" }}>
+            تستخدم البصمة للتحقق من أن ملف المشروع والأرصدة والتصنيفات ونتيجة الزكاة لم تتغير بعد
+            الحفظ. وهي أداة سلامة داخلية وليست توقيعاً رقمياً صادراً من جهة خارجية.
+          </p>
+          <table style={table} data-testid="audit-fingerprint">
+            <tbody>
+              {[
+                ["معرف التدقيق", auditFingerprint.auditId],
+                ["إصدار آلية البصمة", auditFingerprint.version],
+                ["الأرصدة وبيانات الفترة", auditFingerprint.balancesHash],
+                ["التصنيفات والتوزيعات", auditFingerprint.classificationsHash],
+                ["الإيضاحات والاعتماد", auditFingerprint.disclosuresHash],
+                ["مدخلات ونتيجة الزكاة", auditFingerprint.zakatHash],
+                ["مخرجات القوائم", auditFingerprint.outputsHash],
+                ["ملف المشروع الكامل", auditFingerprint.packageHash],
+              ].map(([label, value]) => (
+                <tr key={label}>
+                  <td style={{ ...strongTd, width: 180 }}>{label}</td>
+                  <td
+                    style={{
+                      ...td,
+                      direction: "ltr",
+                      textAlign: "left",
+                      fontFamily: "monospace",
+                      fontSize: 10,
+                      wordBreak: "break-all",
+                    }}
+                  >
+                    {value}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <section className="print-page" data-print-section="package-index" style={page}>
         <h2 style={h2}>فهرس حزمة القوائم</h2>
