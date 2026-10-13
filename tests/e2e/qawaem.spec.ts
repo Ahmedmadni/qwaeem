@@ -225,6 +225,31 @@ test("حفظ المشروع ومقارنته بنفس النسخة يثبت ال
   await expect(
     comparison.locator("[data-comparison-change]").filter({ hasText: "مطابق" }),
   ).toHaveCount(5);
+  await expect(page.getByTestId("project-comparison-details")).toContainText(
+    "لا توجد فروقات تفصيلية؛ النسختان متطابقتان.",
+  );
+
+  const comparisonDownloadPromise = page.waitForEvent("download");
+  await page.getByTestId("project-comparison-export").click();
+  const comparisonDownload = await comparisonDownloadPromise;
+  expect(comparisonDownload.suggestedFilename()).toMatch(/^مقارنة-نسخ-المشروع-\d{4}\.xlsx$/);
+  const comparisonPath = await comparisonDownload.path();
+  expect(comparisonPath).not.toBeNull();
+  const comparisonWorkbook = XLSX.read(await readFile(comparisonPath!));
+  expect(comparisonWorkbook.SheetNames).toEqual([
+    "ملخص المقارنة",
+    "فروقات الحسابات",
+    "فروقات التصنيف",
+    "فروقات الزكاة",
+    "فروقات أخرى",
+  ]);
+  const comparisonSummary = XLSX.utils.sheet_to_json<(string | number)[]>(
+    comparisonWorkbook.Sheets["ملخص المقارنة"]!,
+    { header: 1, raw: true },
+  );
+  expect(comparisonSummary.some((row) => row[0] === "النتيجة" && row[1] === "مطابقة تماماً")).toBe(
+    true,
+  );
 });
 
 test("النسخة النهائية تتطلب اعتماداً كاملاً وجاهزية شاملة", async ({ page }) => {
