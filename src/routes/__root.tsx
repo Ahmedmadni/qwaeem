@@ -11,6 +11,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { PwaManager } from "../components/pwa-manager";
 
 function NotFoundComponent() {
   return (
@@ -86,6 +87,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           "مساحة عمل مراجعة للميزانية العمومية: تسوية لحظية، وضع تصفية بقواعد الأرصدة الصفرية، وتصدير CSV.",
       },
       { name: "author", content: "Qawaem" },
+      { name: "theme-color", content: "#1d4ed8" },
+      { name: "application-name", content: "قوائم" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
+      { name: "apple-mobile-web-app-title", content: "قوائم" },
+      { name: "format-detection", content: "telephone=no" },
       { property: "og:title", content: "قوائم — منصة المراجعة المالية" },
       {
         property: "og:description",
@@ -100,7 +108,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "icon", href: "/icons/qwaeem-192.png", type: "image/png", sizes: "192x192" },
+      { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png", sizes: "180x180" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
@@ -136,6 +147,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
+      <PwaManager />
     </QueryClientProvider>
   );
 }
