@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import * as XLSX from "xlsx";
 
@@ -7,6 +7,32 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await expect(page).toHaveTitle(/قوائم/);
+});
+
+async function clickMenuAction(page: Page, menuTestId: string, actionName: string) {
+  const menu = page.getByTestId(menuTestId);
+  if ((await menu.getAttribute("open")) === null) await menu.locator("summary").click();
+  await menu.getByRole("button", { name: actionName, exact: true }).click();
+}
+
+test("المسار الافتراضي مختصر والأدوات المتقدمة اختيارية", async ({ page }) => {
+  const workflow = page.getByTestId("simple-workflow");
+  await expect(workflow).toBeVisible();
+  await expect(workflow.locator("[data-workflow-step]")).toHaveCount(3);
+  await expect(workflow).toContainText("ثلاث خطوات فقط");
+  await expect(page.getByRole("button", { name: "استيراد الميزان" })).toBeVisible();
+  await expect(page.locator("nav").getByRole("button")).toHaveCount(7);
+
+  const bulkActions = page.getByTestId("bulk-classification-actions");
+  await expect(bulkActions.getByRole("button", { name: "إعادة الاقتراح الآلي" })).toBeHidden();
+
+  const additionalActions = page.getByTestId("additional-actions");
+  await expect(additionalActions.getByRole("button", { name: "حفظ مشروع" })).toBeHidden();
+  await additionalActions.locator("summary").click();
+  await expect(additionalActions.getByRole("button", { name: "حفظ مشروع" })).toBeVisible();
+  await expect(
+    additionalActions.getByRole("button", { name: "دليل المواد الزكوية" }),
+  ).toBeVisible();
 });
 
 test("متطلبات PWA متاحة للتثبيت والعمل دون اتصال", async ({ page, request }) => {
@@ -171,7 +197,7 @@ test("التخطيط المرجعي يحافظ على غلاف مستقل وقا
 
 test("تصدير Word ينتج DOCX كاملاً بفواصل صفحات وبنود صفرية", async ({ page }) => {
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "تصدير Word" }).click();
+  await clickMenuAction(page, "export-actions", "تصدير Word");
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^القوائم-المالية-\d{4}\.docx$/);
 
@@ -202,7 +228,7 @@ test("تصدير Word ينتج DOCX كاملاً بفواصل صفحات وبن�
 
 test("تصدير Excel يربط بنود القوائم بأرقام الإيضاحات", async ({ page }) => {
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "تصدير Excel" }).click();
+  await clickMenuAction(page, "export-actions", "تصدير Excel");
   const download = await downloadPromise;
   const path = await download.path();
   expect(path).not.toBeNull();
@@ -277,7 +303,7 @@ test("تصدير Excel يربط بنود القوائم بأرقام الإيض�
 test("حفظ المشروع ومقارنته بنفس النسخة يثبت التطابق بالبصمة", async ({ page }) => {
   await expect(page.getByTestId("current-audit-id")).toContainText(/QW-[A-F0-9]{16}/);
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "حفظ مشروع" }).click();
+  await clickMenuAction(page, "additional-actions", "حفظ مشروع");
   const download = await downloadPromise;
   const path = await download.path();
   expect(path).not.toBeNull();
@@ -323,10 +349,10 @@ test("حفظ المشروع ومقارنته بنفس النسخة يثبت ال
 });
 
 test("النسخة النهائية تتطلب اعتماداً كاملاً وجاهزية شاملة", async ({ page }) => {
-  await page.getByRole("button", { name: "بيانات المنشأة والاعتماد" }).click();
+  await page.getByRole("button", { name: "بيانات المنشأة", exact: true }).click();
   const approval = page.getByTestId("report-approval-settings");
   await approval.getByLabel("حالة الحزمة").selectOption("final");
-  await page.getByRole("button", { name: "تصدير Word" }).click();
+  await clickMenuAction(page, "export-actions", "تصدير Word");
   await expect(page.getByText(/لا يمكن إصدار نسخة نهائية قبل استكمال/)).toBeVisible();
 
   await approval.getByLabel("معدّ القوائم").fill("أحمد المعد");
@@ -336,7 +362,7 @@ test("النسخة النهائية تتطلب اعتماداً كاملاً و�
   await approval.getByLabel("المعتمد", { exact: true }).fill("مدير الاعتماد");
   await approval.getByLabel("تاريخ الاعتماد").fill("2026-10-06");
 
-  await page.getByRole("button", { name: "تصدير Word" }).click();
+  await clickMenuAction(page, "export-actions", "تصدير Word");
   await expect(
     page.getByText(/لا يمكن إصدار نسخة نهائية قبل استكمال جاهزية التسليم/),
   ).toBeVisible();
@@ -344,7 +370,7 @@ test("النسخة النهائية تتطلب اعتماداً كاملاً و�
   await approval.getByLabel("حالة الحزمة").selectOption("draft");
 
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "تصدير Word" }).click();
+  await clickMenuAction(page, "export-actions", "تصدير Word");
   const download = await downloadPromise;
   const path = await download.path();
   const archive = unzipSync(new Uint8Array(await readFile(path!)));
@@ -356,7 +382,7 @@ test("النسخة النهائية تتطلب اعتماداً كاملاً و�
 });
 
 test("تصدير PDF ينتج مستنداً فعلياً متعدد الصفحات", async ({ page }) => {
-  await page.getByRole("button", { name: "تصدير PDF" }).click();
+  await clickMenuAction(page, "export-actions", "تصدير PDF");
   const printFrame = page.locator('iframe[style*="right: -10000px"]');
   await expect(printFrame).toHaveCount(1);
   const frameHandle = await printFrame.elementHandle();

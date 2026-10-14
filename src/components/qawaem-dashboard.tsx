@@ -201,6 +201,8 @@ const TABS: { key: TabKey; label: string; sub: string }[] = [
   { key: "notes", label: "الإيضاحات المتممة", sub: "مسودة آلية" },
 ];
 
+const PRIMARY_TABS = TABS.filter((item) => item.key !== "guide");
+
 function safeArticle60(details?: Article60Details) {
   if (!details) return null;
   try {
@@ -422,6 +424,17 @@ export function QawaemDashboard() {
         reportApproval,
       ),
     [accounts, cashFlowAdjustments, noteDisclosures, zakatPaper, reportApproval],
+  );
+  const companyDataReady = Boolean(
+    company.name.trim() &&
+    company.crNumber.trim() &&
+    company.fiscalYear.trim() &&
+    company.periodStart &&
+    company.periodEnd,
+  );
+  const trialBalanceReady = Boolean(
+    deliveryReadiness.checks.find((check) => check.id === "trialBalance")?.ready &&
+    deliveryReadiness.checks.find((check) => check.id === "classification")?.ready,
   );
   const finalReviewRequirements = useMemo(
     () =>
@@ -1070,23 +1083,41 @@ export function QawaemDashboard() {
                 {deliveryReadiness.completed}/{deliveryReadiness.checks.length}
               </span>
             </button>
-            <ToolBtn onClick={() => setSettingsOpen((v) => !v)}>بيانات المنشأة والاعتماد</ToolBtn>
-            <ToolBtn onClick={saveProject}>حفظ مشروع</ToolBtn>
-            <ToolBtn onClick={() => projectRef.current?.click()}>فتح مشروع</ToolBtn>
-            <ToolBtn onClick={() => comparisonRef.current?.click()}>مقارنة نسخة</ToolBtn>
-            <ToolBtn onClick={() => fileRef.current?.click()}>استيراد</ToolBtn>
-            <ToolBtn onClick={downloadImportTemplate}>قالب الاستيراد</ToolBtn>
-            <ToolBtn onClick={doExcel} primary>
-              تصدير Excel
+            <ToolBtn onClick={() => setSettingsOpen((v) => !v)}>بيانات المنشأة</ToolBtn>
+            <ToolBtn onClick={() => fileRef.current?.click()} primary>
+              استيراد الميزان
             </ToolBtn>
-            <ToolBtn onClick={doPdf} primary disabled={busy === "pdf"}>
-              {busy === "pdf" ? "جارٍ الإنشاء…" : "تصدير PDF"}
-            </ToolBtn>
-            <ToolBtn onClick={doWord} primary>
-              تصدير Word
-            </ToolBtn>
+            <ActionMenu label="تصدير النتائج" testId="export-actions" primary>
+              <MenuAction onClick={doExcel}>تصدير Excel</MenuAction>
+              <MenuAction onClick={doPdf} disabled={busy === "pdf"}>
+                {busy === "pdf" ? "جارٍ إنشاء PDF…" : "تصدير PDF"}
+              </MenuAction>
+              <MenuAction onClick={doWord}>تصدير Word</MenuAction>
+            </ActionMenu>
+            <ActionMenu label="أدوات إضافية" testId="additional-actions">
+              <MenuAction onClick={downloadImportTemplate}>تنزيل قالب الاستيراد</MenuAction>
+              <MenuAction onClick={saveProject}>حفظ مشروع</MenuAction>
+              <MenuAction onClick={() => projectRef.current?.click()}>فتح مشروع</MenuAction>
+              <MenuAction onClick={() => comparisonRef.current?.click()}>مقارنة نسخة</MenuAction>
+              <MenuAction onClick={() => setTab("guide")}>دليل المواد الزكوية</MenuAction>
+            </ActionMenu>
           </div>
         </header>
+
+        <SimpleWorkflow
+          companyReady={companyDataReady}
+          trialReady={trialBalanceReady}
+          deliveryReady={deliveryReadiness.readyForFinal}
+          onCompany={() => {
+            setSettingsOpen(true);
+            setReadinessOpen(false);
+          }}
+          onTrial={() => {
+            setTab("trial");
+            setReadinessOpen(false);
+          }}
+          onDelivery={() => setReadinessOpen(true)}
+        />
 
         {msg && (
           <div
@@ -1205,8 +1236,8 @@ export function QawaemDashboard() {
           bsPriorVariance={bs.priorVariance}
         />
 
-        <nav className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/70 bg-white/60 p-2 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:grid-cols-3 lg:grid-cols-6">
-          {TABS.map((t) => (
+        <nav className="mb-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/70 bg-white/60 p-2 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:grid-cols-3 lg:grid-cols-7">
+          {PRIMARY_TABS.map((t) => (
             <button
               key={t.key}
               type="button"
@@ -1602,6 +1633,149 @@ function ToolBtn({
     >
       {children}
     </button>
+  );
+}
+
+function ActionMenu({
+  label,
+  testId,
+  primary,
+  children,
+}: {
+  label: string;
+  testId: string;
+  primary?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <details data-testid={testId} className="group relative">
+      <summary
+        className={`flex cursor-pointer list-none items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-transform hover:scale-[1.02] active:scale-[0.98] [&::-webkit-details-marker]:hidden ${
+          primary
+            ? "bg-gradient-to-r from-slate-800 to-slate-950 text-white shadow-md shadow-slate-900/20"
+            : "border border-slate-200 bg-white/70 text-slate-600 hover:text-slate-900"
+        }`}
+      >
+        {label}
+        <span aria-hidden="true" className="transition-transform group-open:rotate-180">
+          ⌄
+        </span>
+      </summary>
+      <div className="absolute end-0 z-40 mt-2 grid min-w-52 gap-1 rounded-xl border border-slate-200 bg-white p-2 shadow-xl shadow-slate-900/15">
+        {children}
+      </div>
+    </details>
+  );
+}
+
+function MenuAction({
+  children,
+  onClick,
+  disabled,
+}: {
+  children: React.ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={(event) => {
+        event.currentTarget.closest("details")?.removeAttribute("open");
+        onClick();
+      }}
+      className="rounded-lg px-3 py-2 text-right text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50"
+    >
+      {children}
+    </button>
+  );
+}
+
+function SimpleWorkflow({
+  companyReady,
+  trialReady,
+  deliveryReady,
+  onCompany,
+  onTrial,
+  onDelivery,
+}: {
+  companyReady: boolean;
+  trialReady: boolean;
+  deliveryReady: boolean;
+  onCompany: () => void;
+  onTrial: () => void;
+  onDelivery: () => void;
+}) {
+  const steps = [
+    {
+      id: "company",
+      label: "بيانات المنشأة",
+      description: "أدخل بيانات العميل والفترة المالية",
+      ready: companyReady,
+      onClick: onCompany,
+    },
+    {
+      id: "trial",
+      label: "استيراد وتصنيف الميزان",
+      description: "راجع التصنيف واعتمد الحسابات",
+      ready: trialReady,
+      onClick: onTrial,
+    },
+    {
+      id: "delivery",
+      label: "المراجعة والتسليم",
+      description: "أغلق النواقص ثم صدّر النتائج",
+      ready: deliveryReady,
+      onClick: onDelivery,
+    },
+  ];
+
+  return (
+    <section
+      data-testid="simple-workflow"
+      aria-label="مسار إعداد القوائم"
+      className="mb-4 rounded-2xl border border-blue-100 bg-blue-50/70 p-3 shadow-sm"
+    >
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
+        <div>
+          <h2 className="text-sm font-extrabold text-slate-900">مسار العمل المختصر</h2>
+          <p className="text-[11px] font-medium text-slate-500">
+            ثلاث خطوات فقط من ميزان المراجعة إلى القوائم والإقرار الزكوي
+          </p>
+        </div>
+        <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700">
+          {steps.filter((step) => step.ready).length} من 3 مكتملة
+        </span>
+      </div>
+      <div className="grid gap-2 md:grid-cols-3">
+        {steps.map((step, index) => (
+          <button
+            key={step.id}
+            type="button"
+            data-workflow-step={step.id}
+            data-workflow-ready={step.ready}
+            onClick={step.onClick}
+            className="flex items-center gap-3 rounded-xl border border-white bg-white/90 p-3 text-right transition-colors hover:border-blue-200 hover:bg-white"
+          >
+            <span
+              className={`grid size-8 shrink-0 place-items-center rounded-full text-xs font-extrabold ${
+                step.ready ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"
+              }`}
+              aria-hidden="true"
+            >
+              {step.ready ? "✓" : index + 1}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-extrabold text-slate-800">{step.label}</span>
+              <span className="block truncate text-[11px] font-medium text-slate-500">
+                {step.description}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -2487,116 +2661,155 @@ function TrialBalanceTab({
             placeholder="ابحث برقم الحساب أو الاسم أو التصنيف…"
             className="min-w-[260px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium outline-none focus:border-brand/40"
           />
-          {filterButtons.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setFilter(item.key)}
-              className={`rounded-full border px-3 py-1.5 text-[11px] font-bold transition ${
-                filter === item.key
-                  ? "border-slate-900 bg-slate-900 text-white"
-                  : item.tone === "bad" && item.count
-                    ? "border-red-200 bg-red-50 text-red-700"
-                    : item.tone === "warn" && item.count
-                      ? "border-amber-200 bg-amber-50 text-amber-800"
+          {filterButtons
+            .filter((item) => ["all", "exceptions", "nonZero"].includes(item.key))
+            .map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setFilter(item.key)}
+                className={`rounded-full border px-3 py-1.5 text-[11px] font-bold transition ${
+                  filter === item.key
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : item.tone === "bad" && item.count
+                      ? "border-red-200 bg-red-50 text-red-700"
                       : item.tone === "good"
                         ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                         : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-              }`}
-            >
-              {item.label} · {item.count}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-100 bg-blue-50/70 p-2">
-          <span className="px-1 text-xs font-bold text-blue-950">
-            المحدد: {activeSelectedIds.length}
-          </span>
-          <button
-            type="button"
-            disabled={!activeSelectedIds.length}
-            onClick={() => runBulkAction({ kind: "suggest" })}
-            className="rounded-md bg-sky-600 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
-          >
-            إعادة الاقتراح الآلي
-          </button>
-          <button
-            type="button"
-            disabled={!activeSelectedIds.length}
-            onClick={() => runBulkAction({ kind: "confirm" })}
-            className="rounded-md bg-emerald-600 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
-          >
-            تأكيد الربط الحالي
-          </button>
-          <button
-            type="button"
-            disabled={!activeSelectedIds.length}
-            onClick={() => runBulkAction({ kind: "saveRules" })}
-            className="rounded-md bg-violet-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
-            title="يحفظ الحسابات المؤكدة وغير المقسمة لهذا العميل فقط"
-          >
-            حفظ كقواعد للعميل
-          </button>
-          <button
-            type="button"
-            disabled={!activeSelectedIds.length || !clientRuleCount}
-            onClick={() => runBulkAction({ kind: "applyRules" })}
-            className="rounded-md bg-cyan-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
-          >
-            تطبيق قواعد العميل
-          </button>
-          <select
-            value={bulkStatementClass}
-            disabled={selectedTypes.size !== 1}
-            onChange={(event) =>
-              setBulkStatementClass(event.target.value as StatementClassification | "")
-            }
-            className="min-w-[260px] rounded-md border border-blue-200 bg-white px-2 py-2 text-[11px] font-semibold text-slate-800 disabled:opacity-50"
-          >
-            <option value="">
-              {selectedTypes.size > 1 ? "حدد حسابات من النوع نفسه" : "اختر تصنيفًا ماليًا جماعيًا"}
-            </option>
-            {bulkClassificationOptions.map(([key, definition]) => (
-              <option key={key} value={key}>
-                {definition.code} — {definition.label}
-              </option>
+                }`}
+              >
+                {item.label} · {item.count}
+              </button>
             ))}
-          </select>
-          <button
-            type="button"
-            disabled={!bulkStatementClass || !activeSelectedIds.length}
-            onClick={() =>
-              bulkStatementClass &&
-              runBulkAction({ kind: "classify", statementClass: bulkStatementClass })
-            }
-            className="rounded-md bg-indigo-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
-          >
-            تطبيق التصنيف
-          </button>
-          <button
-            type="button"
-            disabled={!activeSelectedIds.length}
-            onClick={() => setSelectedIds([])}
-            className="px-2 py-2 text-[11px] font-bold text-slate-500 disabled:opacity-40"
-          >
-            إلغاء التحديد
-          </button>
-          <span className="h-6 w-px bg-blue-200" />
-          <button
-            type="button"
-            onClick={onExportRules}
-            className="px-2 py-2 text-[11px] font-bold text-blue-800 hover:underline"
-          >
-            تنزيل مكتبة القواعد
-          </button>
-          <button
-            type="button"
-            onClick={onImportRules}
-            className="px-2 py-2 text-[11px] font-bold text-blue-800 hover:underline"
-          >
-            استيراد مكتبة قواعد
-          </button>
+          <details className="w-full rounded-lg border border-slate-200 bg-white/70 p-2">
+            <summary className="cursor-pointer list-none text-[11px] font-bold text-slate-600 [&::-webkit-details-marker]:hidden">
+              مرشحات تصنيف إضافية ⌄
+            </summary>
+            <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-100 pt-2">
+              {filterButtons
+                .filter((item) => !["all", "exceptions", "nonZero"].includes(item.key))
+                .map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setFilter(item.key)}
+                    className={`rounded-full border px-3 py-1.5 text-[11px] font-bold transition ${
+                      filter === item.key
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : item.tone === "bad" && item.count
+                          ? "border-red-200 bg-red-50 text-red-700"
+                          : item.tone === "warn" && item.count
+                            ? "border-amber-200 bg-amber-50 text-amber-800"
+                            : item.tone === "good"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+                    }`}
+                  >
+                    {item.label} · {item.count}
+                  </button>
+                ))}
+            </div>
+          </details>
         </div>
+        <details
+          data-testid="bulk-classification-actions"
+          className="rounded-lg border border-blue-100 bg-blue-50/70 p-2"
+        >
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-1 text-xs font-bold text-blue-950 [&::-webkit-details-marker]:hidden">
+            <span>إجراءات الحسابات المحددة</span>
+            <span className="rounded-full bg-white px-2 py-1 text-[10px] text-blue-700">
+              {activeSelectedIds.length} محدد
+            </span>
+          </summary>
+          <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-blue-100 pt-2">
+            <button
+              type="button"
+              disabled={!activeSelectedIds.length}
+              onClick={() => runBulkAction({ kind: "suggest" })}
+              className="rounded-md bg-sky-600 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
+            >
+              إعادة الاقتراح الآلي
+            </button>
+            <button
+              type="button"
+              disabled={!activeSelectedIds.length}
+              onClick={() => runBulkAction({ kind: "confirm" })}
+              className="rounded-md bg-emerald-600 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
+            >
+              تأكيد الربط الحالي
+            </button>
+            <button
+              type="button"
+              disabled={!activeSelectedIds.length}
+              onClick={() => runBulkAction({ kind: "saveRules" })}
+              className="rounded-md bg-violet-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
+              title="يحفظ الحسابات المؤكدة وغير المقسمة لهذا العميل فقط"
+            >
+              حفظ كقواعد للعميل
+            </button>
+            <button
+              type="button"
+              disabled={!activeSelectedIds.length || !clientRuleCount}
+              onClick={() => runBulkAction({ kind: "applyRules" })}
+              className="rounded-md bg-cyan-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
+            >
+              تطبيق قواعد العميل
+            </button>
+            <select
+              value={bulkStatementClass}
+              disabled={selectedTypes.size !== 1}
+              onChange={(event) =>
+                setBulkStatementClass(event.target.value as StatementClassification | "")
+              }
+              className="min-w-[260px] rounded-md border border-blue-200 bg-white px-2 py-2 text-[11px] font-semibold text-slate-800 disabled:opacity-50"
+            >
+              <option value="">
+                {selectedTypes.size > 1
+                  ? "حدد حسابات من النوع نفسه"
+                  : "اختر تصنيفًا ماليًا جماعيًا"}
+              </option>
+              {bulkClassificationOptions.map(([key, definition]) => (
+                <option key={key} value={key}>
+                  {definition.code} — {definition.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!bulkStatementClass || !activeSelectedIds.length}
+              onClick={() =>
+                bulkStatementClass &&
+                runBulkAction({ kind: "classify", statementClass: bulkStatementClass })
+              }
+              className="rounded-md bg-indigo-700 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40"
+            >
+              تطبيق التصنيف
+            </button>
+            <button
+              type="button"
+              disabled={!activeSelectedIds.length}
+              onClick={() => setSelectedIds([])}
+              className="px-2 py-2 text-[11px] font-bold text-slate-500 disabled:opacity-40"
+            >
+              إلغاء التحديد
+            </button>
+            <span className="h-6 w-px bg-blue-200" />
+            <button
+              type="button"
+              onClick={onExportRules}
+              className="px-2 py-2 text-[11px] font-bold text-blue-800 hover:underline"
+            >
+              تنزيل مكتبة القواعد
+            </button>
+            <button
+              type="button"
+              onClick={onImportRules}
+              className="px-2 py-2 text-[11px] font-bold text-blue-800 hover:underline"
+            >
+              استيراد مكتبة قواعد
+            </button>
+          </div>
+        </details>
       </div>
       <div className="overflow-x-auto">
         <div className="min-w-[1940px]">
