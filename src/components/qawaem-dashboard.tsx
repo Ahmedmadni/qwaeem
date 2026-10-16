@@ -203,6 +203,31 @@ const TABS: { key: TabKey; label: string; sub: string }[] = [
 
 const PRIMARY_TABS = TABS.filter((item) => item.key !== "guide");
 
+function newProjectCompany(): CompanyProfile {
+  const fiscalYear = String(new Date().getFullYear());
+  return {
+    name: "",
+    crNumber: "",
+    vatNumber: "",
+    fiscalYear,
+    periodStart: `${fiscalYear}-01-01`,
+    periodEnd: `${fiscalYear}-12-31`,
+    logo: "",
+  };
+}
+
+function newProjectAccounts(): Account[] {
+  return DEFAULT_ACCOUNTS.map((account) => ({
+    ...account,
+    debit: "0.00",
+    credit: "0.00",
+    priorDebit: "0.00",
+    priorCredit: "0.00",
+    ...(account.type === "equity" ? { openingBalance: "0.00" } : {}),
+    allocations: [],
+  }));
+}
+
 function safeArticle60(details?: Article60Details) {
   if (!details) return null;
   try {
@@ -347,6 +372,7 @@ export function QawaemDashboard() {
   const [tab, setTab] = useState<TabKey>("trial");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [readinessOpen, setReadinessOpen] = useState(false);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [projectComparison, setProjectComparison] =
@@ -622,7 +648,9 @@ export function QawaemDashboard() {
       setNoteDisclosures([]);
       setZakatCertification(DEFAULT_ZAKAT_CERTIFICATION);
       setReportApproval(DEFAULT_REPORT_APPROVAL);
+      setFinalReviewActions([]);
       setNotes([]);
+      setProjectComparison(null);
       setTab("trial");
       setMsg({
         kind: "ok",
@@ -692,9 +720,33 @@ export function QawaemDashboard() {
         kind: "ok",
         text: `تم تنزيل نسخة المشروع والتحقق منها بالبصمة ${snapshot.auditFingerprint.auditId}`,
       });
+      return true;
     } catch (error) {
       setMsg({ kind: "err", text: (error as Error).message });
+      return false;
     }
+  };
+
+  const startNewProject = () => {
+    setCompany(newProjectCompany());
+    setAccounts(newProjectAccounts());
+    setNotes([]);
+    setZakatRows([]);
+    setCashFlowAdjustments([]);
+    setNoteDisclosures([]);
+    setReportApproval(DEFAULT_REPORT_APPROVAL);
+    setFinalReviewActions([]);
+    setZakatProfile(DEFAULT_ZAKAT_PROFILE);
+    setZakatCertification(DEFAULT_ZAKAT_CERTIFICATION);
+    setProjectComparison(null);
+    setNewProjectOpen(false);
+    setReadinessOpen(false);
+    setSettingsOpen(true);
+    setTab("trial");
+    setMsg({
+      kind: "ok",
+      text: "تم بدء ملف عميل جديد بميزان صفري؛ أدخل بيانات المنشأة ثم استورد ميزان المراجعة",
+    });
   };
 
   const openProject = async (file: File) => {
@@ -1095,6 +1147,7 @@ export function QawaemDashboard() {
               <MenuAction onClick={doWord}>تصدير Word</MenuAction>
             </ActionMenu>
             <ActionMenu label="أدوات إضافية" testId="additional-actions">
+              <MenuAction onClick={() => setNewProjectOpen(true)}>بدء ملف عميل جديد</MenuAction>
               <MenuAction onClick={downloadImportTemplate}>تنزيل قالب الاستيراد</MenuAction>
               <MenuAction onClick={saveProject}>حفظ مشروع</MenuAction>
               <MenuAction onClick={() => projectRef.current?.click()}>فتح مشروع</MenuAction>
@@ -1103,6 +1156,17 @@ export function QawaemDashboard() {
             </ActionMenu>
           </div>
         </header>
+
+        {newProjectOpen && (
+          <NewProjectDialog
+            onCancel={() => setNewProjectOpen(false)}
+            onSaveAndCreate={() => {
+              if (saveProject()) startNewProject();
+              else setNewProjectOpen(false);
+            }}
+            onCreate={startNewProject}
+          />
+        )}
 
         <SimpleWorkflow
           companyReady={companyDataReady}
@@ -1776,6 +1840,77 @@ function SimpleWorkflow({
         ))}
       </div>
     </section>
+  );
+}
+
+function NewProjectDialog({
+  onCancel,
+  onSaveAndCreate,
+  onCreate,
+}: {
+  onCancel: () => void;
+  onSaveAndCreate: () => void;
+  onCreate: () => void;
+}) {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="new-project-title"
+      data-testid="new-project-dialog"
+      className="fixed inset-0 z-[90] grid place-items-center bg-slate-950/45 p-4 backdrop-blur-sm"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onCancel();
+      }}
+    >
+      <section className="w-full max-w-lg rounded-2xl border border-white/80 bg-white p-5 shadow-2xl shadow-slate-950/30">
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <div>
+            <h2 id="new-project-title" className="text-base font-extrabold text-slate-900">
+              بدء ملف عميل جديد
+            </h2>
+            <p className="mt-1 text-xs leading-6 text-slate-600">
+              سيُمسح ملف العمل الحالي من الشاشة، بما فيه بيانات المنشأة والميزان والإيضاحات وورقة
+              الزكاة وسجل المراجعة. مكتبة قواعد التصنيف الخاصة بكل عميل ستبقى محفوظة.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="إغلاق نافذة المشروع الجديد"
+            className="shrink-0 rounded-lg px-2 py-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          >
+            ✕
+          </button>
+        </div>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-semibold leading-6 text-amber-900">
+          لحماية عملك، اختر تنزيل نسخة قبل البدء إذا كانت البيانات الحالية تخص عميلاً فعلياً.
+        </div>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700"
+          >
+            إلغاء
+          </button>
+          <button
+            type="button"
+            onClick={onCreate}
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs font-bold text-red-700 hover:bg-red-100"
+          >
+            بدء دون حفظ
+          </button>
+          <button
+            type="button"
+            onClick={onSaveAndCreate}
+            className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800"
+          >
+            تنزيل نسخة ثم البدء
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }
 
