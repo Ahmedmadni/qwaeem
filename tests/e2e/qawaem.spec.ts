@@ -35,6 +35,34 @@ test("المسار الافتراضي مختصر والأدوات المتقدم
   ).toBeVisible();
 });
 
+test("بدء ملف عميل جديد يمسح بيانات المشروع السابق بأمان", async ({ page }) => {
+  const additionalActions = page.getByTestId("additional-actions");
+  await additionalActions.locator("summary").click();
+  await additionalActions.getByRole("button", { name: "بدء ملف عميل جديد" }).click();
+
+  const dialog = page.getByTestId("new-project-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("بيانات المنشأة والميزان والإيضاحات وورقة الزكاة");
+  await dialog.getByRole("button", { name: "إلغاء", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { name: /شركة قوائم للتجارة والمقاولات/ })).toBeVisible();
+
+  await additionalActions.locator("summary").click();
+  await additionalActions.getByRole("button", { name: "بدء ملف عميل جديد" }).click();
+  const backupPromise = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "تنزيل نسخة ثم البدء" }).click();
+  const backup = await backupPromise;
+  expect(backup.suggestedFilename()).toMatch(/^قوائم-مشروع-\d{4}-\d{2}-\d{2}\.json$/);
+
+  await expect(page.getByText(/تم بدء ملف عميل جديد بميزان صفري/)).toBeVisible();
+  await expect(page.getByLabel("اسم المنشأة")).toHaveValue("");
+  await expect(page.getByTestId("current-audit-id")).toHaveCount(0);
+  await expect(
+    page.getByTestId("simple-workflow").locator('[data-workflow-step="company"]'),
+  ).toHaveAttribute("data-workflow-ready", "false");
+  await expect(page.getByText("20 من 20 حساب", { exact: true })).toBeVisible();
+});
+
 test("متطلبات PWA متاحة للتثبيت والعمل دون اتصال", async ({ page, request }) => {
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
     "href",
