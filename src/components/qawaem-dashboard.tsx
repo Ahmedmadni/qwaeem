@@ -1040,7 +1040,7 @@ export function QawaemDashboard() {
       </div>
 
       <div className="relative mx-auto max-w-[1440px] px-3 py-5 sm:px-6 sm:py-6">
-        <header className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/70 bg-white/60 p-4 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:p-5">
+        <header className="relative z-30 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/70 bg-white/60 p-4 shadow-lg shadow-slate-900/5 backdrop-blur-xl sm:p-5">
           <div className="flex min-w-0 items-center gap-3">
             {company.logo ? (
               <img
