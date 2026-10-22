@@ -536,7 +536,7 @@ export const StatementsPrint = forwardRef<
                       ...td,
                       direction: "ltr",
                       textAlign: "left",
-                      fontFamily: "monospace",
+                      fontFamily: '"IBM Plex Sans Arabic", monospace',
                       fontSize: 10,
                       wordBreak: "break-all",
                     }}
