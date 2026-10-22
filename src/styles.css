@@ -3,8 +3,9 @@
 @import "tw-animate-css";
 
 @theme {
-  --font-sans: "IBM Plex Sans Arabic", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  /* خط IBM لجميع النصوص (بما فيها الأرقام والأرقام المالية) */
+  --font-sans: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+  --font-mono: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif;
 }
 
 @custom-variant dark (&:is(.dark *));
@@ -153,5 +154,11 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
+    /* تباعد أسطر مريح للقراءة العربية */
+    line-height: 1.75;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    line-height: 1.4;
   }
 }
