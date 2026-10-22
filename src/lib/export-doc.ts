@@ -9,7 +9,7 @@ export function buildExportHtml(inner: string, company: CompanyProfile) {
 <style>
 @page{size:A4;margin:14mm;}
 html,body{margin:0;padding:0;background:#fff;}
-body{font-family:"Segoe UI","IBM Plex Sans Arabic",Tahoma,Arial,sans-serif;direction:rtl;color:#0f172a;}
+body{font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif;direction:rtl;line-height:1.7;color:#0f172a;}
 .print-document{width:auto!important;padding:0!important;}
 .print-cover{page-break-after:always;break-after:page;min-height:245mm;box-sizing:border-box;}
 .print-page{page-break-before:always;break-before:page;box-sizing:border-box;}
@@ -44,7 +44,7 @@ function paragraph(
   if (!value) return "";
   const size = options.size ?? 22;
   const align = options.align ?? "right";
-  return `<w:p><w:pPr><w:bidi/><w:jc w:val="${align}"/><w:spacing w:after="100"/>${options.keepNext ? "<w:keepNext/>" : ""}</w:pPr><w:r><w:rPr><w:rtl/><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${options.bold ? "<w:b/>" : ""}</w:rPr><w:t xml:space="preserve">${xmlEscape(value)}</w:t></w:r></w:p>`;
+  return `<w:p><w:pPr><w:bidi/><w:jc w:val="${align}"/><w:spacing w:after="100"/>${options.keepNext ? "<w:keepNext/>" : ""}</w:pPr><w:r><w:rPr><w:rtl/><w:rFonts w:ascii="IBM Plex Sans Arabic" w:hAnsi="IBM Plex Sans Arabic" w:cs="IBM Plex Sans Arabic"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${options.bold ? "<w:b/>" : ""}</w:rPr><w:t xml:space="preserve">${xmlEscape(value)}</w:t></w:r></w:p>`;
 }
 
 function tableXml(element: HTMLTableElement) {
@@ -105,7 +105,7 @@ export function buildDocxArchive(bodyXml: string, company: CompanyProfile): Uint
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
     ),
     "word/styles.xml": strToU8(
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:rtl/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr></w:pPrDefault></w:docDefaults></w:styles>`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="IBM Plex Sans Arabic" w:hAnsi="IBM Plex Sans Arabic" w:cs="IBM Plex Sans Arabic"/><w:rtl/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr></w:pPrDefault></w:docDefaults></w:styles>`,
     ),
     "word/footer1.xml": strToU8(
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`,
