@@ -29,6 +29,7 @@ import {
   createNoteDisclosure,
   deliveryReadinessReport,
   downloadImportTemplate,
+  type TrialBalanceMode,
   equityChangesStatement,
   exportClientMissingRequirementsWorkbook,
   exportWorkbook,
@@ -370,6 +371,7 @@ export function QawaemDashboard() {
     DEFAULT_ZAKAT_CERTIFICATION,
   );
   const [tab, setTab] = useState<TabKey>("trial");
+  const [tbMode, setTbMode] = useState<TrialBalanceMode>("detailed");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -899,6 +901,7 @@ export function QawaemDashboard() {
       cashFlowAdjustments,
       noteDisclosures,
       reportApproval,
+      tbMode,
     );
     setMsg({ kind: "ok", text: "تم تصدير ملف Excel" });
   };
@@ -1135,6 +1138,31 @@ export function QawaemDashboard() {
                 {deliveryReadiness.completed}/{deliveryReadiness.checks.length}
               </span>
             </button>
+            <div
+              role="radiogroup"
+              aria-label="شكل ميزان المراجعة"
+              className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-bold"
+            >
+              {(
+                [
+                  ["simple", "ميزان مبسط"],
+                  ["detailed", "ميزان تفصيلي"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={tbMode === value}
+                  onClick={() => setTbMode(value)}
+                  className={`rounded-md px-2.5 py-1.5 transition ${
+                    tbMode === value ? "bg-brand text-primary-foreground" : "text-slate-600"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <ToolBtn onClick={() => setSettingsOpen((v) => !v)}>بيانات المنشأة</ToolBtn>
             <ToolBtn onClick={() => fileRef.current?.click()} primary>
               استيراد الميزان
@@ -1148,7 +1176,12 @@ export function QawaemDashboard() {
             </ActionMenu>
             <ActionMenu label="أدوات إضافية" testId="additional-actions">
               <MenuAction onClick={() => setNewProjectOpen(true)}>بدء ملف عميل جديد</MenuAction>
-              <MenuAction onClick={downloadImportTemplate}>تنزيل قالب الاستيراد</MenuAction>
+              <MenuAction onClick={() => downloadImportTemplate("simple")}>
+                تنزيل القالب المبسط
+              </MenuAction>
+              <MenuAction onClick={() => downloadImportTemplate("detailed")}>
+                تنزيل القالب التفصيلي
+              </MenuAction>
               <MenuAction onClick={saveProject}>حفظ مشروع</MenuAction>
               <MenuAction onClick={() => projectRef.current?.click()}>فتح مشروع</MenuAction>
               <MenuAction onClick={() => comparisonRef.current?.click()}>مقارنة نسخة</MenuAction>
@@ -1334,6 +1367,7 @@ export function QawaemDashboard() {
             onImportRules={() => rulesRef.current?.click()}
             onAdd={add}
             onRemove={remove}
+            simple={tbMode === "simple"}
           />
         )}
         {tab === "income" && <IncomeTab is={is} />}
@@ -2649,6 +2683,7 @@ function TrialBalanceTab({
   onImportRules,
   onAdd,
   onRemove,
+  simple,
 }: {
   accounts: Account[];
   totals: ReturnType<typeof trialBalanceTotals>;
@@ -2659,7 +2694,11 @@ function TrialBalanceTab({
   onImportRules: () => void;
   onAdd: () => void;
   onRemove: (id: string) => void;
+  simple: boolean;
 }) {
+  const gridCols = simple
+    ? "grid-cols-[32px_90px_220px_155px_110px_110px_110px_110px_36px]"
+    : "grid-cols-[32px_90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px]";
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<
@@ -2947,8 +2986,8 @@ function TrialBalanceTab({
         </details>
       </div>
       <div className="overflow-x-auto">
-        <div className="min-w-[1940px]">
-          <div className="grid grid-cols-[32px_90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] gap-2 border-b border-slate-200 pb-2 text-[11px] font-bold text-slate-400">
+        <div className={simple ? "tb-simple min-w-[1000px]" : "min-w-[1940px]"}>
+          <div className={`grid ${gridCols} gap-2 border-b border-slate-200 pb-2 text-[11px] font-bold text-slate-400`}>
             <input
               type="checkbox"
               aria-label="تحديد كل الحسابات الظاهرة"
@@ -2964,15 +3003,15 @@ function TrialBalanceTab({
             />
             <span>رقم الحساب</span>
             <span>اسم الحساب</span>
-            <span>التصنيف المالي الهرمي</span>
+            <span data-adv>التصنيف المالي الهرمي</span>
             <span>نوع الحساب</span>
-            <span>التصنيف الزكوي التفصيلي</span>
+            <span data-adv>التصنيف الزكوي التفصيلي</span>
             <span className="text-left">مدين حالي</span>
             <span className="text-left">دائن حالي</span>
             <span className="text-left">مدين مقارن</span>
             <span className="text-left">دائن مقارن</span>
-            <span className="text-left">أول المدة للملكية</span>
-            <span>ثقة الربط</span>
+            <span data-adv className="text-left">أول المدة للملكية</span>
+            <span data-adv>ثقة الربط</span>
             <span />
           </div>
 
@@ -2983,7 +3022,7 @@ function TrialBalanceTab({
             return (
               <div key={a.id}>
                 <div
-                  className={`group grid grid-cols-[32px_90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] items-center gap-2 border-b border-slate-100 py-2 ${
+                  className={`group grid ${gridCols} items-center gap-2 border-b border-slate-100 py-2 ${
                     activeSelectedSet.has(a.id) ? "bg-blue-50/80" : ""
                   }`}
                 >
@@ -3018,7 +3057,7 @@ function TrialBalanceTab({
                     )}
                   </div>
 
-                  <div className="min-w-0">
+                  <div data-adv className="min-w-0">
                     <select
                       value={normalized.statementClass}
                       onChange={(event) => {
@@ -3084,6 +3123,7 @@ function TrialBalanceTab({
                   </select>
 
                   <select
+                    data-adv
                     value={a.zakatClass ?? "unclassified"}
                     onChange={(event) =>
                       onUpdate(a.id, {
@@ -3110,16 +3150,19 @@ function TrialBalanceTab({
                     value={a.priorCredit ?? "0.00"}
                     onChange={(v) => onUpdate(a.id, { priorCredit: v })}
                   />
-                  {a.type === "equity" ? (
-                    <AmountInput
-                      value={a.openingBalance ?? "0.00"}
-                      onChange={(v) => onUpdate(a.id, { openingBalance: v })}
-                    />
-                  ) : (
-                    <span className="text-center text-xs text-slate-300">—</span>
-                  )}
+                  <div data-adv>
+                    {a.type === "equity" ? (
+                      <AmountInput
+                        value={a.openingBalance ?? "0.00"}
+                        onChange={(v) => onUpdate(a.id, { openingBalance: v })}
+                      />
+                    ) : (
+                      <span className="block text-center text-xs text-slate-300">—</span>
+                    )}
+                  </div>
 
                   <span
+                    data-adv
                     title={`مصدر الربط: ${MAPPING_SOURCE_LABELS[normalized.mappingSource!]}`}
                     className={`rounded-full px-2 py-1 text-center text-[10px] font-bold ${
                       normalized.mappingConfidence === "confirmed"
@@ -3143,7 +3186,7 @@ function TrialBalanceTab({
                   </button>
                 </div>
 
-                {expandedId === a.id && (
+                {!simple && expandedId === a.id && (
                   <div className="mb-2 grid grid-cols-2 gap-3 rounded-xl border border-sky-100 bg-sky-50/60 p-3 lg:grid-cols-6">
                     <ClassificationSelect
                       label="إيضاح القوائم"
@@ -3229,13 +3272,13 @@ function TrialBalanceTab({
             </div>
           )}
 
-          <div className="grid grid-cols-[32px_90px_220px_300px_155px_250px_110px_110px_110px_110px_110px_100px_36px] items-center gap-2 border-t-2 border-slate-900/10 pt-3 text-sm font-bold">
+          <div className={`grid ${gridCols} items-center gap-2 border-t-2 border-slate-900/10 pt-3 text-sm font-bold`}>
             <span />
             <span />
             <span>الإجمالي</span>
+            <span data-adv />
             <span />
-            <span />
-            <span />
+            <span data-adv />
             <span dir="ltr" className="text-left font-mono tabular-nums">
               {fmt(totals.totalDebit)}
             </span>
@@ -3248,8 +3291,8 @@ function TrialBalanceTab({
             <span dir="ltr" className="text-left font-mono tabular-nums">
               {fmt(totals.totalPriorCredit)}
             </span>
-            <span />
-            <span />
+            <span data-adv />
+            <span data-adv />
             <span />
           </div>
         </div>

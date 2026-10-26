@@ -248,7 +248,7 @@ test("full default chart covers all classifications in order with a zakat mappin
     FULL_DEFAULT_ACCOUNT_TEMPLATE.map((account) => account.statementClass),
     classifications.map(([statementClass]) => statementClass),
   );
-  assert.equal(new Set(FULL_DEFAULT_ACCOUNT_TEMPLATE.map((account) => account.code)).size, 92);
+  assert.equal(new Set(FULL_DEFAULT_ACCOUNT_TEMPLATE.map((account) => account.code)).size, 93);
   assert.ok(
     FULL_DEFAULT_ACCOUNT_TEMPLATE.every((account) => account.zakatClass !== "unclassified"),
   );
@@ -4212,4 +4212,15 @@ test("schema 30 preserves pre-filing evidence and schema 20 gains safe defaults"
     parseProjectSnapshot(JSON.stringify(old)).zakatProfile.filingCompliance,
     DEFAULT_FILING_COMPLIANCE,
   );
+});
+
+test("accrued revenue is a current asset under receivables and an operating cash-flow item", async () => {
+  const { STATEMENT_CLASSIFICATIONS, inferStatementClassification } = await import(
+    "../src/lib/account-taxonomy"
+  );
+  assert.equal(inferStatementClassification("إيرادات مستحقة", "currentAsset"), "accruedRevenue");
+  const def = STATEMENT_CLASSIFICATIONS.accruedRevenue;
+  assert.equal(def.accountType, "currentAsset");
+  assert.equal(def.noteClass, "receivables");
+  assert.equal(def.cashFlowClass, "operating");
 });
