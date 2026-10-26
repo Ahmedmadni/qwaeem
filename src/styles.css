@@ -162,3 +162,7 @@
     line-height: 1.4;
   }
 }
+
+.tb-simple [data-adv] {
+  display: none;
+}

@@ -1655,11 +1655,31 @@ const TYPE_ALIASES: { re: RegExp; type: AccountType }[] = [
   { re: /(مصروف|مصاريف|expense|تمويل|finance)/i, type: "other" },
 ];
 
+/** الفئات العامة للميزان المبسط */
+const GENERIC_TYPES: Record<string, AccountType> = {
+  أصول: "currentAsset",
+  اصول: "currentAsset",
+  الأصول: "currentAsset",
+  التزامات: "currentLiability",
+  الالتزامات: "currentLiability",
+  خصوم: "currentLiability",
+  "حقوق ملكية": "equity",
+  "حقوق الملكية": "equity",
+  إيرادات: "revenue",
+  ايرادات: "revenue",
+  الإيرادات: "revenue",
+  مصروفات: "admin",
+  المصروفات: "admin",
+  مصاريف: "admin",
+};
+
 function normalizeType(raw: unknown): AccountType {
   const s = String(raw ?? "").trim();
   if (!s) throw new Error("نوع الحساب مطلوب");
   const exact = ACCOUNT_TYPES.find((t) => t.value === s || t.label === s);
   if (exact) return exact.value;
+  const generic = GENERIC_TYPES[s];
+  if (generic) return generic;
   const taxonomyMatch = (
     Object.values(STATEMENT_CLASSIFICATIONS) as Array<
       (typeof STATEMENT_CLASSIFICATIONS)[StatementClassification]
@@ -2013,7 +2033,37 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
 }
 
 /** قالب استيراد كامل يغطي جميع التصنيفات المالية بأرصدة صفرية */
-export function downloadImportTemplate() {
+export type TrialBalanceMode = "simple" | "detailed";
+
+/** قالب مبسط للمنشآت الصغيرة: خمس فئات رئيسية فقط، وتُستنتج بقية التصنيفات آلياً عند الاستيراد */
+function downloadSimpleImportTemplate() {
+  const rows: Row[] = [
+    ["رقم الحساب", "اسم الحساب", "نوع الحساب", "مدين حالي", "دائن حالي", "مدين مقارن", "دائن مقارن"],
+    [1101, "النقدية بالصندوق والبنوك", "أصول متداولة", 120000, 0, 90000, 0],
+    [1102, "الذمم المدينة", "أصول متداولة", 80000, 0, 70000, 0],
+    [1103, "إيرادات مستحقة", "أصول متداولة", 15000, 0, 10000, 0],
+    [1201, "الممتلكات والمعدات", "أصول غير متداولة", 150000, 0, 160000, 0],
+    [2101, "الذمم الدائنة", "التزامات متداولة", 0, 60000, 0, 55000],
+    [3101, "رأس المال", "حقوق ملكية", 0, 200000, 0, 200000],
+    [4101, "إيرادات المبيعات", "إيرادات", 0, 400000, 0, 0],
+    [5101, "تكلفة المبيعات", "تكلفة الإيرادات", 230000, 0, 0, 0],
+    [5201, "مصروفات إدارية وعمومية", "مصاريف إدارية وعمومية", 65000, 0, 0, 0],
+  ];
+  const guide: Row[] = [
+    ["أنواع الحساب المقبولة"],
+    ...ACCOUNT_TYPES.map((t) => [t.label]),
+    [""],
+    ["يكفي أيضاً كتابة: أصول، التزامات، حقوق ملكية، إيرادات، مصروفات"],
+  ];
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, sheetFrom(rows, [14, 34, 24, 16, 16, 16, 16]), "ميزان المراجعة");
+  XLSX.utils.book_append_sheet(wb, sheetFrom(guide, [60]), "أنواع الحسابات");
+  XLSX.writeFile(wb, "قالب-ميزان-مبسط.xlsx");
+}
+
+export function downloadImportTemplate(mode: TrialBalanceMode = "detailed") {
+  if (mode === "simple") return downloadSimpleImportTemplate();
   const exampleRows: Row[] = [
     [
       "رقم الحساب",
@@ -2249,6 +2299,7 @@ export function exportWorkbook(
   cashFlowAdjustments: CashFlowAdjustment[] = [],
   noteDisclosures: NoteDisclosure[] = [],
   reportApproval: ReportApproval = DEFAULT_REPORT_APPROVAL,
+  tbMode: TrialBalanceMode = "detailed",
 ) {
   const exportAccounts = completeStatementAccounts(accounts);
   const tb = trialBalanceTotals(accounts);
@@ -3155,9 +3206,36 @@ export function exportWorkbook(
     sheetFrom(deliveryReadinessRows, [38, 24, 90]),
     "جاهزية التسليم",
   );
+  const simpleTbRows: Row[] = [
+    ...companyRows(company, "ميزان المراجعة المبسط"),
+    ["رقم الحساب", "اسم الحساب", "نوع الحساب", "مدين حالي", "دائن حالي", "مدين مقارن", "دائن مقارن"],
+    ...accounts.map((a) => [
+      a.code ?? "",
+      a.name,
+      TYPE_LABEL[a.type],
+      r2(parseAmount(a.debit)),
+      r2(parseAmount(a.credit)),
+      r2(parseAmount(a.priorDebit ?? "0.00")),
+      r2(parseAmount(a.priorCredit ?? "0.00")),
+    ]),
+    [
+      "",
+      "الإجمالي",
+      "",
+      r2(tb.totalDebit),
+      r2(tb.totalCredit),
+      r2(tb.totalPriorDebit),
+      r2(tb.totalPriorCredit),
+    ],
+  ];
   XLSX.utils.book_append_sheet(
     wb,
-    sheetFrom(tbRows, [15, 34, 18, 22, 34, 34, 30, 22, 28, 22, 22, 36, 14, 16, 16, 16, 16, 24, 18]),
+    tbMode === "simple"
+      ? sheetFrom(simpleTbRows, [14, 34, 24, 16, 16, 16, 16])
+      : sheetFrom(
+          tbRows,
+          [15, 34, 18, 22, 34, 34, 30, 22, 28, 22, 22, 36, 14, 16, 16, 16, 16, 24, 18],
+        ),
     "ميزان المراجعة",
   );
   XLSX.utils.book_append_sheet(
