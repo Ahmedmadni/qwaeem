@@ -305,6 +305,7 @@ const STATEMENT_ZAKAT_DEFAULTS: Partial<
   shortTermDeposits: "cash",
   restrictedCash: "cash",
   tradeReceivables: "tradeReceivable",
+  accruedRevenue: "tradeReceivable",
   relatedPartyReceivables: "relatedPartyReceivable",
   governmentReceivables: "governmentReceivable",
   employeeReceivables: "otherReceivable",
