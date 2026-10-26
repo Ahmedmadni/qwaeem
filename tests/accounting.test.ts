@@ -248,7 +248,7 @@ test("full default chart covers all classifications in order with a zakat mappin
     FULL_DEFAULT_ACCOUNT_TEMPLATE.map((account) => account.statementClass),
     classifications.map(([statementClass]) => statementClass),
   );
-  assert.equal(new Set(FULL_DEFAULT_ACCOUNT_TEMPLATE.map((account) => account.code)).size, 92);
+  assert.equal(new Set(FULL_DEFAULT_ACCOUNT_TEMPLATE.map((account) => account.code)).size, 93);
   assert.ok(
     FULL_DEFAULT_ACCOUNT_TEMPLATE.every((account) => account.zakatClass !== "unclassified"),
   );
