@@ -1852,7 +1852,18 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
     const priorCredit = parseAmount(String(pick(row, /(دائن.*(مقارن|سابق)|prior credit)/i) ?? "0"));
     if (!name && !debit && !credit) continue;
     if (/^(الإجمالي|الاجمالي|المجموع|total|الفرق)/i.test(name)) continue;
-    const type = normalizeType(pick(row, /^(نوع الحساب|النوع|type|category)$/i) ?? name);
+    const rawType = String(pick(row, /^(نوع الحساب|النوع|type|category)$/i) ?? "").trim();
+    const typeMissing = !rawType;
+    let type: AccountType;
+    if (rawType) type = normalizeType(rawType);
+    else {
+      // يبقى فارغاً للمستخدم؛ القيمة الداخلية مؤقتة حتى يحدده من الميزان.
+      try {
+        type = normalizeType(name);
+      } catch {
+        type = debit >= credit ? "currentAsset" : "currentLiability";
+      }
+    }
     const rawStatementClass = pick(
       row,
       /(التصنيف المالي التفصيلي|بند القوائم|statement class|financial classification)/i,
@@ -1862,12 +1873,13 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
       statementClass,
       String(rawStatementClass ?? "").trim() ? "imported" : "inferred",
     );
-    const zakatClass = normalizeZakatClassification(
-      pick(row, /(التصنيف الزكوي|zakat class|zakat classification)/i),
-      name,
-      type,
-      statementClass,
-    );
+    const rawZakat = String(
+      pick(row, /(التصنيف الزكوي|zakat class|zakat classification)/i) ?? "",
+    ).trim();
+    const zakatClass: ZakatAccountClassification = rawZakat
+      ? normalizeZakatClassification(rawZakat, name, type, statementClass)
+      : "unclassified";
+    const taxMissing = !String(pick(row, /(التصنيف الضريبي|tax class)/i) ?? "").trim();
     const account: Account = {
       id: uid(),
       code: String(pick(row, /(رقم الحساب|كود الحساب|account code)/i) ?? "").trim(),
