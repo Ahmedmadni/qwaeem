@@ -3098,14 +3098,16 @@ function TrialBalanceTab({
                   </div>
 
                   <select
-                    value={a.type}
+                    value={a.typeMissing ? "" : a.type}
                     onChange={(e) => {
+                      if (!e.target.value) return;
                       const type = e.target.value as AccountType;
                       const zakatClass = a.zakatClass ?? "unclassified";
                       const statementClass = inferStatementClassification(a.name, type);
                       onUpdate(a.id, {
                         ...classificationDefaults(statementClass, "inferred"),
                         type,
+                        typeMissing: false,
                         allocations: [],
                         mappingConfidence: "inferred",
                         zakatClass: validZakatClassification(type, zakatClass)
@@ -3113,8 +3115,13 @@ function TrialBalanceTab({
                           : "unclassified",
                       });
                     }}
-                    className={`rounded-md px-2 py-1 text-xs font-bold outline-none ${TYPE_BADGE[a.type]}`}
+                    className={`rounded-md px-2 py-1 text-xs font-bold outline-none ${a.typeMissing ? "border border-dashed border-amber-400 bg-white text-slate-400" : TYPE_BADGE[a.type]}`}
                   >
+                    {a.typeMissing && (
+                      <option value="" className="bg-white text-slate-400">
+                        — اختر النوع —
+                      </option>
+                    )}
                     {ACCOUNT_TYPES.map((t) => (
                       <option key={t.value} value={t.value} className="bg-white text-slate-700">
                         {t.label}
@@ -3135,7 +3142,9 @@ function TrialBalanceTab({
                   >
                     {zakatClassificationsForType(a.type).map(([key, classification]) => (
                       <option key={key} value={key}>
-                        {classification.label} — مادة {classification.article}
+                        {key === "unclassified"
+                          ? "— اختر التصنيف الزكوي —"
+                          : `${classification.label} — مادة ${classification.article}`}
                       </option>
                     ))}
                   </select>
@@ -3214,10 +3223,13 @@ function TrialBalanceTab({
                     />
                     <ClassificationSelect
                       label="التصنيف الضريبي"
-                      value={normalized.taxClass!}
+                      value={a.taxMissing ? "" : normalized.taxClass!}
                       options={TAX_CLASSIFICATIONS}
+                      allowEmpty={a.taxMissing}
                       onChange={(value) =>
+                        value &&
                         onUpdate(a.id, {
+                          taxMissing: false,
                           taxClass: value as NonNullable<Account["taxClass"]>,
                           mappingSource: "manual",
                           mappingConfidence: "confirmed",
@@ -3354,11 +3366,13 @@ function ClassificationSelect({
   value,
   options,
   onChange,
+  allowEmpty,
 }: {
   label: string;
   value: string;
   options: Record<string, string>;
   onChange: (value: string) => void;
+  allowEmpty?: boolean;
 }) {
   return (
     <label className="text-[11px] font-bold text-slate-600">
@@ -3368,6 +3382,7 @@ function ClassificationSelect({
         onChange={(event) => onChange(event.target.value)}
         className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 outline-none"
       >
+        {allowEmpty && <option value="">— غير محدد —</option>}
         {Object.entries(options).map(([key, optionLabel]) => (
           <option key={key} value={key}>
             {optionLabel}
