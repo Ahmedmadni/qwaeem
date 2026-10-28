@@ -3225,7 +3225,7 @@ function TrialBalanceTab({
                       label="التصنيف الضريبي"
                       value={a.taxMissing ? "" : normalized.taxClass!}
                       options={TAX_CLASSIFICATIONS}
-                      allowEmpty={a.taxMissing}
+                      allowEmpty={Boolean(a.taxMissing)}
                       onChange={(value) =>
                         value &&
                         onUpdate(a.id, {
