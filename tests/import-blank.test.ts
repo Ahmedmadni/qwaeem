@@ -1,5 +1,5 @@
 import * as XLSX from "xlsx";
-import { parseTrialBalanceFile, accountClassificationIssues } from "/dev-server/src/lib/accounting.ts";
+import { parseTrialBalanceFile, accountClassificationIssues } from "../src/lib/accounting.ts";
 import { test, expect } from "vitest";
 test("blank cells", async () => {
   const ws = XLSX.utils.aoa_to_sheet([["اسم الحساب","نوع الحساب","التصنيف الضريبي","التصنيف الزكوي","مدين حالي","دائن حالي"],["حساب س","","","",100,0]]);
