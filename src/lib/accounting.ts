@@ -1945,6 +1945,8 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
             : "inferred",
       mappingSource: String(rawStatementClass ?? "").trim() ? "imported" : "inferred",
       zakatClass,
+      ...(typeMissing ? { typeMissing: true } : {}),
+      ...(taxMissing ? { taxMissing: true } : {}),
     };
     accounts.push(account);
   }
