@@ -426,6 +426,10 @@ export interface Account {
   allocations?: AccountAllocation[];
   zakatClass?: ZakatAccountClassification;
   zakatFlag?: boolean; // علامة أولية للمراجعة، لا تحدد المعالجة النظامية وحدها
+  /** نوع الحساب ترك فارغاً في ملف الاستيراد؛ يُعرض فارغاً حتى يحدده المستخدم. */
+  typeMissing?: boolean;
+  /** التصنيف الضريبي ترك فارغاً في ملف الاستيراد؛ يُعرض فارغاً حتى يحدده المستخدم. */
+  taxMissing?: boolean;
 }
 
 export interface AccountAllocation {
@@ -954,6 +958,8 @@ export interface ClassificationReviewSummary {
 export function accountClassificationIssues(account: Account): string[] {
   const normalized = normalizeAccountClassification(account);
   const issues: string[] = [];
+  if (account.typeMissing) issues.push("نوع الحساب غير محدد");
+  if (account.taxMissing) issues.push("التصنيف الضريبي غير محدد");
   if (normalized.mappingConfidence === "reviewRequired") issues.push("الربط المالي يحتاج مراجعة");
   else if (normalized.mappingConfidence === "inferred")
     issues.push(
