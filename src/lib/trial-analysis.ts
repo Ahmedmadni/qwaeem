@@ -40,7 +40,7 @@ export function buildTrialAnalysisInput(accounts: Account[], company: CompanyPro
       priorDebit: parseAmount(a.priorDebit ?? "0"), priorCredit: parseAmount(a.priorCredit ?? "0"),
       statement: a.statementClass ? STATEMENT_CLASSIFICATIONS[a.statementClass].label : null,
       tax: a.taxMissing || !a.taxClass ? null : TAX_CLASSIFICATIONS[a.taxClass],
-      zakat: !a.zakatClass || a.zakatClass === "unclassified" ? null : ZAKAT_ACCOUNT_CLASSIFICATIONS[a.zakatClass],
+      zakat: !a.zakatClass || a.zakatClass === "unclassified" ? null : ZAKAT_ACCOUNT_CLASSIFICATIONS[a.zakatClass].label,
       issues: accountClassificationIssues(a), splitAccount: Boolean(a.allocations?.length),
     })),
   });
