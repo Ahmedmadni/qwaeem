@@ -35,7 +35,7 @@ export function buildTrialAnalysisInput(accounts: Account[], company: CompanyPro
     fiscalYear: company.fiscalYear,
     accounts: accounts.map((a) => ({
       code: a.code ?? "", name: a.name,
-      type: a.typeMissing ? null : ACCOUNT_TYPES[a.type],
+      type: a.typeMissing ? null : ACCOUNT_TYPES.find((item) => item.value === a.type)?.label ?? null,
       debit: parseAmount(a.debit), credit: parseAmount(a.credit),
       priorDebit: parseAmount(a.priorDebit ?? "0"), priorCredit: parseAmount(a.priorCredit ?? "0"),
       statement: a.statementClass ? STATEMENT_CLASSIFICATIONS[a.statementClass].label : null,
