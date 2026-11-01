@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ZakatArticlesGuide } from "@/components/zakat-articles-guide";
+import { TrialBalanceAnalyzer } from "@/components/trial-balance-analyzer";
 import {
   ACCOUNT_TYPES,
   DEFAULT_ACCOUNTS,
@@ -1357,6 +1358,8 @@ export function QawaemDashboard() {
         </nav>
 
         {tab === "trial" && (
+          <>
+          <TrialBalanceAnalyzer accounts={accounts} company={company} />
           <TrialBalanceTab
             accounts={accounts}
             totals={tb}
@@ -1369,6 +1372,7 @@ export function QawaemDashboard() {
             onRemove={remove}
             simple={tbMode === "simple"}
           />
+          </>
         )}
         {tab === "income" && <IncomeTab is={is} />}
         {tab === "balance" && <BalanceTab bs={bs} />}
