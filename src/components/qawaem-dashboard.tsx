@@ -3658,10 +3658,16 @@ function IncomeTab({ is }: { is: ReturnType<typeof incomeStatement> }) {
 
           <SectionLabel text="مصروفات أخرى وتمويلية" />
           {is.other.length ? rows(is.other, true) : <Empty />}
+          <Row
+            name={is.netIncomeBeforeZakat >= 0 ? "صافي الربح قبل الزكاة" : "صافي الخسارة قبل الزكاة"}
+            amount={is.netIncomeBeforeZakat}
+            strong
+            tone={is.netIncomeBeforeZakat >= 0 ? "good" : "bad"}
+          />
           <SectionLabel text="مصروف الزكاة المسجل" />
           {is.zakat.length ? rows(is.zakat, true) : <Empty />}
           <Row
-            name={is.netIncome >= 0 ? "صافي الربح" : "صافي الخسارة"}
+            name={is.netIncome >= 0 ? "صافي الربح بعد الزكاة" : "صافي الخسارة بعد الزكاة"}
             amount={is.netIncome}
             strong
             tone={is.netIncome >= 0 ? "good" : "bad"}
@@ -3675,6 +3681,7 @@ function IncomeTab({ is }: { is: ReturnType<typeof incomeStatement> }) {
         <Row name="مصاريف بيع وتسويق" amount={-is.totalSelling} />
         <Row name="مصاريف إدارية وعمومية" amount={-is.totalAdmin} />
         <Row name="مصروفات أخرى وتمويلية" amount={-is.totalOther} />
+        <Row name="صافي الربح قبل الزكاة" amount={is.netIncomeBeforeZakat} />
         <Row name="مصروف الزكاة المسجل" amount={-is.totalZakat} />
         <div className="mt-4 space-y-2">
           <Margin label="هامش مجمل الربح" v={is.grossMargin} />
