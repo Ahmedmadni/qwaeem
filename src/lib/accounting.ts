@@ -1306,16 +1306,28 @@ export interface BalanceSheet {
   assets: StatementLine[];
   liabilities: StatementLine[];
   equity: StatementLine[];
+  currentAssets: StatementLine[];
+  nonCurrentAssets: StatementLine[];
+  currentLiabilities: StatementLine[];
+  nonCurrentLiabilities: StatementLine[];
   netIncome: number;
   totalAssets: number;
   totalLiabilities: number;
   totalEquity: number;
+  totalCurrentAssets: number;
+  totalNonCurrentAssets: number;
+  totalCurrentLiabilities: number;
+  totalNonCurrentLiabilities: number;
   variance: number;
   balanced: boolean;
   priorNetIncome: number;
   priorTotalAssets: number;
   priorTotalLiabilities: number;
   priorTotalEquity: number;
+  priorTotalCurrentAssets: number;
+  priorTotalNonCurrentAssets: number;
+  priorTotalCurrentLiabilities: number;
+  priorTotalNonCurrentLiabilities: number;
   priorVariance: number;
   priorBalanced: boolean;
 }
@@ -1336,11 +1348,12 @@ export function balanceSheet(accounts: Account[]): BalanceSheet {
       ...income.other,
       ...income.zakat,
     ]);
-  const assets = [...linesOf(accounts, "currentAsset"), ...linesOf(accounts, "nonCurrentAsset")];
-  const liabilities = [
-    ...linesOf(accounts, "currentLiability", true),
-    ...linesOf(accounts, "nonCurrentLiability", true),
-  ];
+  const currentAssets = linesOf(accounts, "currentAsset");
+  const nonCurrentAssets = linesOf(accounts, "nonCurrentAsset");
+  const currentLiabilities = linesOf(accounts, "currentLiability", true);
+  const nonCurrentLiabilities = linesOf(accounts, "nonCurrentLiability", true);
+  const assets = [...currentAssets, ...nonCurrentAssets];
+  const liabilities = [...currentLiabilities, ...nonCurrentLiabilities];
 
   const equity: StatementLine[] = linesOf(accounts, "equity", true);
   const retainedIndex = equity.findIndex((line) => line.id === "SOFP.E.RETAINED");
@@ -1371,16 +1384,28 @@ export function balanceSheet(accounts: Account[]): BalanceSheet {
     assets,
     liabilities,
     equity,
+    currentAssets,
+    nonCurrentAssets,
+    currentLiabilities,
+    nonCurrentLiabilities,
     netIncome,
     totalAssets,
     totalLiabilities,
     totalEquity,
+    totalCurrentAssets: sum(currentAssets),
+    totalNonCurrentAssets: sum(nonCurrentAssets),
+    totalCurrentLiabilities: sum(currentLiabilities),
+    totalNonCurrentLiabilities: sum(nonCurrentLiabilities),
     variance,
     balanced: isZero(variance),
     priorNetIncome,
     priorTotalAssets,
     priorTotalLiabilities,
     priorTotalEquity,
+    priorTotalCurrentAssets: priorTotal(currentAssets),
+    priorTotalNonCurrentAssets: priorTotal(nonCurrentAssets),
+    priorTotalCurrentLiabilities: priorTotal(currentLiabilities),
+    priorTotalNonCurrentLiabilities: priorTotal(nonCurrentLiabilities),
     priorVariance,
     priorBalanced: isZero(priorVariance),
   };
