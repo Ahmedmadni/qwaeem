@@ -1225,6 +1225,7 @@ export interface IncomeStatement {
   totalOther: number;
   totalZakat: number;
   totalExpense: number;
+  netIncomeBeforeZakat: number;
   netIncome: number;
   grossMargin: number;
   operatingMargin: number;
@@ -1272,7 +1273,8 @@ export function incomeStatement(accounts: Account[]): IncomeStatement {
   const operatingProfit = grossProfit - totalOperatingExpenses;
   const totalOther = sum(other);
   const totalZakat = sum(zakat);
-  const netIncome = operatingProfit - totalOther - totalZakat;
+  const netIncomeBeforeZakat = operatingProfit - totalOther;
+  const netIncome = netIncomeBeforeZakat - totalZakat;
   const pct = (n: number) => (totalRevenue ? n / totalRevenue : 0);
 
   return {
@@ -1292,6 +1294,7 @@ export function incomeStatement(accounts: Account[]): IncomeStatement {
     totalOther,
     totalZakat,
     totalExpense: totalCogs + totalOperatingExpenses + totalOther + totalZakat,
+    netIncomeBeforeZakat,
     netIncome,
     grossMargin: pct(grossProfit),
     operatingMargin: pct(operatingProfit),
