@@ -859,10 +859,10 @@ export const StatementsPrint = forwardRef<
           <tbody>
             <tr>
               <td style={strongTd} colSpan={4}>
-                الأصول
+                الأصول غير المتداولة
               </td>
             </tr>
-            {position.assets.map((line) => (
+            {position.nonCurrentAssets.map((line) => (
               <ComparativeLine
                 key={line.id}
                 name={line.name}
@@ -872,17 +872,17 @@ export const StatementsPrint = forwardRef<
               />
             ))}
             <ComparativeLine
-              name="إجمالي الأصول"
-              amount={position.totalAssets}
-              priorAmount={position.priorTotalAssets}
+              name="إجمالي الأصول غير المتداولة"
+              amount={position.totalNonCurrentAssets}
+              priorAmount={position.priorTotalNonCurrentAssets}
               strong
             />
             <tr>
               <td style={strongTd} colSpan={4}>
-                الالتزامات
+                الأصول المتداولة
               </td>
             </tr>
-            {position.liabilities.map((line) => (
+            {position.currentAssets.map((line) => (
               <ComparativeLine
                 key={line.id}
                 name={line.name}
@@ -891,6 +891,58 @@ export const StatementsPrint = forwardRef<
                 priorAmount={line.priorAmount}
               />
             ))}
+            <ComparativeLine
+              name="إجمالي الأصول المتداولة"
+              amount={position.totalCurrentAssets}
+              priorAmount={position.priorTotalCurrentAssets}
+              strong
+            />
+            <ComparativeLine
+              name="إجمالي الأصول"
+              amount={position.totalAssets}
+              priorAmount={position.priorTotalAssets}
+              strong
+            />
+            <tr>
+              <td style={strongTd} colSpan={4}>
+                الالتزامات غير المتداولة
+              </td>
+            </tr>
+            {position.nonCurrentLiabilities.map((line) => (
+              <ComparativeLine
+                key={line.id}
+                name={line.name}
+                noteReference={noteReferences[line.noteClass]}
+                amount={line.amount}
+                priorAmount={line.priorAmount}
+              />
+            ))}
+            <ComparativeLine
+              name="إجمالي الالتزامات غير المتداولة"
+              amount={position.totalNonCurrentLiabilities}
+              priorAmount={position.priorTotalNonCurrentLiabilities}
+              strong
+            />
+            <tr>
+              <td style={strongTd} colSpan={4}>
+                الالتزامات المتداولة
+              </td>
+            </tr>
+            {position.currentLiabilities.map((line) => (
+              <ComparativeLine
+                key={line.id}
+                name={line.name}
+                noteReference={noteReferences[line.noteClass]}
+                amount={line.amount}
+                priorAmount={line.priorAmount}
+              />
+            ))}
+            <ComparativeLine
+              name="إجمالي الالتزامات المتداولة"
+              amount={position.totalCurrentLiabilities}
+              priorAmount={position.priorTotalCurrentLiabilities}
+              strong
+            />
             <ComparativeLine
               name="إجمالي الالتزامات"
               amount={position.totalLiabilities}
