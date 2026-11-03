@@ -1225,6 +1225,7 @@ export interface IncomeStatement {
   totalOther: number;
   totalZakat: number;
   totalExpense: number;
+  netIncomeBeforeZakat: number;
   netIncome: number;
   grossMargin: number;
   operatingMargin: number;
@@ -1272,7 +1273,8 @@ export function incomeStatement(accounts: Account[]): IncomeStatement {
   const operatingProfit = grossProfit - totalOperatingExpenses;
   const totalOther = sum(other);
   const totalZakat = sum(zakat);
-  const netIncome = operatingProfit - totalOther - totalZakat;
+  const netIncomeBeforeZakat = operatingProfit - totalOther;
+  const netIncome = netIncomeBeforeZakat - totalZakat;
   const pct = (n: number) => (totalRevenue ? n / totalRevenue : 0);
 
   return {
@@ -1292,6 +1294,7 @@ export function incomeStatement(accounts: Account[]): IncomeStatement {
     totalOther,
     totalZakat,
     totalExpense: totalCogs + totalOperatingExpenses + totalOther + totalZakat,
+    netIncomeBeforeZakat,
     netIncome,
     grossMargin: pct(grossProfit),
     operatingMargin: pct(operatingProfit),
@@ -1303,16 +1306,28 @@ export interface BalanceSheet {
   assets: StatementLine[];
   liabilities: StatementLine[];
   equity: StatementLine[];
+  currentAssets: StatementLine[];
+  nonCurrentAssets: StatementLine[];
+  currentLiabilities: StatementLine[];
+  nonCurrentLiabilities: StatementLine[];
   netIncome: number;
   totalAssets: number;
   totalLiabilities: number;
   totalEquity: number;
+  totalCurrentAssets: number;
+  totalNonCurrentAssets: number;
+  totalCurrentLiabilities: number;
+  totalNonCurrentLiabilities: number;
   variance: number;
   balanced: boolean;
   priorNetIncome: number;
   priorTotalAssets: number;
   priorTotalLiabilities: number;
   priorTotalEquity: number;
+  priorTotalCurrentAssets: number;
+  priorTotalNonCurrentAssets: number;
+  priorTotalCurrentLiabilities: number;
+  priorTotalNonCurrentLiabilities: number;
   priorVariance: number;
   priorBalanced: boolean;
 }
@@ -1333,11 +1348,12 @@ export function balanceSheet(accounts: Account[]): BalanceSheet {
       ...income.other,
       ...income.zakat,
     ]);
-  const assets = [...linesOf(accounts, "currentAsset"), ...linesOf(accounts, "nonCurrentAsset")];
-  const liabilities = [
-    ...linesOf(accounts, "currentLiability", true),
-    ...linesOf(accounts, "nonCurrentLiability", true),
-  ];
+  const currentAssets = linesOf(accounts, "currentAsset");
+  const nonCurrentAssets = linesOf(accounts, "nonCurrentAsset");
+  const currentLiabilities = linesOf(accounts, "currentLiability", true);
+  const nonCurrentLiabilities = linesOf(accounts, "nonCurrentLiability", true);
+  const assets = [...currentAssets, ...nonCurrentAssets];
+  const liabilities = [...currentLiabilities, ...nonCurrentLiabilities];
 
   const equity: StatementLine[] = linesOf(accounts, "equity", true);
   const retainedIndex = equity.findIndex((line) => line.id === "SOFP.E.RETAINED");
@@ -1368,16 +1384,28 @@ export function balanceSheet(accounts: Account[]): BalanceSheet {
     assets,
     liabilities,
     equity,
+    currentAssets,
+    nonCurrentAssets,
+    currentLiabilities,
+    nonCurrentLiabilities,
     netIncome,
     totalAssets,
     totalLiabilities,
     totalEquity,
+    totalCurrentAssets: sum(currentAssets),
+    totalNonCurrentAssets: sum(nonCurrentAssets),
+    totalCurrentLiabilities: sum(currentLiabilities),
+    totalNonCurrentLiabilities: sum(nonCurrentLiabilities),
     variance,
     balanced: isZero(variance),
     priorNetIncome,
     priorTotalAssets,
     priorTotalLiabilities,
     priorTotalEquity,
+    priorTotalCurrentAssets: priorTotal(currentAssets),
+    priorTotalNonCurrentAssets: priorTotal(nonCurrentAssets),
+    priorTotalCurrentLiabilities: priorTotal(currentLiabilities),
+    priorTotalNonCurrentLiabilities: priorTotal(nonCurrentLiabilities),
     priorVariance,
     priorBalanced: isZero(priorVariance),
   };
@@ -2556,9 +2584,16 @@ export function exportWorkbook(
     ],
     ["مصروفات أخرى وتمويلية", ""],
     ...is.other.map((l) => [l.name, noteReference(l), r2(-l.amount), r2(-l.priorAmount)]),
+    [
+      "صافي الربح (الخسارة) قبل الزكاة",
+      "",
+      r2(is.netIncomeBeforeZakat),
+      r2(prior(is.revenues) - prior([...is.cogs, ...is.selling, ...is.admin, ...is.other])),
+    ],
+    ["مصروف الزكاة", ""],
     ...is.zakat.map((l) => [l.name, noteReference(l), r2(-l.amount), r2(-l.priorAmount)]),
     [
-      "صافي الربح (الخسارة)",
+      "صافي الربح (الخسارة) بعد الزكاة",
       "",
       r2(is.netIncome),
       r2(
@@ -2571,11 +2606,19 @@ export function exportWorkbook(
   const bsRows: Row[] = [
     ...companyRows(company, "قائمة المركز المالي"),
     ["البند", "إيضاح", "الفترة الحالية (ر.س)", "الفترة المقارنة (ر.س)"],
-    ["الأصول", ""],
-    ...bs.assets.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
+    ["الأصول غير المتداولة", ""],
+    ...bs.nonCurrentAssets.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي الأصول غير المتداولة", "", r2(bs.totalNonCurrentAssets), r2(bs.priorTotalNonCurrentAssets)],
+    ["الأصول المتداولة", ""],
+    ...bs.currentAssets.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي الأصول المتداولة", "", r2(bs.totalCurrentAssets), r2(bs.priorTotalCurrentAssets)],
     ["إجمالي الأصول", "", r2(bs.totalAssets), r2(bs.priorTotalAssets)],
-    ["الالتزامات", ""],
-    ...bs.liabilities.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
+    ["الالتزامات غير المتداولة", ""],
+    ...bs.nonCurrentLiabilities.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي الالتزامات غير المتداولة", "", r2(bs.totalNonCurrentLiabilities), r2(bs.priorTotalNonCurrentLiabilities)],
+    ["الالتزامات المتداولة", ""],
+    ...bs.currentLiabilities.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),
+    ["إجمالي الالتزامات المتداولة", "", r2(bs.totalCurrentLiabilities), r2(bs.priorTotalCurrentLiabilities)],
     ["إجمالي الالتزامات", "", r2(bs.totalLiabilities), r2(bs.priorTotalLiabilities)],
     ["حقوق الملكية", ""],
     ...bs.equity.map((l) => [l.name, noteReference(l), r2(l.amount), r2(l.priorAmount)]),

@@ -3658,10 +3658,16 @@ function IncomeTab({ is }: { is: ReturnType<typeof incomeStatement> }) {
 
           <SectionLabel text="مصروفات أخرى وتمويلية" />
           {is.other.length ? rows(is.other, true) : <Empty />}
+          <Row
+            name={is.netIncomeBeforeZakat >= 0 ? "صافي الربح قبل الزكاة" : "صافي الخسارة قبل الزكاة"}
+            amount={is.netIncomeBeforeZakat}
+            strong
+            tone={is.netIncomeBeforeZakat >= 0 ? "good" : "bad"}
+          />
           <SectionLabel text="مصروف الزكاة المسجل" />
           {is.zakat.length ? rows(is.zakat, true) : <Empty />}
           <Row
-            name={is.netIncome >= 0 ? "صافي الربح" : "صافي الخسارة"}
+            name={is.netIncome >= 0 ? "صافي الربح بعد الزكاة" : "صافي الخسارة بعد الزكاة"}
             amount={is.netIncome}
             strong
             tone={is.netIncome >= 0 ? "good" : "bad"}
@@ -3675,6 +3681,7 @@ function IncomeTab({ is }: { is: ReturnType<typeof incomeStatement> }) {
         <Row name="مصاريف بيع وتسويق" amount={-is.totalSelling} />
         <Row name="مصاريف إدارية وعمومية" amount={-is.totalAdmin} />
         <Row name="مصروفات أخرى وتمويلية" amount={-is.totalOther} />
+        <Row name="صافي الربح قبل الزكاة" amount={is.netIncomeBeforeZakat} />
         <Row name="مصروف الزكاة المسجل" amount={-is.totalZakat} />
         <div className="mt-4 space-y-2">
           <Margin label="هامش مجمل الربح" v={is.grossMargin} />
@@ -3720,11 +3727,21 @@ function BalanceTab({ bs }: { bs: ReturnType<typeof balanceSheet> }) {
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
       <Card title="الأصول">
-        {bs.assets.length ? rows(bs.assets) : <Empty />}
+        <SectionLabel text="الأصول غير المتداولة" />
+        {bs.nonCurrentAssets.length ? rows(bs.nonCurrentAssets) : <Empty />}
+        <Row name="إجمالي الأصول غير المتداولة" amount={bs.totalNonCurrentAssets} />
+        <SectionLabel text="الأصول المتداولة" />
+        {bs.currentAssets.length ? rows(bs.currentAssets) : <Empty />}
+        <Row name="إجمالي الأصول المتداولة" amount={bs.totalCurrentAssets} />
         <Row name="إجمالي الأصول" amount={bs.totalAssets} strong />
       </Card>
       <Card title="الالتزامات">
-        {bs.liabilities.length ? rows(bs.liabilities) : <Empty />}
+        <SectionLabel text="الالتزامات غير المتداولة" />
+        {bs.nonCurrentLiabilities.length ? rows(bs.nonCurrentLiabilities) : <Empty />}
+        <Row name="إجمالي الالتزامات غير المتداولة" amount={bs.totalNonCurrentLiabilities} />
+        <SectionLabel text="الالتزامات المتداولة" />
+        {bs.currentLiabilities.length ? rows(bs.currentLiabilities) : <Empty />}
+        <Row name="إجمالي الالتزامات المتداولة" amount={bs.totalCurrentLiabilities} />
         <Row name="إجمالي الالتزامات" amount={bs.totalLiabilities} strong />
       </Card>
       <Card title="حقوق الملكية" badge="شاملة صافي الدخل">
