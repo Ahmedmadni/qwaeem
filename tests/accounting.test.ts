@@ -4224,3 +4224,22 @@ test("accrued revenue is a current asset under receivables and an operating cash
   assert.equal(def.noteClass, "receivables");
   assert.equal(def.cashFlowClass, "operating");
 });
+
+test("income statement separates net income before and after zakat", () => {
+  const is = incomeStatement(DEFAULT_ACCOUNTS);
+  assert.equal(is.netIncomeBeforeZakat, is.operatingProfit - is.totalOther);
+  assert.equal(is.netIncome, is.netIncomeBeforeZakat - is.totalZakat);
+  assert.ok(is.totalZakat > 0, "default accounts include a zakat expense");
+});
+
+test("balance sheet groups current and non-current subtotals that sum to the totals", () => {
+  const bs = balanceSheet(DEFAULT_ACCOUNTS);
+  assert.equal(bs.totalCurrentAssets + bs.totalNonCurrentAssets, bs.totalAssets);
+  assert.equal(bs.totalCurrentLiabilities + bs.totalNonCurrentLiabilities, bs.totalLiabilities);
+  assert.deepEqual([...bs.currentAssets, ...bs.nonCurrentAssets].map((l) => l.id), bs.assets.map((l) => l.id));
+  assert.deepEqual([...bs.currentLiabilities, ...bs.nonCurrentLiabilities].map((l) => l.id), bs.liabilities.map((l) => l.id));
+  assert.equal(
+    bs.priorTotalCurrentAssets + bs.priorTotalNonCurrentAssets,
+    bs.priorTotalAssets,
+  );
+});
