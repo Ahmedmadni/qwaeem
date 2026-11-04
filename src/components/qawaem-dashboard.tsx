@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ZakatArticlesGuide } from "@/components/zakat-articles-guide";
 import { TrialBalanceAnalyzer } from "@/components/trial-balance-analyzer";
+import { applyTrialClassificationProposals } from "@/lib/trial-analysis";
 import {
   ACCOUNT_TYPES,
   DEFAULT_ACCOUNTS,
@@ -1359,7 +1360,12 @@ export function QawaemDashboard() {
 
         {tab === "trial" && (
           <>
-          <TrialBalanceAnalyzer accounts={accounts} company={company} />
+          <TrialBalanceAnalyzer accounts={accounts} company={company} onApply={(proposals, fingerprint) => {
+            const next = applyTrialClassificationProposals(accounts, proposals, fingerprint, company.fiscalYear);
+            setNotes([]);
+            invalidateZakatCertification();
+            setAccounts(next);
+          }} />
           <TrialBalanceTab
             accounts={accounts}
             totals={tb}

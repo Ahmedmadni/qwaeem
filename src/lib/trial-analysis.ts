@@ -62,7 +62,7 @@ export function validateClassificationProposals(input: TrialAnalysisInput, propo
     if (!account || account.splitAccount || seen.has(proposal.accountId)) throw new Error("Invalid classification target");
     seen.add(proposal.accountId);
     const type = STATEMENT_CLASSIFICATIONS[proposal.statementClass].accountType;
-    if (proposal.zakatClass !== null && !validZakatClassification(proposal.zakatClass, type)) throw new Error("Incompatible zakat classification");
+    if (proposal.zakatClass !== null && !validZakatClassification(type, proposal.zakatClass)) throw new Error("Incompatible zakat classification");
   }
   return proposals;
 }
@@ -71,7 +71,11 @@ export function validateClassificationProposals(input: TrialAnalysisInput, propo
 export function applyTrialClassificationProposals(accounts: Account[], proposals: ClassificationProposal[], expectedFingerprint: string, fiscalYear: string): Account[] {
   if (JSON.stringify({ accounts, fiscalYear }) !== expectedFingerprint) throw new Error("Stale classification proposals");
   const parsed = proposals.map((proposal) => classificationProposalSchema.parse(proposal));
-  validateClassificationProposals(buildTrialAnalysisInput(accounts, { fiscalYear } as CompanyProfile), parsed);
+  validateClassificationProposals(trialAnalysisInputSchema.parse({ fiscalYear, accounts: accounts.map((account) => ({
+    id: account.id, code: account.code ?? "", name: account.name, type: null, statement: null, tax: null, zakat: null,
+    debit: parseAmount(account.debit), credit: parseAmount(account.credit), priorDebit: parseAmount(account.priorDebit ?? "0"), priorCredit: parseAmount(account.priorCredit ?? "0"),
+    issues: [], splitAccount: Boolean(account.allocations?.length),
+  })) }), parsed);
   const byId = new Map(parsed.map((proposal) => [proposal.accountId, proposal]));
   return accounts.map((account) => {
     const proposal = byId.get(account.id);
