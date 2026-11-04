@@ -9,5 +9,6 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 
-- Trial balance AI analysis uses a validated, on-demand server function and the AI Gateway SDK; financial records are never changed by model output.
+- Trial balance AI analysis uses a validated, on-demand server function and the AI Gateway SDK; proposals change only classifications after explicit approval, never balances or identities, to keep financial data safe.
+- Validate AI proposals against stable account IDs and the classification catalog, reject stale or split-account targets, and mark applied classifications as inferred for professional review.
 - AI analysis sends only account data and fiscal year, excluding company registration identifiers and logos to minimize disclosure.
