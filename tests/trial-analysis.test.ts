@@ -50,6 +50,15 @@ test("AI insertion rejects stale snapshots", () => {
   const first = DEFAULT_ACCOUNTS[0]; assert.ok(first);
   assert.throws(() => applyTrialClassificationProposals([first], [accruedProposal(first.id)], "outdated", "2025"));
 });
+test("uncertain AI tax and zakat classifications remain blank for manual review", () => {
+  const first = DEFAULT_ACCOUNTS[0]; assert.ok(first);
+  const account = { ...first, taxMissing: true, zakatClass: "unclassified" as const };
+  const accounts = [account];
+  const proposal = { ...accruedProposal(account.id), taxClass: null };
+  const result = applyTrialClassificationProposals(accounts, [proposal], JSON.stringify({ accounts, fiscalYear: "2025" }), "2025");
+  assert.equal(result[0]?.taxMissing, true);
+  assert.equal(result[0]?.zakatClass, "unclassified");
+});
 test("AI classification rejects unknown IDs and duplicate targets", () => {
   const input = buildTrialAnalysisInput(DEFAULT_ACCOUNTS.slice(0, 1), DEFAULT_COMPANY);
   const id = input.accounts[0]?.id; assert.ok(id);
