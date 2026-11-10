@@ -81,11 +81,15 @@ export function applyTrialClassificationProposals(accounts: Account[], proposals
     const proposal = byId.get(account.id);
     if (!proposal) return account;
     const defaults = classificationDefaults(proposal.statementClass, "inferred");
-    return { ...account, ...defaults, typeMissing: false,
-      taxClass: proposal.taxClass ?? account.taxClass, taxMissing: proposal.taxClass === null ? account.taxMissing : false,
-      zakatClass: proposal.zakatClass ?? account.zakatClass,
-      mappingConfidence: "inferred",
-    };
+    const next: Account = { ...account, ...defaults, typeMissing: false, mappingConfidence: "inferred" };
+    if (proposal.taxClass !== null) { next.taxClass = proposal.taxClass; next.taxMissing = false; }
+    else {
+      if (account.taxClass !== undefined) next.taxClass = account.taxClass;
+      else delete next.taxClass;
+      if (account.taxMissing !== undefined) next.taxMissing = account.taxMissing;
+    }
+    if (proposal.zakatClass !== null) next.zakatClass = proposal.zakatClass;
+    return next;
   });
 }
 
