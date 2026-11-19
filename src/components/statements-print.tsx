@@ -15,6 +15,7 @@ import {
   parseAmount,
   resolveStatementClassification,
   trialBalanceTotals,
+  zakatFinancialLinkage,
   type Account,
   type CashFlowAdjustment,
   type CompanyProfile,
@@ -1528,6 +1529,11 @@ export const StatementsPrint = forwardRef<
             <Line name="عدد أيام الفترة" amount={zakatSummary?.days ?? 0} />
             <Line name="نسبة الزكاة (%)" amount={(zakatSummary?.rate ?? 0) * 100} />
             <Line name="حقوق الملكية" amount={zakatSummary?.equity ?? 0} />
+            <Line name="حقوق الملكية قبل نتيجة الفترة" amount={zakatFinancialLinkage(accounts).equityBeforeCurrentProfit} />
+            <Line name="صافي الربح بعد الزكاة — مرتبط بقائمة الدخل" amount={income.netIncome} />
+            <Line name="مصروف الزكاة المسجل" amount={income.totalZakat} />
+            <Line name="مخصص الزكاة المسجل بالمركز المالي" amount={zakatFinancialLinkage(accounts).provision} />
+            <Line name="حركة المخصص المطلوب مطابقتها مع السداد والتسويات" amount={zakatFinancialLinkage(accounts).unreconciledMovement} />
             <Line
               name="نتيجة النشاط الدفترية"
               amount={zakatSummary?.bookResult ?? income.netIncome}

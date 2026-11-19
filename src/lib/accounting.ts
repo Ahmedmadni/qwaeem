@@ -1411,6 +1411,26 @@ export function balanceSheet(accounts: Account[]): BalanceSheet {
   };
 }
 
+/** Closing provision is not necessarily the current expense: opening balances and payments matter. */
+export function zakatFinancialLinkage(accounts: Account[]) {
+  const income = incomeStatement(accounts);
+  const balance = balanceSheet(accounts);
+  const provisions = accountPresentationSlices(accounts).filter((slice) => slice.statementClass === "zakatPayable" && !slice.isRemainder);
+  const provision = provisions.reduce((total, slice) => total + slice.amount, 0);
+  const priorProvision = provisions.reduce((total, slice) => total + slice.priorAmount, 0);
+  return {
+    netIncomeAfterZakat: income.netIncome,
+    equityBeforeCurrentProfit: balance.totalEquity - income.netIncome,
+    equityIncludingCurrentProfit: balance.totalEquity,
+    expense: income.totalZakat,
+    provision,
+    priorProvision,
+    provisionMovement: provision - priorProvision,
+    unreconciledMovement: priorProvision + income.totalZakat - provision,
+    hasProvision: provisions.length > 0,
+  };
+}
+
 export interface EquityChangeLine {
   id: string;
   name: string;
@@ -2715,6 +2735,11 @@ export function exportWorkbook(
     ["تاريخ المراجعة", zakatCertification.reviewedAt || "—"],
     ["الزكاة المستحقة", zakatPaper.zakatDue === null ? "غير معتمدة" : r2(zakatPaper.zakatDue)],
     ["صافي الربح/الخسارة الدفتري بعد الزكاة والضريبة", r2(zakatPaper.bookResult)],
+    ["حقوق الملكية قبل نتيجة الفترة", r2(zakatPaper.equity - zakatPaper.bookResult)],
+    ["حقوق الملكية شاملة صافي الربح بعد الزكاة", r2(zakatPaper.equity)],
+    ["مصروف الزكاة المسجل", r2(zakatFinancialLinkage(accounts).expense)],
+    ["مخصص الزكاة المسجل بالمركز المالي", r2(zakatFinancialLinkage(accounts).provision)],
+    ["حركة المخصص غير المتصالحة مع المصروف (سداد أو تسويات تتطلب مراجعة)", r2(zakatFinancialLinkage(accounts).unreconciledMovement)],
     ["صافي تسويات نتيجة النشاط", r2(zakatPaper.profitAdjustment)],
     ["صافي الربح/الخسارة المعدل الأولي", r2(zakatPaper.adjustedResult)],
     [

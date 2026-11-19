@@ -21,6 +21,7 @@ import {
   accountAllocationTotals,
   applyAccountStatementClassification,
   balanceSheet,
+  zakatFinancialLinkage,
   cashFlowStatement,
   classificationDefaults,
   classificationReviewSummary,
@@ -1381,7 +1382,7 @@ export function QawaemDashboard() {
           </>
         )}
         {tab === "income" && <IncomeTab is={is} />}
-        {tab === "balance" && <BalanceTab bs={bs} />}
+        {tab === "balance" && <BalanceTab bs={bs} linkage={zakatFinancialLinkage(accounts)} />}
         {tab === "equity" && <EquityChangesTab statement={equityChanges} />}
         {tab === "cashflow" && (
           <CashFlowTab
@@ -3729,7 +3730,7 @@ function SectionLabel({ text }: { text: string }) {
 
 /* ---------- المركز المالي ---------- */
 
-function BalanceTab({ bs }: { bs: ReturnType<typeof balanceSheet> }) {
+function BalanceTab({ bs, linkage }: { bs: ReturnType<typeof balanceSheet>; linkage: ReturnType<typeof zakatFinancialLinkage> }) {
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
       <Card title="الأصول">
@@ -3749,6 +3750,14 @@ function BalanceTab({ bs }: { bs: ReturnType<typeof balanceSheet> }) {
         {bs.currentLiabilities.length ? rows(bs.currentLiabilities) : <Empty />}
         <Row name="إجمالي الالتزامات المتداولة" amount={bs.totalCurrentLiabilities} />
         <Row name="إجمالي الالتزامات" amount={bs.totalLiabilities} strong />
+        <div data-testid="zakat-provision-linkage" className="mt-4 border-t border-border pt-3">
+          <SectionLabel text="مطابقة مصروف ومخصص الزكاة" />
+          <Row name="مصروف الزكاة — قائمة الدخل" amount={linkage.expense} />
+          <Row name="مخصص الزكاة — المركز المالي" amount={linkage.provision} />
+          <Row name="رصيد المخصص المقارن" amount={linkage.priorProvision} />
+          <Row name="حركة تحتاج مطابقة مع السداد والتسويات" amount={linkage.unreconciledMovement} />
+          {!linkage.hasProvision && linkage.expense !== 0 && <p role="status" className="text-sm text-warn">يوجد مصروف زكاة دون حساب مخصص زكاة مصنف؛ راجع قيد الإثبات.</p>}
+        </div>
       </Card>
       <Card title="حقوق الملكية" badge="شاملة صافي الدخل">
         {bs.equity.map((l) =>
@@ -7413,6 +7422,11 @@ function ZakatTab({
               ) : (
                 <>
                   <Row name="حقوق الملكية وفق القائمة" amount={paper.equity} />
+                  <div data-testid="zakat-profit-linkage">
+                    <Row name="حقوق الملكية قبل نتيجة الفترة" amount={paper.financialLinkage.equityBeforeCurrentProfit} />
+                    <Row name="صافي الربح بعد الزكاة — مرتبط بقائمة الدخل" amount={paper.financialLinkage.netIncomeAfterZakat} />
+                    <Row name="حقوق الملكية شاملة صافي الربح بعد الزكاة — أساس الوعاء" amount={paper.financialLinkage.equityIncludingCurrentProfit} />
+                  </div>
                   <Row
                     name="صافي الربح/الخسارة الدفتري بعد الزكاة والضريبة"
                     amount={paper.bookResult}

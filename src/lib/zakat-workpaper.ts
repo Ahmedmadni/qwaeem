@@ -9,6 +9,7 @@ import {
   isLiabilityType,
   parseAmount,
   trialBalanceTotals,
+  zakatFinancialLinkage,
   type Account,
   type CompanyProfile,
 } from "./accounting.ts";
@@ -2905,6 +2906,7 @@ export function zakatWorkpaper(
     ruleSet,
     equity: equityCents / 100,
     bookResult: bookResultCents / 100,
+    financialLinkage: zakatFinancialLinkage(accounts),
     profitAdjustment: profitAdjustmentCents / 100,
     adjustedResult: (bookResultCents + profitAdjustmentCents) / 100,
     additions: additionCents / 100,
