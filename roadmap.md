@@ -4,3 +4,5 @@
 - [x] Add AI trial balance analysis with Arabic findings and safe error handling.
 - [x] Verify analysis with live imported input, stale-report warning, narrow layout, and 149 passing tests.
 - [x] Income statement shows net income before/after zakat; balance sheet groups current/non-current with subtotals (UI, print, Excel export); 151 tests pass.
+- [x] Review fixes: account name vs number import (R01), blank classifications preserved in export (R02), leave-page warning (R05), Arabic error pages and site description (R08/R09).
+- [ ] R03 analysis access protection — needs user decision on sign-in. R04 Word logo, R06 embedded font — pending.

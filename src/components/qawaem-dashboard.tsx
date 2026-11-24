@@ -360,6 +360,12 @@ function safeSpecialAssetDeduction(details?: SpecialAssetDeductionDetails) {
 
 export function QawaemDashboard() {
   const [accounts, setAccounts] = useState<Account[]>(DEFAULT_ACCOUNTS);
+  useEffect(() => {
+    if (accounts === DEFAULT_ACCOUNTS) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [accounts]);
   const [company, setCompany] = useState<CompanyProfile>(DEFAULT_COMPANY);
   const [notes, setNotes] = useState<FinancialNote[]>([]);
   const [zakatRows, setZakatRows] = useState<ZakatWorkpaperRow[]>([]);

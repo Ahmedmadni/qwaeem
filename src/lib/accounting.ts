@@ -1888,7 +1888,7 @@ export async function parseTrialBalanceFile(file: File): Promise<Account[]> {
 
   const accounts: Account[] = [];
   for (const row of json) {
-    const name = String(pick(row, /(اسم الحساب|الحساب|account|name|البيان)/i) ?? "").trim();
+    const name = String(pick(row, /^(اسم الحساب|الحساب|اسم|account name|account|name|البيان)$/i) ?? pick(row, /(اسم|name|البيان)/i) ?? "").trim();
     if (!name) continue;
     const debit = parseAmount(
       String(pick(row, /^(مدين|مدين حالي|debit|current debit|dr)$/i) ?? "0"),
@@ -2420,7 +2420,7 @@ export function exportWorkbook(
         .label,
       NOTE_CLASSIFICATIONS[normalizeAccountClassification(a).noteClass!],
       CASH_FLOW_CLASSIFICATIONS[normalizeAccountClassification(a).cashFlowClass!],
-      TAX_CLASSIFICATIONS[normalizeAccountClassification(a).taxClass!],
+      a.taxMissing ? "" : TAX_CLASSIFICATIONS[normalizeAccountClassification(a).taxClass!],
       COUNTERPARTY_CLASSIFICATIONS[normalizeAccountClassification(a).counterpartyClass!],
       HOLDING_PURPOSES[normalizeAccountClassification(a).holdingPurpose!],
       ZAKAT_ACCOUNT_CLASSIFICATIONS[a.zakatClass ?? "unclassified"].label,
@@ -3301,7 +3301,7 @@ export function exportWorkbook(
     ...accounts.map((a) => [
       a.code ?? "",
       a.name,
-      TYPE_LABEL[a.type],
+      a.typeMissing ? "" : TYPE_LABEL[a.type],
       r2(parseAmount(a.debit)),
       r2(parseAmount(a.credit)),
       r2(parseAmount(a.priorDebit ?? "0.00")),
