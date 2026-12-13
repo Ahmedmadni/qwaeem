@@ -1,4 +1,5 @@
 # Tasks
+- [ ] Add per-account-type tax/zakat default settings, safe bulk application, import/new-account integration, local saving, and tests.
 - [x] Expose automatic after-zakat profit in zakat equity exactly once and reconcile expense/provision in screen and exports; 149 targeted tests and browser verification passed.
 - [x] Add validated AI classification proposals and user-approved insertion; verify imported Excel with accrued revenue/capital, statement readback, unchanged 1,250 debit/credit, and stale-target protection.
 - [x] Add AI trial balance analysis with Arabic findings and safe error handling.

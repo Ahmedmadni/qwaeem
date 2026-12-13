@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ZakatArticlesGuide } from "@/components/zakat-articles-guide";
 import { TrialBalanceAnalyzer } from "@/components/trial-balance-analyzer";
+import { TypeClassificationSettings } from "@/components/type-classification-settings";
+import { Button } from "@/components/ui/button";
+import { SlidersHorizontal } from "lucide-react";
+import { TYPE_DEFAULTS_STORAGE_KEY, applyTypeDefaults, parseTypeDefaults, type TypeClassificationDefaults } from "@/lib/type-classification-defaults";
 import { applyTrialClassificationProposals } from "@/lib/trial-analysis";
 import {
   ACCOUNT_TYPES,
@@ -382,6 +386,9 @@ export function QawaemDashboard() {
   const [tab, setTab] = useState<TabKey>("trial");
   const [tbMode, setTbMode] = useState<TrialBalanceMode>("detailed");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [typeSettingsOpen, setTypeSettingsOpen] = useState(false);
+  const [typeDefaults, setTypeDefaults] = useState<TypeClassificationDefaults>({});
+  const [typeDefaultsLoaded, setTypeDefaultsLoaded] = useState(false);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -402,6 +409,19 @@ export function QawaemDashboard() {
     }
   }, [company]);
   const clientRuleCount = classificationRules.filter((rule) => rule.clientKey === clientKey).length;
+
+  useEffect(() => {
+    setTypeDefaultsLoaded(false);
+    setTypeDefaults({});
+    try {
+      if (clientKey) {
+        const saved = window.localStorage.getItem(`${TYPE_DEFAULTS_STORAGE_KEY}:${clientKey}`);
+        if (saved) setTypeDefaults(parseTypeDefaults(JSON.parse(saved)));
+      }
+    } catch {
+      setMsg({ kind: "err", text: "تعذر قراءة قواعد التصنيف الافتراضي؛ أعد حفظها من الإعدادات." });
+    } finally { setTypeDefaultsLoaded(true); }
+  }, [clientKey]);
 
   useEffect(() => {
     try {
@@ -542,14 +562,37 @@ export function QawaemDashboard() {
   const update = (id: string, patch: Partial<Account>) => {
     setNotes([]);
     invalidateZakatCertification();
-    setAccounts((s) => s.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+    setAccounts((s) => s.map((a) => {
+      if (a.id !== id) return a;
+      const next = { ...a, ...patch };
+      if (patch.type && (patch.type !== a.type || a.typeMissing)) return applyTypeDefaults([next], typeDefaults, "new")[0] ?? next;
+      return next;
+    }));
+  };
+  const saveTypeDefaults = (draft: TypeClassificationDefaults, applyExisting: boolean) => {
+    try {
+      if (!clientKey) throw new Error("أدخل اسم المنشأة أو سجلها التجاري أولاً.");
+      const valid = parseTypeDefaults(draft);
+      window.localStorage.setItem(`${TYPE_DEFAULTS_STORAGE_KEY}:${clientKey}`, JSON.stringify(valid));
+      setTypeDefaults(valid);
+      if (applyExisting) {
+        const next = applyTypeDefaults(accounts, valid);
+        const count = next.filter((account, index) => account !== accounts[index]).length;
+        if (count) { setNotes([]); invalidateZakatCertification(); setAccounts(next); }
+        setMsg({ kind: "ok", text: `حُفظت القواعد؛ عُبئت التصنيفات الناقصة في ${count} حسابًا دون تغيير الأرصدة أو التصنيفات المحددة.` });
+      } else setMsg({ kind: "ok", text: "حُفظت القواعد للحسابات الجديدة والاستيراد القادم؛ لم تتغير الحسابات الحالية." });
+      return true;
+    } catch (error) {
+      setMsg({ kind: "err", text: error instanceof Error ? error.message : "تعذر حفظ قواعد التصنيف على هذا الجهاز." });
+      return false;
+    }
   };
   const add = () => {
     setNotes([]);
     invalidateZakatCertification();
     setAccounts((s) => [
       ...s,
-      {
+      ...applyTypeDefaults([{
         id: uid(),
         code: "",
         name: "",
@@ -560,7 +603,7 @@ export function QawaemDashboard() {
         ...classificationDefaults("otherCurrentAssets", "manual"),
         mappingConfidence: "reviewRequired",
         zakatClass: "unclassified",
-      },
+      }], typeDefaults, "new"),
     ]);
   };
   const remove = (id: string) => {
@@ -652,8 +695,9 @@ export function QawaemDashboard() {
       const ruleResult = clientKey
         ? applyClassificationRules(imported, classificationRules, clientKey)
         : { accounts: imported, appliedAccountIds: [] };
-      validateProject(company, ruleResult.accounts);
-      setAccounts(ruleResult.accounts);
+      const classified = applyTypeDefaults(ruleResult.accounts, typeDefaults);
+      validateProject(company, classified);
+      setAccounts(classified);
       setZakatRows([]);
       setCashFlowAdjustments([]);
       setNoteDisclosures([]);
@@ -1198,6 +1242,11 @@ export function QawaemDashboard() {
             </ActionMenu>
           </div>
         </header>
+
+        <div className="mb-4 flex justify-end">
+          <Button variant="outline" disabled={!typeDefaultsLoaded} onClick={() => setTypeSettingsOpen(true)}><SlidersHorizontal />إعدادات التصنيف الافتراضي</Button>
+        </div>
+        {typeSettingsOpen && <TypeClassificationSettings key={clientKey} defaults={typeDefaults} companyName={company.name} onClose={() => setTypeSettingsOpen(false)} onSave={saveTypeDefaults} />}
 
         {newProjectOpen && (
           <NewProjectDialog
