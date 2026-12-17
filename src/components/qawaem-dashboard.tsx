@@ -3345,8 +3345,10 @@ function TrialBalanceTab({
           })}
 
           {!visibleAccounts.length && (
-            <div className="rounded-xl border border-dashed border-slate-300 py-10 text-center text-sm font-semibold text-slate-400">
-              لا توجد حسابات تطابق البحث أو الفلتر الحالي.
+            <div role="status" className="rounded-xl border border-dashed border-slate-300 py-10 text-center text-sm font-semibold text-slate-400">
+              {accounts.length === 0
+                ? "لا توجد حسابات في ميزان المراجعة. أضف حسابًا باستخدام «إضافة حساب» أو استورد ملف الميزان للبدء."
+                : "لا توجد حسابات تطابق البحث أو الفلتر الحالي. امسح البحث أو اختر «الكل» لعرض الحسابات."}
             </div>
           )}
 
