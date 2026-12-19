@@ -52,9 +52,9 @@ export function TrialBalanceAnalyzer({ accounts, company, onApply }: { accounts:
       </div>
       {open && <div className="mt-4 space-y-4">
         <p className="text-sm text-muted-foreground">مراجعة استرشادية وليست رأي تدقيق أو اعتماداً للقوائم. تُرسل أسماء الحسابات وأرصدتها وتصنيفاتها لخدمة الذكاء الاصطناعي عند طلب التحليل، دون الشعار أو أرقام التسجيل.</p>
-        <Button onClick={run} disabled={busy || accounts.length === 0}>
-          {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : report ? <RefreshCw /> : <BrainCircuit />}
-          {busy ? "جارٍ تحليل ميزان المراجعة…" : report ? "إعادة تحليل الميزان" : "تحليل ميزان المراجعة"}
+        <Button onClick={run} disabled={busy || accounts.length === 0} aria-busy={busy}>
+          {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : error || report ? <RefreshCw /> : <BrainCircuit />}
+          {busy ? "جارٍ تحليل ميزان المراجعة…" : error ? "إعادة محاولة التحليل" : report ? "إعادة تحليل الميزان" : "تحليل ميزان المراجعة"}
         </Button>
         <div aria-live="polite">
           {busy && <p className="mt-3 text-sm text-muted-foreground">جارٍ إعداد ملاحظات المراجعة…</p>}
