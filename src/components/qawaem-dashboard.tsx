@@ -1789,7 +1789,7 @@ function ToolBtn({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 ${
+      className={`max-sm:min-h-11 max-sm:min-w-11 rounded-xl px-3.5 py-2 text-xs font-bold transition-transform hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50 ${
         primary
           ? "bg-gradient-to-r from-slate-800 to-slate-950 text-white shadow-md shadow-slate-900/20"
           : "border border-slate-200 bg-white/70 text-slate-600 hover:text-slate-900"
@@ -1814,7 +1814,7 @@ function ActionMenu({
   return (
     <details data-testid={testId} className="group relative">
       <summary
-        className={`flex cursor-pointer list-none items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-transform hover:scale-[1.02] active:scale-[0.98] [&::-webkit-details-marker]:hidden ${
+        className={`flex max-sm:min-h-11 max-sm:min-w-11 cursor-pointer list-none items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-transform hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden ${
           primary
             ? "bg-gradient-to-r from-slate-800 to-slate-950 text-white shadow-md shadow-slate-900/20"
             : "border border-slate-200 bg-white/70 text-slate-600 hover:text-slate-900"
@@ -1849,7 +1849,7 @@ function MenuAction({
         event.currentTarget.closest("details")?.removeAttribute("open");
         onClick();
       }}
-      className="rounded-lg px-3 py-2 text-right text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50"
+      className="max-sm:min-h-11 rounded-lg px-3 py-2 text-right text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:opacity-50"
     >
       {children}
     </button>
