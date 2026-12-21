@@ -2571,9 +2571,19 @@ function FinalReviewRegisterPanel({
           );
         })}
         {!visible.length && (
-          <p className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
-            لا توجد بنود تطابق البحث أو حالة المتابعة المحددة.
-          </p>
+          <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
+            <p>لا توجد بنود تطابق البحث أو حالة المتابعة المحددة.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("");
+                setFilter("all");
+              }}
+              className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100"
+            >
+              مسح البحث وعرض السجل الكامل
+            </button>
+          </div>
         )}
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
