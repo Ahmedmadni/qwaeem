@@ -3390,8 +3390,8 @@ function TrialBalanceTab({
               ? "ميزان الفترة الحالية غير متوازن"
               : "ميزان الفترة المقارنة غير متوازن"}
         </span>
-        <span dir="ltr" className="font-mono tabular-nums">
-          فرق الحالي {fmt(totals.variance)} · فرق المقارن {fmt(totals.priorVariance)}
+        <span className="font-mono tabular-nums">
+          فرق الحالي <bdi dir="ltr">{fmt(totals.variance)}</bdi> · فرق المقارن <bdi dir="ltr">{fmt(totals.priorVariance)}</bdi>
         </span>
       </div>
 
@@ -3644,8 +3644,8 @@ function AllocationEditor({
             ? "التوزيع متطابق مع رصيد الحساب"
             : "يوجد فرق غير موزع؛ سيبقى مؤقتًا في البند الأساسي ولن يسمح باعتماد المشروع"}
         </span>
-        <span dir="ltr" className="font-mono">
-          فرق الحالي {fmt(totals.variance)} · فرق المقارن {fmt(totals.priorVariance)}
+        <span className="font-mono">
+          فرق الحالي <bdi dir="ltr">{fmt(totals.variance)}</bdi> · فرق المقارن <bdi dir="ltr">{fmt(totals.priorVariance)}</bdi>
         </span>
       </div>
       <button
