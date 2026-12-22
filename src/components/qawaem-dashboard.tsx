@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ZakatArticlesGuide } from "@/components/zakat-articles-guide";
 import { TrialBalanceAnalyzer } from "@/components/trial-balance-analyzer";
 import { TypeClassificationSettings } from "@/components/type-classification-settings";
@@ -2703,7 +2703,7 @@ function Row({
   amount: number;
   strong?: boolean;
   tone?: "good" | "bad" | "brand";
-  hint?: string;
+  hint?: ReactNode;
 }) {
   const color =
     tone === "good"
@@ -2731,7 +2731,7 @@ function Row({
         dir="ltr"
         className={`shrink-0 font-mono text-sm tabular-nums ${strong ? "text-base font-bold" : "font-semibold"} ${color}`}
       >
-        {fmt(amount)}
+        <bdi dir="ltr">{fmt(amount)}</bdi>
       </span>
     </div>
   );
@@ -2743,7 +2743,7 @@ const rows = (lines: StatementLine[], negate = false) =>
       key={l.id}
       name={l.name || "—"}
       amount={negate ? -l.amount : l.amount}
-      hint={`الفترة المقارنة: ${fmt(negate ? -l.priorAmount : l.priorAmount)} ر.س`}
+      hint={<>الفترة المقارنة: <bdi dir="ltr">{fmt(negate ? -l.priorAmount : l.priorAmount)} ر.س</bdi></>}
     />
   ));
 
