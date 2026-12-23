@@ -2256,7 +2256,7 @@ function Kpi({
           : "text-slate-900";
   return (
     <div className="rounded-2xl border border-white/70 bg-white/60 p-3 shadow-sm backdrop-blur-xl">
-      <p className="truncate text-[11px] font-semibold text-slate-400">{label}</p>
+      <p className="truncate text-[11px] font-semibold text-slate-600">{label}</p>
       <p
         dir="ltr"
         className={`mt-1 text-right font-mono text-lg font-bold tabular-nums sm:text-xl ${color}`}
