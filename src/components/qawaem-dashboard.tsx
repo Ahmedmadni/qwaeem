@@ -2651,12 +2651,12 @@ function StatusBanner({
           {ok
             ? "الحالية والمقارنة: المدين = الدائن · الأصول = الالتزامات + حقوق الملكية"
             : !balanced
-              ? `فرق ميزان المراجعة الحالي: ${fmt(variance)} ر.س`
+              ? <>فرق ميزان المراجعة الحالي: <bdi dir="ltr">{fmt(variance)} ر.س</bdi></>
               : !priorBalanced
-                ? `فرق ميزان المراجعة المقارن: ${fmt(priorVariance)} ر.س`
+                ? <>فرق ميزان المراجعة المقارن: <bdi dir="ltr">{fmt(priorVariance)} ر.س</bdi></>
                 : !bsBalanced
-                  ? `فرق المركز المالي الحالي: ${fmt(bsVariance)} ر.س`
-                  : `فرق المركز المالي المقارن: ${fmt(bsPriorVariance)} ر.س`}
+                  ? <>فرق المركز المالي الحالي: <bdi dir="ltr">{fmt(bsVariance)} ر.س</bdi></>
+                  : <>فرق المركز المالي المقارن: <bdi dir="ltr">{fmt(bsPriorVariance)} ر.س</bdi></>}
         </p>
       </div>
     </div>
