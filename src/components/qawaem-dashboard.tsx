@@ -1114,8 +1114,8 @@ export function QawaemDashboard() {
                 {company.name || "قوائم"} — القوائم المالية والإقرار الزكوي
               </h1>
               <p className="truncate text-xs font-medium text-slate-500">
-                س.ت {company.crNumber || "—"} · الرقم الضريبي {company.vatNumber || "—"} · السنة
-                المالية {company.fiscalYear || "—"}
+                س.ت <bdi dir="ltr">{company.crNumber || "—"}</bdi> · الرقم الضريبي <bdi dir="ltr">{company.vatNumber || "—"}</bdi> · السنة
+                المالية <bdi dir="ltr">{company.fiscalYear || "—"}</bdi>
               </p>
               {currentProjectSnapshot && (
                 <p
