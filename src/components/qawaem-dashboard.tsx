@@ -2909,7 +2909,8 @@ function TrialBalanceTab({
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="ابحث برقم الحساب أو الاسم أو التصنيف…"
-            className="min-w-[260px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium outline-none focus:border-brand/40"
+            aria-label="البحث في حسابات ميزان المراجعة"
+            className="min-w-[260px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium outline-hidden focus:border-brand/40 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
           />
           {filterButtons
             .filter((item) => ["all", "exceptions", "nonZero"].includes(item.key))
