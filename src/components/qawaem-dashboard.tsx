@@ -8130,7 +8130,7 @@ function NotesTab({
                 </div>
                 <DisclosureScheduleTable schedule={schedules.get(noteClass)!} />
                 <div className="mt-3 flex flex-wrap items-center gap-3">
-                  <label className="min-w-[280px] flex-1 text-[11px] font-bold text-slate-600">
+                  <label className="w-full min-w-0 text-[11px] font-bold text-slate-600 sm:min-w-[280px] sm:flex-1">
                     مرجع المستند المؤيد
                     <input
                       value={disclosure?.evidence ?? ""}
