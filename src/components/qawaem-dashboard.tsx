@@ -1760,9 +1760,23 @@ function ProjectComparisonCard({
             {!visibleRows.length && (
               <tr>
                 <td colSpan={8} className="px-3 py-8 text-center text-sm text-slate-400">
-                  {comparison.identical
-                    ? "لا توجد فروقات تفصيلية؛ النسختان متطابقتان."
-                    : "لا توجد فروقات تطابق البحث أو المرشح الحالي."}
+                  <p>
+                    {comparison.identical
+                      ? "لا توجد فروقات تفصيلية؛ النسختان متطابقتان."
+                      : "لا توجد فروقات تطابق البحث أو المرشح الحالي."}
+                  </p>
+                  {!comparison.identical && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearch("");
+                        setFilter("all");
+                      }}
+                      className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100"
+                    >
+                      مسح البحث وعرض كل الفروقات
+                    </button>
+                  )}
                 </td>
               </tr>
             )}
