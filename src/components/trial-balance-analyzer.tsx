@@ -30,7 +30,7 @@ export function TrialBalanceAnalyzer({ accounts, company, onApply }: { accounts:
     try {
       const input = buildTrialAnalysisInput(accounts, company);
       const response = await analyze({ data: input });
-      if (response.error || !response.result) setError(response.error ?? "لم يصل تقرير التحليل.");
+      if (response.error || !response.result) setError(response.error ?? "تعذر إعداد تقرير التحليل. حاول مرة أخرى.");
       else { setReport({ result: response.result, fingerprint: snapshot, time: new Date().toLocaleString("ar-SA") }); setSelected(response.result.classifications.map((item) => item.accountId)); }
     } catch (failure) {
       setError(failure instanceof Error && failure.name === "ZodError"
