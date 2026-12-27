@@ -3126,6 +3126,7 @@ function TrialBalanceTab({
                   />
                   <input
                     value={a.code ?? ""}
+                    aria-label={`رقم الحساب — ${a.name || "الحساب"}`}
                     placeholder="1001"
                     onChange={(e) => onUpdate(a.id, { code: e.target.value })}
                     className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-left font-mono text-xs outline-none focus:border-brand/40"
