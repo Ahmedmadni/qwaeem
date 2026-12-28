@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dot/phase2-qwaeem-defensive-ci-20261228]
   pull_request:
     branches: [main]
 
