@@ -8101,7 +8101,7 @@ function NotesTab({
                     </h3>
                     <p className="mt-1 text-[11px] text-slate-500">
                       {requirement
-                        ? `مطلوب بسبب رصيد حالي ${fmt(requirement.currentAmount)} ومقارن ${fmt(requirement.priorAmount)} ر.س`
+                        ? <>مطلوب بسبب رصيد حالي <bdi dir="ltr">{fmt(requirement.currentAmount)}</bdi> ومقارن <bdi dir="ltr">{fmt(requirement.priorAmount)} ر.س</bdi></>
                         : "إيضاح اختياري أضافه المستخدم"}
                     </p>
                   </div>
