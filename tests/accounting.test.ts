@@ -4243,3 +4243,10 @@ test("balance sheet groups current and non-current subtotals that sum to the tot
     bs.priorTotalAssets,
   );
 });
+
+
+test("print document escapes a literal company title and references bundled fonts", () => {
+  const html = buildExportHtml("<section>sample</section>", { ...DEFAULT_COMPANY, name: "شركة <اختبار> & شركاؤها" }, "/assets/fonts.css");
+  assert.match(html, /<title>شركة &lt;اختبار&gt; &amp; شركاؤها<\/title>/);
+  assert.match(html, /<link rel="stylesheet" href="\/assets\/fonts\.css">/);
+});

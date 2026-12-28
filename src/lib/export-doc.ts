@@ -2,10 +2,11 @@ import { strToU8, zipSync } from "fflate";
 import type { CompanyProfile } from "./accounting.ts";
 
 /** يبني مستند HTML كامل بترميز عربي وفواصل صفحات من أجل الطباعة وPDF. */
-export function buildExportHtml(inner: string, company: CompanyProfile) {
+export function buildExportHtml(inner: string, company: CompanyProfile, fontCssHref?: string) {
   return `<!DOCTYPE html>
 <html dir="rtl" lang="ar"><head><meta charset="utf-8">
-<title>${company.name || "القوائم المالية"}</title>
+<title>${xmlEscape(company.name || "القوائم المالية")}</title>
+${fontCssHref ? `<link rel="stylesheet" href="${xmlEscape(fontCssHref)}">` : ""}
 <style>
 @page{size:A4;margin:14mm;}
 html,body{margin:0;padding:0;background:#fff;}
@@ -132,7 +133,10 @@ export function exportWord(node: HTMLElement, company: CompanyProfile) {
 }
 
 export function exportPdf(node: HTMLElement, company: CompanyProfile) {
-  const html = buildExportHtml(node.innerHTML, company);
+  const fontLink = document.getElementById("qwaeem-print-fonts");
+  const fontHref = fontLink instanceof HTMLLinkElement &&
+    new URL(fontLink.href).origin === window.location.origin ? fontLink.href : undefined;
+  const html = buildExportHtml(node.innerHTML, company, fontHref);
   const frame = document.createElement("iframe");
   frame.style.cssText = "position:fixed;right:-10000px;top:0;width:800px;height:1100px;border:0;";
   document.body.appendChild(frame);
@@ -144,7 +148,10 @@ export function exportPdf(node: HTMLElement, company: CompanyProfile) {
   doc.open();
   doc.write(html);
   doc.close();
-  const run = () => {
+  const run = async () => {
+    // The isolated print document needs the same bundled font faces. Wait for
+    // them to load before opening the native print dialog, with a bounded fallback.
+    if (doc.fonts) await Promise.race([doc.fonts.ready, new Promise((resolve) => setTimeout(resolve, 3000))]);
     frame.contentWindow?.focus();
     frame.contentWindow?.print();
     setTimeout(() => frame.remove(), 1000);

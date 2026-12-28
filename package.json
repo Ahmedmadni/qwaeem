@@ -21,6 +21,7 @@
     "rolldown": "1.2.1"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans-arabic": "5.3.1",
     "@hookform/resolvers": "^5.2.2",
     "@lovable.dev/ai-gateway": "^0.1.11",
     "@radix-ui/react-accordion": "^1.2.12",

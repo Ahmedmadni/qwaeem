@@ -214,6 +214,7 @@ test("التخطيط المرجعي يحافظ على غلاف مستقل وقا
     print.locator('[data-print-section="financial-position"] th').filter({ hasText: "إيضاح" }),
   ).toHaveCount(1);
 
+  await expect.poll(() => page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].some((font) => font.family.includes("IBM Plex Sans Arabic") && font.status === "loaded"); })).toBe(true);
   await expect(print.locator('[data-print-section="company-cover"]')).toHaveScreenshot(
     "company-cover.png",
   );
