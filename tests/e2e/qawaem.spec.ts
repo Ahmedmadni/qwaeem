@@ -431,3 +431,39 @@ test("تصدير PDF ينتج مستنداً فعلياً متعدد الصفح�
   expect(pdf.byteLength).toBeGreaterThan(100_000);
   expect(pageCount).toBeGreaterThanOrEqual(12);
 });
+
+
+test("استيراد ميزان اختبار متزن من Excel يحفظ الرقم والاسم والأرصدة", async ({ page }) => {
+  const worksheet = XLSX.utils.aoa_to_sheet([
+    ["رقم الحساب", "اسم الحساب", "نوع الحساب", "مدين", "دائن"],
+    ["1103", "نقدية اختبار", "currentAsset", 1250, 0],
+    ["3101", "رأس مال اختبار", "equity", 0, 1250],
+  ]);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Synthetic");
+  const data = Buffer.from(XLSX.write(workbook, { type: "array", bookType: "xlsx" }));
+  await page.locator('input[type="file"][accept=".csv,.xlsx,.xls"]').setInputFiles({
+    name: "synthetic-trial-balance.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: data,
+  });
+  await expect(page.getByText(/تم استيراد 2 حسابًا/)).toBeVisible();
+
+  const save = page.waitForEvent("download");
+  await clickMenuAction(page, "additional-actions", "حفظ مشروع");
+  const saved = JSON.parse(await readFile((await (await save).path())!, "utf8")) as {
+    accounts: Array<{ code: string; name: string; type: string; debit: string; credit: string }>;
+  };
+  expect(saved.accounts.map(({ code, name, type, debit, credit }) => ({ code, name, type, debit, credit }))).toEqual([
+    { code: "1103", name: "نقدية اختبار", type: "currentAsset", debit: "1,250.00", credit: "0.00" },
+    { code: "3101", name: "رأس مال اختبار", type: "equity", debit: "0.00", credit: "1,250.00" },
+  ]);
+});
+
+test("المحلل المدفوع للضيف لا يرسل ميزان المراجعة", async ({ page }) => {
+  const analyzer = page.getByRole("region", { name: "محلل ميزان المراجعة بالذكاء الاصطناعي" });
+  await analyzer.getByRole("button", { name: "فتح المحلل" }).click();
+  await analyzer.getByRole("button", { name: "تحليل ميزان المراجعة", exact: true }).click();
+  await expect(analyzer.getByRole("alert")).toContainText("يلزم تسجيل الدخول بحساب صرّح له");
+  await expect(analyzer.getByTestId("trial-analysis-result")).toHaveCount(0);
+});

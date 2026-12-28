@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { BrainCircuit, Check, ChevronDown, ChevronUp, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { analyzeTrialBalance } from "@/lib/trial-analysis.functions";
+import { supabase } from "@/integrations/supabase/client";
 import { buildTrialAnalysisInput, type ClassificationProposal, type TrialAnalysisResult } from "@/lib/trial-analysis";
 import { ACCOUNT_TYPES, STATEMENT_CLASSIFICATIONS, TAX_CLASSIFICATIONS, ZAKAT_ACCOUNT_CLASSIFICATIONS, type Account, type CompanyProfile } from "@/lib/accounting";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -28,6 +29,13 @@ export function TrialBalanceAnalyzer({ accounts, company, onApply }: { accounts:
     setBusy(true); setError(""); setApplied(false); setSelected([]);
     const snapshot = fingerprint;
     try {
+      // Do not send financial input without a local authenticated session. This
+      // is only a UX safeguard; the server also verifies identity and authorization.
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) {
+        setError("يلزم تسجيل الدخول بحساب صرّح له مسؤول مساحة العمل باستخدام التحليل المدفوع. يمكنك متابعة إعداد القوائم محليًا دون تسجيل الدخول.");
+        return;
+      }
       const input = buildTrialAnalysisInput(accounts, company);
       const response = await analyze({ data: input });
       if (response.error || !response.result) setError(response.error ?? "تعذر إعداد تقرير التحليل. حاول مرة أخرى.");
@@ -51,7 +59,7 @@ export function TrialBalanceAnalyzer({ accounts, company, onApply }: { accounts:
         </Button>
       </div>
       {open && <div className="mt-4 space-y-4">
-        <p className="text-sm text-muted-foreground">مراجعة استرشادية وليست رأي تدقيق أو اعتماداً للقوائم. تُرسل أسماء الحسابات وأرصدتها وتصنيفاتها لخدمة الذكاء الاصطناعي عند طلب التحليل، دون الشعار أو أرقام التسجيل.</p>
+        <p className="text-sm text-muted-foreground">مراجعة استرشادية وليست رأي تدقيق أو اعتماداً للقوائم. تُرسل أسماء الحسابات وأرصدتها وتصنيفاتها لخدمة الذكاء الاصطناعي عند طلب التحليل، دون الشعار أو أرقام التسجيل. يتطلب إرسالها جلسة مصادقة وحسابًا سمح به مسؤول مساحة العمل؛ تبقى القوائم الأساسية والحفظ المحلي متاحين دون حساب.</p>
         <Button onClick={run} disabled={busy || accounts.length === 0} aria-busy={busy}>
           {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" /> : error || report ? <RefreshCw /> : <BrainCircuit />}
           {busy ? "جارٍ تحليل ميزان المراجعة…" : error ? "إعادة محاولة التحليل" : report ? "إعادة تحليل الميزان" : "تحليل ميزان المراجعة"}
