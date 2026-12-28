@@ -219,9 +219,9 @@ test("التخطيط المرجعي يحافظ على غلاف مستقل وقا
     "company-cover.png",
   );
   const incomePrint = print.locator('[data-print-section="income-statement"]');
-  await expect(incomePrint.getByRole("row").filter({ hasText: "صافي الربح (الخسارة) قبل الزكاة" })).toContainText("24,000.00");
-  await expect(incomePrint.getByRole("row").filter({ hasText: "مصروف الزكاة" })).toContainText("(18,000.00)");
-  await expect(incomePrint.getByRole("row").filter({ hasText: "صافي الربح (الخسارة) بعد الزكاة" })).toContainText("6,000.00");
+  await expect(incomePrint.locator("tr").filter({ hasText: "صافي الربح (الخسارة) قبل الزكاة" })).toContainText("24,000.00");
+  await expect(incomePrint.locator("tr").filter({ hasText: "مصروف الزكاة" })).toContainText("(18,000.00)");
+  await expect(incomePrint.locator("tr").filter({ hasText: "صافي الربح (الخسارة) بعد الزكاة" })).toContainText("6,000.00");
   await expect(incomePrint).toHaveScreenshot(
     "income-statement.png",
     { maxDiffPixelRatio: 0.04 },
