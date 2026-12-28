@@ -4216,7 +4216,7 @@ test("schema 30 preserves pre-filing evidence and schema 20 gains safe defaults"
 
 test("accrued revenue is a current asset under receivables and an operating cash-flow item", async () => {
   const { STATEMENT_CLASSIFICATIONS, inferStatementClassification } = await import(
-    "../src/lib/account-taxonomy"
+    "../src/lib/account-taxonomy.ts"
   );
   assert.equal(inferStatementClassification("إيرادات مستحقة", "currentAsset"), "accruedRevenue");
   const def = STATEMENT_CLASSIFICATIONS.accruedRevenue;
