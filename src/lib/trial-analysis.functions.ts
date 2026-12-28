@@ -9,7 +9,7 @@ export const analyzeTrialBalance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => trialAnalysisInputSchema.parse(input))
   .handler(async ({ data, context }): Promise<{ result: TrialAnalysisResult | null; error: string | null }> => {
-    if (!isAllowedTrialAnalysisUser(context.userId, process.env.QWAEEM_AI_ALLOWED_USER_IDS)) {
+    if (!isAllowedTrialAnalysisUser(context.userId, process.env["QWAEEM_AI_ALLOWED_USER_IDS"])) {
       return { result: null, error: "ميزة التحليل المدفوعة مخصصة للحسابات التي سمح بها مسؤول مساحة العمل." };
     }
     try {
