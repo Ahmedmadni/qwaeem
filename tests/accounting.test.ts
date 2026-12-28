@@ -130,6 +130,8 @@ test("example trial balance reconciles through income and financial position", (
   assert.equal(tb.totalCredit, 1_484_000);
   assert.equal(tb.priorBalanced, true);
   assert.equal(income.totalZakat, 18_000);
+  assert.equal(income.netIncomeBeforeZakat, 24_000);
+  assert.equal(income.totalZakat, 18_000);
   assert.equal(income.netIncome, 6_000);
   assert.equal(position.totalAssets, 826_000);
   assert.equal(position.totalLiabilities, 418_000);
