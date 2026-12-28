@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, dot/phase2-qwaeem-defensive-ci-20261228]
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -35,19 +35,16 @@ jobs:
 
       - name: Verify publisher tarball SHA-512
         run: |
-          set -o pipefail
-          curl --fail --silent --show-error --location https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz | sha512sum -c <(printf 'a0b0eade3c3b01c2ea2961f60210a9553665f267fa5f661178ff8d7a1d12254cd5fc1759623b61f78b46e6da22301d4f3eb62dc4e09f6a850292fb6e1fedc024  -\n')
-
-      # Bootstrap the publisher tarball lock only; expose the exact lock diff
-      # once so it can be committed before the final frozen verification.
-      - name: Generate and verify dependency lock
-        run: |
-          bun install --lockfile-only
-          git diff -- bun.lock
-          git diff --exit-code -- bun.lock
+          curl --fail --silent --show-error --location https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz --output "$RUNNER_TEMP/xlsx-0.20.3.tgz"
+          printf 'a0b0eade3c3b01c2ea2961f60210a9553665f267fa5f661178ff8d7a1d12254cd5fc1759623b61f78b46e6da22301d4f3eb62dc4e09f6a850292fb6e1fedc024  %s\n' "$RUNNER_TEMP/xlsx-0.20.3.tgz" | sha512sum -c -
+          mkdir -p "$RUNNER_TEMP/sheetjs-publisher"
+          tar -xzf "$RUNNER_TEMP/xlsx-0.20.3.tgz" -C "$RUNNER_TEMP/sheetjs-publisher"
 
       - name: Install frozen dependencies
         run: bun install --frozen-lockfile
+
+      - name: Verify installed SheetJS matches publisher archive
+        run: diff -qr "$RUNNER_TEMP/sheetjs-publisher/package/" "$(realpath node_modules/xlsx)/"
 
       - name: Unit and synthetic workbook regression
         run: npm test
