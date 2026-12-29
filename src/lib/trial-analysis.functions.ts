@@ -1,11 +1,17 @@
 import { createServerFn } from "@tanstack/react-start";
 import { GatewayError, generateResponse } from "@lovable.dev/ai-gateway";
+import { requireSupabaseAuth } from "../integrations/supabase/auth-middleware";
+import { isAllowedTrialAnalysisUser } from "./trial-analysis-access";
 import { analysisTotals, trialAnalysisInputSchema, trialAnalysisResultSchema, validateClassificationProposals, type TrialAnalysisResult } from "./trial-analysis";
 import { STATEMENT_CLASSIFICATIONS, TAX_CLASSIFICATIONS, ZAKAT_ACCOUNT_CLASSIFICATIONS } from "./accounting";
 
 export const analyzeTrialBalance = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => trialAnalysisInputSchema.parse(input))
-  .handler(async ({ data }): Promise<{ result: TrialAnalysisResult | null; error: string | null }> => {
+  .handler(async ({ data, context }): Promise<{ result: TrialAnalysisResult | null; error: string | null }> => {
+    if (!isAllowedTrialAnalysisUser(context.userId, process.env["QWAEEM_AI_ALLOWED_USER_IDS"])) {
+      return { result: null, error: "ميزة التحليل المدفوعة مخصصة للحسابات التي سمح بها مسؤول مساحة العمل." };
+    }
     try {
       const response = await generateResponse({
         model: "openai/gpt-6-astra",

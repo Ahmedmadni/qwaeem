@@ -130,6 +130,8 @@ test("example trial balance reconciles through income and financial position", (
   assert.equal(tb.totalCredit, 1_484_000);
   assert.equal(tb.priorBalanced, true);
   assert.equal(income.totalZakat, 18_000);
+  assert.equal(income.netIncomeBeforeZakat, 24_000);
+  assert.equal(income.totalZakat, 18_000);
   assert.equal(income.netIncome, 6_000);
   assert.equal(position.totalAssets, 826_000);
   assert.equal(position.totalLiabilities, 418_000);
@@ -4216,7 +4218,7 @@ test("schema 30 preserves pre-filing evidence and schema 20 gains safe defaults"
 
 test("accrued revenue is a current asset under receivables and an operating cash-flow item", async () => {
   const { STATEMENT_CLASSIFICATIONS, inferStatementClassification } = await import(
-    "../src/lib/account-taxonomy"
+    "../src/lib/account-taxonomy.ts"
   );
   assert.equal(inferStatementClassification("إيرادات مستحقة", "currentAsset"), "accruedRevenue");
   const def = STATEMENT_CLASSIFICATIONS.accruedRevenue;
@@ -4242,4 +4244,11 @@ test("balance sheet groups current and non-current subtotals that sum to the tot
     bs.priorTotalCurrentAssets + bs.priorTotalNonCurrentAssets,
     bs.priorTotalAssets,
   );
+});
+
+
+test("print document escapes a literal company title and references bundled fonts", () => {
+  const html = buildExportHtml("<section>sample</section>", { ...DEFAULT_COMPANY, name: "شركة <اختبار> & شركاؤها" }, "/assets/fonts.css");
+  assert.match(html, /<title>شركة &lt;اختبار&gt; &amp; شركاؤها<\/title>/);
+  assert.match(html, /<link rel="stylesheet" href="\/assets\/fonts\.css">/);
 });
