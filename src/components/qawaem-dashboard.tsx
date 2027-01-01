@@ -1180,7 +1180,7 @@ export function QawaemDashboard() {
               data-testid="delivery-readiness-toggle"
               aria-expanded={readinessOpen}
               onClick={() => setReadinessOpen((value) => !value)}
-              className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition-transform hover:scale-[1.02] active:scale-[0.98] ${
+              className={`flex min-h-11 min-w-11 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition-transform hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 ${
                 deliveryReadiness.readyForFinal
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                   : "border-amber-200 bg-amber-50 text-amber-800"
